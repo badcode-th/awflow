@@ -1,12 +1,13 @@
+import { t } from "@/lib/i18n";
 import path from "node:path";
 import { snapshot } from "../../../../../packages/connector/src/snapshot";
-import { ROLES } from "@/lib/stages";
 import { newId, requireUser, sha256 } from "@/server/auth";
 import { ingest } from "@/server/core";
 import { json, sql } from "@/server/db";
 import { handle, HttpError } from "@/server/http";
 import { audit } from "@/server/audit";
 import { tx } from "@/server/db";
+import { roleSettings } from "@/server/roles";
 
 /** โปรเจกต์ตัวอย่างจากข้อมูลสังเคราะห์ของ aidlc-ui ไม่มีเครื่องจริงมารับผลอนุมัติ */
 export const POST = handle(async () => {
@@ -26,15 +27,16 @@ export const POST = handle(async () => {
     if (!plan) w.questions = [{
       key: "demo-question", type: "stage-question", stage, unit: null, askedAt: w.lastActivity, digest: sha256("demo-question"), context: null,
       items: [
-        { key: "Q1", title: "ถ้าแก้โน้ตเดียวกันจากสองเครื่อง ให้เก็บฉบับไหน", body: "", multi: false, options: [{ value: "A", label: "ฉบับที่แก้ล่าสุด" }, { value: "B", label: "เก็บทั้งสองฉบับ แล้วให้ผู้ใช้เลือก" }] },
-        { key: "Q2", title: "รุ่นแรกต้องซิงก์อะไรบ้าง", body: "", multi: true, options: [{ value: "A", label: "ข้อความ" }, { value: "B", label: "รูปภาพ" }, { value: "C", label: "ไฟล์แนบ" }] },
+        { key: "Q1", title: t("ถ้าแก้โน้ตเดียวกันจากสองเครื่อง ให้เก็บฉบับไหน", "If the same note is edited on two devices, which version should we keep?"), body: "", multi: false, options: [{ value: "A", label: t("ฉบับที่แก้ล่าสุด", "The latest edit") }, { value: "B", label: t("เก็บทั้งสองฉบับ แล้วให้ผู้ใช้เลือก", "Keep both and let the user choose") }] },
+        { key: "Q2", title: t("รุ่นแรกต้องซิงก์อะไรบ้าง", "What should the first release sync?"), body: "", multi: true, options: [{ value: "A", label: t("ข้อความ", "Text") }, { value: "B", label: t("รูปภาพ", "Images") }, { value: "C", label: t("ไฟล์แนบ", "Attachments") }] },
       ],
     }];
   }
   const id = newId();
   await tx(async (q) => {
+    const roles = (await roleSettings(q)).roles;
     await q("insert into projects (id,name,demo,owner_can_approve,one_many_roles) values ($1,'Lumen Notes',true,true,true)", [id]);
-    await q("insert into members (project_id,user_id,is_admin,roles) values ($1,$2,true,$3)", [id, u.id, json(ROLES)]);
+    await q("insert into members (project_id,user_id,is_admin,roles) values ($1,$2,true,$3)", [id, u.id, json(roles)]);
     await audit(q, { action: "project_created", topic: "member", actorId: u.id, actorName: u.name, target: "Lumen Notes", projectId: id, projectName: "Lumen Notes", detail: {} });
   });
   await ingest(id, null, works);

@@ -1,5 +1,6 @@
 import "server-only";
 import { approvalAssignment, approvalState, deliverIfComplete, type DecisionRow, type GateRow } from "./core";
+import type { RoleRenames } from "@/lib/stages";
 import { type Sql } from "./db";
 import { WORK_OWNER_IDS_SQL } from "./ownership";
 
@@ -27,11 +28,11 @@ export async function revokeMachines(q: Sql, ids: string[]) {
   return { machines: rows.length, stopped: result.length + answers.length, rows };
 }
 
-type PendingGate = GateRow & { project_id: string; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[] };
+type PendingGate = GateRow & { project_id: string; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; role_renames: RoleRenames };
 type PendingInfo = { gate: PendingGate; delivery: { id: string; decision_id: string; kind: "approve" | "change"; status: "held" | "queued" | "failed" } | null; decisions: DecisionRow[]; ids: string[]; contributed: boolean; afterComplete: boolean };
 async function pendingInfos(q: Sql, userId: string, projectId: string | null): Promise<PendingInfo[]> {
   const gates = await q<PendingGate>(`select g.*,w.project_id,case when p.demo or not coalesce(os.lock_owner,false) then p.owner_can_approve else false end as owner_can_approve,
-    case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles,${WORK_OWNER_IDS_SQL} as owner_ids from gates g
+    case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles,coalesce(os.role_renames,'{}') as role_renames,${WORK_OWNER_IDS_SQL} as owner_ids from gates g
     join works w on w.id=g.work_id join projects p on p.id=w.project_id left join org_settings os on os.id=true
       where g.closed_at is null and not exists (select 1 from deliveries sd where sd.gate_id=g.id and sd.status in ('held','sent','confirmed'))
       and ($1::text is null or w.project_id=$1) order by w.project_id,g.id for update of g`, [projectId]);
@@ -44,7 +45,7 @@ async function pendingInfos(q: Sql, userId: string, projectId: string | null): P
     if (!mine.length) continue;
     const ids = mine.map((d) => d.id);
     const owner = await ownerIds(q, gate.id);
-    const options = { oneManyRoles: gate.one_many_roles, ownerCanApprove: gate.owner_can_approve, ownerIds: owner, excludedDelegators: gate.owner_can_approve ? [] : gate.owner_ids };
+    const options = { oneManyRoles: gate.one_many_roles, ownerCanApprove: gate.owner_can_approve, ownerIds: owner, excludedDelegators: gate.owner_can_approve ? [] : gate.owner_ids, roleRenames: gate.role_renames };
     const beforeAssignment = approvalAssignment(gate, decisions, options);
     const afterDecisions = decisions.map((d) => ids.includes(d.id) ? { ...d, voided_at: new Date() } : d);
     const afterComplete = approvalState(gate, afterDecisions, options).every((x) => x.by);

@@ -9,7 +9,10 @@
     "lint": "eslint",
     "connector": "tsx packages/connector/src/cli.ts",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:connector": "esbuild packages/connector/src/cli.ts --bundle --platform=node --target=node22 --format=esm --outfile=public/connector.mjs --log-level=warning",
+    "predev": "npm run -s build:connector",
+    "prebuild": "npm run -s build:connector"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
@@ -37,6 +40,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "esbuild": "^0.28.2",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",

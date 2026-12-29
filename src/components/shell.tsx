@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, FolderOpen, KeyRound, ScrollText, Users, Scale, History, House, ChevronDown, LogOut, ShieldCheck, SquareCheckBig, type LucideIcon } from "lucide-react";
+import { Activity, FolderOpen, KeyRound, ScrollText, Users, Scale, History, House, ChevronDown, Languages, LogOut, ShieldCheck, SquareCheckBig, type LucideIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Bell } from "@/components/bell";
 import { Logo } from "@/components/logo";
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/sidebar";
 import { api, post } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
+import { lang, switchLang, t } from "@/lib/i18n";
 import { toAnswer } from "@/lib/questions";
 import type { GateItem, Me, ProjectItem, QuestionItem, StatusView } from "@/lib/types";
 
@@ -24,7 +25,7 @@ export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
   const [project, setProject] = useState<string | null>(null);
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
   const router = useRouter();
-  const names: Record<string, string> = { all: "ทุกโปรเจกต์", ...Object.fromEntries((projects.data ?? []).map((p) => [p.id, p.name])) };
+  const names: Record<string, string> = { all: t("ทุกโปรเจกต์", "All projects"), ...Object.fromEntries((projects.data ?? []).map((p) => [p.id, p.name])) };
   const adminOf = (projects.data ?? []).filter((p) => p.isAdmin);
   return (
     <ProjectContext value={{ project, keep: (xs) => (project ? xs.filter((x) => x.projectId === project) : xs) }}>
@@ -32,20 +33,21 @@ export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
         <Menu system={me.isAdmin} settings={(adminOf.find((p) => p.id === project) ?? adminOf[0])?.id ?? null} />
         <SidebarInset className="min-w-0">
           <header className="flex items-center gap-3 border-b px-3 py-1 md:px-6">
-            <SidebarTrigger className="size-11 md:hidden" aria-label="เปิดเมนู" />
+            <SidebarTrigger className="size-11 md:hidden" aria-label={t("เปิดเมนู", "Open menu")} />
             <Select value={project ?? "all"} onValueChange={(v) => setProject(v === "all" ? null : (v as string))} items={names}>
-              <SelectTrigger aria-label="เลือกโปรเจกต์" className="h-11! min-w-48 max-md:min-w-0 max-md:flex-1 border-0 bg-transparent px-2 text-base font-medium shadow-none hover:bg-muted"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label={t("เลือกโปรเจกต์", "Choose project")} className="h-11! min-w-48 max-md:min-w-0 max-md:flex-1 border-0 bg-transparent px-2 text-base font-medium shadow-none hover:bg-muted"><SelectValue /></SelectTrigger>
               <SelectContent>{Object.entries(names).map(([id, n]) => <SelectItem key={id} value={id} className="min-h-10 text-base">{n}</SelectItem>)}</SelectContent>
             </Select>
-            <span className={`ml-auto text-sm max-md:sr-only ${projects.isError ? "text-bad" : "text-muted-foreground"}`}>{projects.isError ? "ติดต่อระบบไม่ได้ " : ""}{projects.dataUpdatedAt ? `ล่าสุด ${fmtTime(new Date(projects.dataUpdatedAt).toISOString())}` : ""}</span>
+            <span className={`ml-auto text-sm max-md:sr-only ${projects.isError ? "text-bad" : "text-muted-foreground"}`}>{projects.isError ? t("ติดต่อระบบไม่ได้ ", "Cannot reach the server ") : ""}{projects.dataUpdatedAt ? t(`ล่าสุด ${fmtTime(new Date(projects.dataUpdatedAt).toISOString())}`, `Updated ${fmtTime(new Date(projects.dataUpdatedAt).toISOString())}`) : ""}</span>
             <Bell />
             <DropdownMenu>
               <DropdownMenuTrigger className=" flex min-h-11 items-center gap-1.5 rounded-md px-2 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
                 <span className="max-w-32 truncate">{me.name}</span><ChevronDown className="size-4 text-muted-foreground" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-44">
-                <DropdownMenuItem className="min-h-10 text-base" render={<Link href="/account" />}><KeyRound />บัญชีของฉัน</DropdownMenuItem>
-                <DropdownMenuItem className="min-h-10 text-base" onClick={async () => { await post("/auth/logout"); router.replace("/login"); router.refresh(); }}><LogOut />ออกจากระบบ</DropdownMenuItem>
+                <DropdownMenuItem className="min-h-10 text-base" render={<Link href="/account" />}><KeyRound />{t("บัญชีของฉัน", "My account")}</DropdownMenuItem>
+                <DropdownMenuItem className="min-h-10 text-base" onClick={switchLang}><Languages />{lang() === "th" ? "English" : "ไทย"}</DropdownMenuItem>
+                <DropdownMenuItem className="min-h-10 text-base" onClick={async () => { await post("/auth/logout"); router.replace("/login"); router.refresh(); }}><LogOut />{t("ออกจากระบบ", "Sign out")}</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </header>
@@ -66,10 +68,10 @@ function Menu({ settings, system }: { settings: string | null; system: boolean }
     <Sidebar>
       <SidebarHeader className="px-4 pt-4 pb-1"><Link href="/" className="flex min-h-11 items-center px-2"><Logo /></Link></SidebarHeader>
       <SidebarContent>
-        <Group items={[["/", "ภาพรวม", House], ["/inbox", "รออนุมัติ", SquareCheckBig, mine], ["/projects", "โปรเจกต์", FolderOpen], ["/history", "ประวัติการอนุมัติ", History]]} />
-        {(settings || system) && <Group label="ผู้ดูแล" items={[
-          ...(settings ? [["/status", "สถานะระบบ", Activity, status.data?.stuck.length], [`/settings/${settings}`, "สิทธิ์และเครื่อง", ShieldCheck]] satisfies Item[] : []),
-          ...(system ? [["/people", "บัญชีผู้ใช้", Users], ["/org", "กฎกลาง", Scale], ["/audit", "บันทึกตรวจสอบ", ScrollText]] satisfies Item[] : []),
+        <Group items={[["/", t("ภาพรวม", "Overview"), House], ["/inbox", t("รออนุมัติ", "Approvals"), SquareCheckBig, mine], ["/projects", t("โปรเจกต์", "Projects"), FolderOpen], ["/history", t("ประวัติการอนุมัติ", "Approval history"), History]]} />
+        {(settings || system) && <Group label={t("ผู้ดูแล", "Admin")} items={[
+          ...(settings ? [["/status", t("สถานะระบบ", "System status"), Activity, status.data?.stuck.length], [`/settings/${settings}`, t("สิทธิ์และเครื่อง", "Access and machines"), ShieldCheck]] satisfies Item[] : []),
+          ...(system ? [["/people", t("บัญชีผู้ใช้", "Accounts"), Users], ["/org", t("กฎกลาง", "Organisation rules"), Scale], ["/audit", t("บันทึกตรวจสอบ", "Audit log"), ScrollText]] satisfies Item[] : []),
         ]} />}
       </SidebarContent>
     </Sidebar>

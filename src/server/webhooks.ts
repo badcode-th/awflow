@@ -1,4 +1,5 @@
 import "server-only";
+import { t } from "@/lib/i18n";
 import { createHmac, randomBytes } from "node:crypto";
 import dns from "node:dns/promises";
 import http from "node:http";
@@ -63,8 +64,8 @@ export const maskedWebhookUrl = (value: string) => {
 };
 
 const link = (path: string) => (process.env.AWFLOW_URL ? new URL(path, process.env.AWFLOW_URL).toString() : path);
-const TITLE = (event: WebhookEvent, outcome?: string) => event === "gate.opened" ? "รออนุมัติ" : event === "question.opened" ? "agent มีคำถาม" : event === "delivery.failed" ? "ส่งผลให้ agent ไม่สำเร็จ"
-  : outcome === "approved" ? "อนุมัติแล้ว" : outcome === "changed" ? "ขอแก้ไขแล้ว" : "ปิดแล้ว";
+const TITLE = (event: WebhookEvent, outcome?: string) => event === "gate.opened" ? t("รออนุมัติ", "Waiting for approval") : event === "question.opened" ? t("agent มีคำถาม", "The agent has a question") : event === "delivery.failed" ? t("ส่งผลให้ agent ไม่สำเร็จ", "A decision did not reach the agent")
+  : outcome === "approved" ? t("อนุมัติแล้ว", "Approved") : outcome === "changed" ? t("ขอแก้ไขแล้ว", "Changes requested") : t("ปิดแล้ว", "Closed");
 const line = (parts: (string | null)[]) => parts.filter(Boolean).join(", ").replace(/\s+/g, " ").slice(0, 1000);
 
 /** จดงานส่งไว้ใน transaction เดียวกับเหตุการณ์ ไม่มีเนื้อหาเอกสาร */
@@ -75,7 +76,7 @@ export async function enqueueWebhook(q: Sql, projectId: string, event: WebhookEv
     json({ project: h.project, work: data.work, stage: data.stage, title, url, text: `${line([title, data.work, stage, data.unit && `Unit ${data.unit}`, h.project])} ${url}` })]);
 }
 export const testPayload = (project: string, projectId: string) => {
-  const title = "ข้อความทดสอบจาก awflow", url = link(`/settings/${projectId}`);
+  const title = t("ข้อความทดสอบจาก awflow", "Test message from awflow"), url = link(`/settings/${projectId}`);
   return { project, work: null, stage: null, title, url, text: `${line([title, project])} ${url}` };
 };
 

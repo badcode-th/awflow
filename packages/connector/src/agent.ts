@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { say } from "./say";
 
 export interface AgentOptions { command: string; args: string[]; timeoutMs: number }
 export interface AgentResult { ok: boolean; text: string }
@@ -32,16 +33,16 @@ export function resumeWithMessage(cwd: string, session: string, message: string,
     const timer = setTimeout(() => child.kill("SIGTERM"), o.timeoutMs);
     child.stdout.on("data", (b) => (out += b));
     child.stderr.on("data", (b) => (err = (err + b).slice(-4000)));
-    child.on("error", (e) => { clearTimeout(timer); resolve({ ok: false, text: `เปิด ${o.command} ไม่ได้: ${e.message}` }); });
+    child.on("error", (e) => { clearTimeout(timer); resolve({ ok: false, text: say(`เปิด ${o.command} ไม่ได้: ${e.message}`, `Could not start ${o.command}: ${e.message}`) }); });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
       try {
         const r = JSON.parse(out) as { is_error?: boolean; result?: string; permission_denials?: { tool_input?: { command?: string }; tool_name: string }[] };
         const denied = (r.permission_denials ?? []).map((d) => d.tool_input?.command ?? d.tool_name);
-        const note = denied.length ? `\nคำสั่งที่ไม่ได้รับอนุญาตบนเครื่องนี้: ${[...new Set(denied)].join(" | ")}` : "";
+        const note = denied.length ? say(`\nคำสั่งที่ไม่ได้รับอนุญาตบนเครื่องนี้: ${[...new Set(denied)].join(" | ")}`, `\nCommands not allowed on this machine: ${[...new Set(denied)].join(" | ")}`) : "";
         resolve({ ok: !r.is_error && code === 0, text: (r.result ?? "") + note });
       } catch {
-        resolve({ ok: false, text: signal ? `หยุดเพราะเกินเวลา (${signal})` : err || out.slice(-2000) || `จบด้วยรหัส ${code}` });
+        resolve({ ok: false, text: signal ? say(`หยุดเพราะเกินเวลา (${signal})`, `Stopped after the time limit (${signal})`) : err || out.slice(-2000) || say(`จบด้วยรหัส ${code}`, `Exited with code ${code}`) });
       }
     });
     child.stdin.end(message);

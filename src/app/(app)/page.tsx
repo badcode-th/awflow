@@ -2,18 +2,20 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Bar as Column, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { Bar, DemoTag, Empty, Load, PageHead, Panel, Pill, Two } from "@/components/bits";
+import { Bar, DemoTag, Empty, Load, PageHead, Panel, Pill, TableBox, Two } from "@/components/bits";
 import { FirstRun } from "@/components/first-run";
 import { GateList } from "@/components/gate-list";
 import { useProject } from "@/components/shell";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, hours, waited } from "@/lib/format";
 import { stageName } from "@/lib/stages";
 import { workLabel } from "@/lib/status";
 import type { Overview, ProjectItem } from "@/lib/types";
+import { t } from "@/lib/i18n";
 
-const config = { approve: { label: "อนุมัติ", color: "var(--chart-1)" }, change: { label: "ขอแก้ไข", color: "var(--chart-2)" } };
+const config = { approve: { label: t("อนุมัติ", "Approved"), color: "var(--chart-1)" }, change: { label: t("ขอแก้ไข", "Changes requested"), color: "var(--chart-2)" } };
 
 export default function Page() {
   const { project } = useProject();
@@ -27,21 +29,26 @@ export default function Page() {
       const reviewed = total("approve") + total("change");
       return (
         <>
-          <PageHead title={mine.length ? `มี ${mine.length} เรื่องรอคุณอนุมัติ` : "ไม่มีเรื่องรอคุณ"} sub={others > 0 && <Link href="/inbox" className="text-muted-foreground underline underline-offset-3">รอคนอื่นอีก {others} เรื่อง</Link>} />
+          <PageHead title={mine.length ? t(`มี ${mine.length} เรื่องรอคุณอนุมัติ`, `${mine.length} waiting for your approval`) : t("ไม่มีเรื่องรอคุณ", "Nothing is waiting for you")} sub={others > 0 && <Link href="/inbox" className="text-muted-foreground underline underline-offset-3">{t("รอคนอื่นอีก", "Waiting for others:")}{" "}{others}{" "}{t("เรื่อง", "items")}</Link>} />
           {mine.length > 0 && <GateList items={mine} />}
           <Panel>
-            <h2 className="mb-1 text-lg font-semibold">งานที่ยังไม่เสร็จ</h2>
+            <h2 className="mb-1 text-lg font-semibold">{t("งานที่ยังไม่เสร็จ", "Unfinished work")}</h2>
             {d.works.length ? <ul className="divide-y border-y">{d.works.map((w) => (
               <li key={w.id} className="relative grid items-center gap-x-6 gap-y-1 py-3 hover:bg-muted md:grid-cols-[2fr_1fr_1.2fr]">
-                <Two top={<><Link href={`/works/${w.id}`} className="after:absolute after:inset-0">{w.label}</Link> {w.demo && <DemoTag />}</>} sub={w.stage ? `กำลังอยู่ขั้น ${stageName(w.stage)}` : w.project} />
+                <Two top={<><Link href={`/works/${w.id}`} className="after:absolute after:inset-0">{w.label}</Link> {w.demo && <DemoTag />}</>} sub={w.stage ? t(`กำลังอยู่ขั้น ${stageName(w.stage)}`, `Now at ${stageName(w.stage)}`) : w.project} />
                 <Bar done={w.completed} total={w.planned} />
                 <div><Pill {...workLabel(w)} /></div>
               </li>
-            ))}</ul> : <Empty title="ทุกงานเสร็จแล้ว" />}
+            ))}</ul> : <Empty title={t("ทุกงานเสร็จแล้ว", "All work is finished")} />}
           </Panel>
+          {d.waiting.some((x) => x.open || x.done) && <Panel>
+            <h2 className="mb-1 text-lg font-semibold">{t("รอแต่ละบทบาทนานแค่ไหน", "How long each role takes")}</h2>
+            <TableBox><Table className="max-w-3xl"><TableHeader><TableRow><TableHead>{t("บทบาท", "Role")}</TableHead><TableHead>{t("รออยู่ตอนนี้", "Waiting now")}</TableHead><TableHead>{t("ปกติใช้เวลา ใน 30 วัน", "Usual time, last 30 days")}</TableHead></TableRow></TableHeader>
+              <TableBody>{d.waiting.filter((x) => x.open || x.done).map((x) => <TableRow key={x.role}><TableCell className="font-medium">{x.role}</TableCell><TableCell>{x.open ? <>{x.open}{" "}{t("เรื่อง", "items")}{" "}<span className="text-muted-foreground">{t("นานสุด", "Longest")}{" "}{waited(x.oldest!)}</span></> : t("ไม่มี", "None")}</TableCell><TableCell>{x.medianHours === null ? t("ยังไม่มีข้อมูล", "No data yet") : hours(x.medianHours)}</TableCell></TableRow>)}</TableBody></Table></TableBox>
+          </Panel>}
           {reviewed > 0 && <Panel>
-            <h2 className="text-lg font-semibold">การตรวจใน 14 วัน</h2>
-            <p className="mb-4 flex gap-x-5"><span><Swatch color="var(--chart-1)" />อนุมัติ {total("approve")} ครั้ง</span><span><Swatch color="var(--chart-2)" />ขอแก้ไข {total("change")} ครั้ง</span></p>
+            <h2 className="text-lg font-semibold">{t("การตรวจใน 14 วัน", "Reviews in 14 days")}</h2>
+            <p className="mb-4 flex gap-x-5"><span><Swatch color="var(--chart-1)" />{t("อนุมัติ", "Approved")}{" "}{total("approve")}{t(" ครั้ง", "")}</span><span><Swatch color="var(--chart-2)" />{t("ขอแก้ไข", "Changes requested")}{" "}{total("change")}{t(" ครั้ง", "")}</span></p>
             <ChartContainer config={config} className="aspect-auto h-44 w-full max-w-3xl text-sm">
               <BarChart data={d.chart} margin={{ top: 8, left: 0, right: 0 }}>
                 <CartesianGrid vertical={false} />

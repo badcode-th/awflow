@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "sonner";
@@ -14,6 +14,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
       },
     },
   }));
+  // ภาษาอยู่ที่ <html lang> ซึ่งอ่านได้เฉพาะในเบราว์เซอร์ ข้อมูลทุกหน้าก็โหลดจากเบราว์เซอร์อยู่แล้ว
+  const ready = useSyncExternalStore(() => () => {}, () => true, () => false);
+  if (!ready) return null;
   return (
     <QueryClientProvider client={client}>
       <TooltipProvider>{children}</TooltipProvider>

@@ -5,20 +5,14 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { RootFs, scanWorkspace, type AuditEvent, type IntentDetail } from "../../reader/src/index";
 import type { SnapshotClosed, SnapshotDoc, SnapshotGate, SnapshotQuestion, SnapshotQuestionItem, WorkSnapshot } from "./protocol";
+import { redact } from "./redact";
+import { buildTrace, buildUnits } from "./units";
 
+export { redact };
 const MAX_DOC = 512 * 1024;
 const MAX_EVENTS = 300;
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const field = (e: AuditEvent, k: string) => e.fields.find(([key]) => key === k)?.[1] ?? null;
-
-/** ตัดค่าที่หน้าตาเป็นรหัสลับออกก่อนส่งขึ้นเว็บ */
-export function redact(s: string) {
-  return s
-    .replace(/\b(sk-[\w-]{12,}|glpat-[\w-]{12,}|gh[pousr]_\w{20,}|AKIA[0-9A-Z]{16}|xox[a-z]-[\w-]{10,})\b/g, "[ปิดบัง]")
-    .replace(/\b(Bearer\s+)[\w.~+/-]{16,}=*/gi, "$1[ปิดบัง]")
-    .replace(/((?:password|passwd|secret|token|api[_-]?key)["']?\s*[:=]\s*["']?)[^\s"',;]{6,}/gi, "$1[ปิดบัง]")
-    .replace(/(\w+:\/\/[^\s:/@]+:)[^\s@/]+@/g, "$1[ปิดบัง]@");
-}
 
 export interface Binding { session: string; at: string }
 
@@ -104,7 +98,9 @@ export async function snapshot(root: string, options: { turns?: TurnStore } = {}
     }
     const chat = await chatQuestion(key, session ?? null, d, turns, gates.length > 0 || questions.length > 0);
     if (chat) questionRefs.set(`${key}/${chat.key}`, { id: chat.key, type: "chat", stage: chat.stage, unit: null, chat: session ?? null, askedAt: chat.askedAt });
-    works.push(toWork(d, docs, gates, questions.map(({ question }) => question), ledger.closed, Boolean(session), chat));
+    const units = await buildUnits(fs, d);
+    const trace = await buildTrace(fs, d);
+    works.push(toWork(d, docs, gates, questions.map(({ question }) => question), ledger.closed, Boolean(session), chat, units, trace));
   }
   const inst = snap.installations.find((i) => i.harnessDir === snap.selectedInstallation);
   return { aidlcVersion: inst?.frameworkVersion ?? null, works, sessions, questionRefs, gateRefs };
@@ -250,7 +246,7 @@ async function openGates(d: IntentDetail, docs: SnapshotDoc[], openQuestions: Le
   return gates;
 }
 
-function toWork(d: IntentDetail, docs: SnapshotDoc[], gates: SnapshotGate[], questions: WorkSnapshot["questions"], closed: SnapshotClosed[], hasSession: boolean, chat: SnapshotQuestion | null): WorkSnapshot {
+function toWork(d: IntentDetail, docs: SnapshotDoc[], gates: SnapshotGate[], questions: WorkSnapshot["questions"], closed: SnapshotClosed[], hasSession: boolean, chat: SnapshotQuestion | null, units: WorkSnapshot["units"], trace: WorkSnapshot["trace"]): WorkSnapshot {
   const names = d.events.map((e) => field(e, "Git Name")).filter(Boolean);
   // ขั้นเตรียมระบบผ่านเองเสมอ ไม่นับเป็นความคืบหน้าของงาน
   const plan = d.phases.filter((p) => p.id !== "initialization").flatMap((p) => p.stages).filter((s) => s.inPlan && s.state !== "skipped");
@@ -268,7 +264,7 @@ function toWork(d: IntentDetail, docs: SnapshotDoc[], gates: SnapshotGate[], que
       id: e.id, type: e.type, at: e.timestamp, stage: e.stage,
       text: redactNull(field(e, "Feedback") ?? field(e, "Person Reply") ?? field(e, "User Input") ?? field(e, "Error") ?? field(e, "Details") ?? field(e, "Decision") ?? field(e, "Question")),
     })),
-    docs, gates, questions: chat ? [...questions, chat] : questions, closed,
+    docs, gates, questions: chat ? [...questions, chat] : questions, closed, units, trace,
   };
 }
 const redactNull = (s: string | null) => (s === null ? null : redact(s).slice(0, 2000));

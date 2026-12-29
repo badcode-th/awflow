@@ -17,9 +17,12 @@ export interface GateItem {
   delivery: { id: string; kind: "approve" | "change"; status: "held" | "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; sent_at: string | null; confirmed_at: string | null } | null;
   machine: string | null; online: boolean; lastSeenAt: string | null;
 }
+/** ความเห็นที่ติดกับย่อหน้าหนึ่งของเอกสารฉบับหนึ่ง quote คือข้อความย่อหน้านั้น */
+export interface DocComment { id: string; path: string; sha: string; block: number; quote: string; name: string; mine: boolean; body: string; at: string; sent: boolean }
 export interface GateDetail extends GateItem {
   digest: string; owner: string | null; myRoles: string[]; hasPrevious: boolean; context: string | null;
-  docs: { path: string; name: string; text: string; previous: string | null }[];
+  comments: DocComment[];
+  docs: { path: string; name: string; sha: string; text: string; previous: string | null }[];
   decisions: { serial: number; name: string; behalf: string | null; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; current: boolean; at: string }[];
 }
 export interface QuestionItem {
@@ -43,12 +46,15 @@ export interface WorkItem {
 }
 export interface WorkEvent extends Omit<SnapshotEvent, "at"> { at: string | null; source: "aidlc" | "connector"; machine: string | null }
 export interface WorkDetail extends WorkItem {
+  units: WorkSnapshot["units"]; trace: WorkSnapshot["trace"];
   description: string | null; scope: string | null; phases: WorkSnapshot["phases"]; docs: DocRef[]; openQuestions: string[]; issues: string[];
   decisions: { serial: number; stage: string; name: string; behalf: string | null; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; at: string }[];
   events: WorkEvent[];
 }
 export interface ProjectItem { id: string; name: string; demo: boolean; isAdmin: boolean; works: WorkItem[] }
-export interface Overview { gates: GateItem[]; works: WorkItem[]; chart: { day: string; approve: number; change: number }[] }
+export interface Overview { gates: GateItem[]; works: WorkItem[]; chart: { day: string; approve: number; change: number }[]; waiting: RoleWait[] }
+/** เวลาที่เรื่องรอแต่ละบทบาทใน 30 วันล่าสุด */
+export interface RoleWait { role: string; open: number; oldest: string | null; done: number; medianHours: number | null }
 export interface HistoryItem {
   serial: number; name: string; behalf: string | null; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; code: string; at: string;
   gateId: string; stage: string; workId: string; work: string; project: string; demo: boolean; delivery: string | null; confirmedAt: string | null;
@@ -70,6 +76,8 @@ export interface MyDelegations {
 }
 /** กฎกลาง: โปรเจกต์เพิ่มความเข้มได้ แต่ลดไม่ได้ */
 export interface OrgRules { rules: Rule[]; lockOwner: boolean; lockRoles: boolean }
+/** used คือจำนวนที่ถูกใช้อยู่ ทั้งคนและกฎ ลบได้เมื่อเป็น 0 */
+export interface OrgRole { name: string; used: number }
 export interface Notice { id: string; kind: "gate" | "question" | "held" | "failed" | "changed" | "delegated"; body: string; href: string; at: string; readAt: string | null }
 export interface Notices { unread: number; items: Notice[] }
 export interface Webhook { id: string; url: string; events: WebhookEvent[]; enabled: boolean; lastAt: string | null; lastError: string | null }
@@ -104,7 +112,7 @@ export type AuditAction =
   | "login" | "login_failed" | "logout"
   | "account_created" | "account_updated" | "account_disabled" | "account_enabled" | "password_changed" | "password_reset"
   | "project_created" | "member_added" | "member_updated" | "member_removed"
-  | "rule_updated" | "policy_updated" | "org_rules_updated"
+  | "rule_updated" | "policy_updated" | "org_rules_updated" | "role_added" | "role_renamed" | "role_removed"
   | "machine_paired" | "machine_revoked" | "machine_accepts" | "message_released" | "message_declined"
   | "delegation_created" | "delegation_ended" | "webhook_created" | "webhook_updated" | "webhook_deleted";
 export interface AuditItem {

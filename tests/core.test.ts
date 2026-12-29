@@ -16,7 +16,7 @@ function work(o: { digest?: string; key?: string; round?: number; stage?: string
   const doc = { path: "aidlc/a.md", name: "a.md", stage, sha, text: `body ${sha}` };
   return {
     space: "default", dir: "w1", label: "งาน", description: null, scope: null, lifecycle: "in-flight", completed: 1, planned: 3, currentStage: { slug: stage, name: stage },
-    lastActivity: o.at ?? T0, hasSession: o.session ?? true, owner: o.owner ?? null, openQuestions: [], issues: [], questions: [], closed: [], phases: [],
+    lastActivity: o.at ?? T0, hasSession: o.session ?? true, owner: o.owner ?? null, openQuestions: [], units: [], trace: [], issues: [], questions: [], closed: [], phases: [],
     events: o.closed ? [{ id: "e", type: o.closed, at: T1, stage, text: null }] : [], docs: [doc],
     gates: o.closed ? [] : [{ kind: "stage", unit: null, context: null, key: o.key ?? "1:t0", stage, openedAt: T0, round: o.round ?? 1, digest: sha, docs: [{ path: doc.path, name: doc.name, sha }] }],
   };

@@ -1,4 +1,5 @@
 "use client";
+import { msg } from "@/lib/messages";
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -9,8 +10,9 @@ import { auditDetail, auditTitle, TOPICS } from "@/lib/audit";
 import { toCsv } from "@/lib/csv";
 import { bangkokDay, fmtAt } from "@/lib/format";
 import type { AuditItem, AuditPage } from "@/lib/types";
+import { t } from "@/lib/i18n";
 
-const RANGES = [["0", "วันนี้"], ["6", "7 วัน"], ["29", "30 วัน"], ["all", "ทั้งหมด"]] as const;
+const RANGES = [["0", t("วันนี้", "Today")], ["6", t("7 วัน", "7 days")], ["29", t("30 วัน", "30 days")], ["all", t("ทั้งหมด", "All")]] as const;
 
 export default function Page() {
   const [range, setRange] = useState("6"), [actor, setActor] = useState("all"), [topic, setTopic] = useState("all");
@@ -29,7 +31,7 @@ export default function Page() {
         rows.push(...p.items);
         if (!(before = p.next)) break;
       }
-      const href = URL.createObjectURL(new Blob([toCsv(["เลขที่", "เวลา (ISO)", "ใคร", "ทำอะไร", "รายละเอียด", "โปรเจกต์", "IP"], rows.map((a) => [a.id, a.at, a.actor, auditTitle(a), auditDetail(a), a.project ?? "", a.ip ?? ""]))], { type: "text/csv;charset=utf-8" }));
+      const href = URL.createObjectURL(new Blob([toCsv([t("เลขที่", "No."), t("เวลา (ISO)", "Time (ISO)"), t("ใคร", "Who"), t("ทำอะไร", "What"), t("รายละเอียด", "Details"), t("โปรเจกต์", "Project"), "IP"], rows.map((a) => [a.id, a.at, msg(a.actor), auditTitle(a), auditDetail(a), a.project ?? "", a.ip ?? ""]))], { type: "text/csv;charset=utf-8" }));
       Object.assign(document.createElement("a"), { href, download: "audit-log.csv" }).click();
       setTimeout(() => URL.revokeObjectURL(href), 1000);
     } catch (e) { toast.error((e as Error).message); } finally { setSaving(false); }
@@ -37,19 +39,19 @@ export default function Page() {
   const items = q.data?.pages.flatMap((p) => p.items) ?? [], actors = q.data?.pages[0]?.actors ?? [];
   return (
     <>
-      <PageHead title="บันทึกตรวจสอบ" action={<BigButton variant="outline" disabled={saving || !items.length} onClick={save}>ดาวน์โหลด CSV</BigButton>} />
+      <PageHead title={t("บันทึกตรวจสอบ", "Audit log")} action={<BigButton variant="outline" disabled={saving || !items.length} onClick={save}>{t("ดาวน์โหลด CSV", "Download CSV")}</BigButton>} />
       <div className="grid gap-3 sm:flex sm:flex-wrap">
-        <Choose label="ช่วงเวลา" value={range} options={RANGES} onChange={setRange} />
-        <Choose label="ใคร" value={actor} options={[["all", "ทุกคน"], ...actors.map((a) => [a.id, a.name] as const)]} onChange={setActor} />
-        <Choose label="เรื่อง" value={topic} options={[["all", "ทุกเรื่อง"], ...TOPICS]} onChange={setTopic} />
+        <Choose label={t("ช่วงเวลา", "Period")} value={range} options={RANGES} onChange={setRange} />
+        <Choose label={t("ใคร", "Who")} value={actor} options={[["all", t("ทุกคน", "Everyone")], ...actors.map((a) => [a.id, a.name] as const)]} onChange={setActor} />
+        <Choose label={t("เรื่อง", "Topic")} value={topic} options={[["all", t("ทุกเรื่อง", "All topics")], ...TOPICS]} onChange={setTopic} />
       </div>
-      <Load q={q}>{() => !items.length ? <Empty title="ไม่มีรายการในช่วงนี้" /> : <>
-        <TableBox><Table><TableHeader><TableRow><TableHead>เวลา</TableHead><TableHead>ใคร</TableHead><TableHead>ทำอะไร</TableHead><TableHead>โปรเจกต์</TableHead></TableRow></TableHeader>
+      <Load q={q}>{() => !items.length ? <Empty title={t("ไม่มีรายการในช่วงนี้", "Nothing in this period")} /> : <>
+        <TableBox><Table><TableHeader><TableRow><TableHead>{t("เวลา", "Time")}</TableHead><TableHead>{t("ใคร", "Who")}</TableHead><TableHead>{t("ทำอะไร", "What")}</TableHead><TableHead>{t("โปรเจกต์", "Project")}</TableHead></TableRow></TableHeader>
           <TableBody>{items.map((a) => <TableRow key={a.id}>
-            <TableCell className="whitespace-nowrap!">{fmtAt(a.at)}</TableCell><TableCell><Two top={<span className="font-normal">{a.actor}</span>} sub={a.ip} /></TableCell>
+            <TableCell className="whitespace-nowrap!">{fmtAt(a.at)}</TableCell><TableCell><Two top={<span className="font-normal">{msg(a.actor)}</span>} sub={a.ip} /></TableCell>
             <TableCell className="min-w-40 wrap-anywhere"><Two top={auditTitle(a)} sub={auditDetail(a)} /></TableCell><TableCell>{a.project}</TableCell>
           </TableRow>)}</TableBody></Table></TableBox>
-        {q.hasNextPage && <BigButton variant="outline" className="justify-self-start self-start" disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>ดูเพิ่ม</BigButton>}
+        {q.hasNextPage && <BigButton variant="outline" className="justify-self-start self-start" disabled={q.isFetchingNextPage} onClick={() => q.fetchNextPage()}>{t("ดูเพิ่ม", "Show more")}</BigButton>}
       </>}</Load>
     </>
   );

@@ -5,6 +5,7 @@ import { BigButton, Panel } from "@/components/bits";
 import { Logo } from "@/components/logo";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { lang, switchLang, t } from "@/lib/i18n";
 import { post } from "@/lib/api";
 
 export function LoginForm({ first }: { first: boolean }) {
@@ -23,15 +24,16 @@ export function LoginForm({ first }: { first: boolean }) {
     <main className="mx-auto min-h-dvh w-full max-w-sm px-4 pt-[18vh] pb-10">
       <Panel>
         <Logo height={52} />
-        <h1 className="mt-5 text-2xl font-semibold">{first ? "สร้างบัญชีผู้ดูแลคนแรก" : "เข้าสู่ระบบ"}</h1>
-        {first && <p className="mt-1 text-muted-foreground">บัญชีนี้ใช้เพิ่มโปรเจกต์และเพิ่มคนในทีม</p>}
+        <h1 className="mt-5 text-2xl font-semibold">{first ? t("สร้างบัญชีผู้ดูแลคนแรก", "Create the first admin") : t("เข้าสู่ระบบ", "Sign in")}</h1>
+        {first && <p className="mt-1 text-muted-foreground">{t("บัญชีนี้ใช้เพิ่มโปรเจกต์และเพิ่มคนในทีม", "This account adds projects and people")}</p>}
         <form onSubmit={submit} className="mt-6 grid gap-4">
-          {first && <Field name="name" label="ชื่อที่แสดง" autoComplete="name" />}
-          <Field name="username" label="ชื่อผู้ใช้" autoComplete="username" />
-          <Field name="password" label={first ? "รหัสผ่าน อย่างน้อย 10 ตัว" : "รหัสผ่าน"} type="password" autoComplete={first ? "new-password" : "current-password"} />
+          {first && <Field name="name" label={t("ชื่อที่แสดง", "Display name")} autoComplete="name" />}
+          <Field name="username" label={t("ชื่อผู้ใช้", "Username")} autoComplete="username" />
+          <Field name="password" label={first ? t("รหัสผ่าน อย่างน้อย 10 ตัว", "Password, at least 10 characters") : t("รหัสผ่าน", "Password")} type="password" autoComplete={first ? "new-password" : "current-password"} />
           {error && <p role="alert" className="text-bad">{error}</p>}
-          <BigButton type="submit" disabled={busy}>{first ? "สร้างบัญชี" : "เข้าสู่ระบบ"}</BigButton>
+          <BigButton type="submit" disabled={busy}>{first ? t("สร้างบัญชี", "Create account") : t("เข้าสู่ระบบ", "Sign in")}</BigButton>
         </form>
+        <button type="button" onClick={switchLang} className="mt-4 min-h-11 text-muted-foreground underline underline-offset-3">{lang() === "th" ? "English" : "ไทย"}</button>
       </Panel>
     </main>
   );

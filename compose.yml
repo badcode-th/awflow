@@ -1,0 +1,23 @@
+# docker compose up -d   แล้วเปิด http://localhost:3000
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    # เปิดให้เครื่องอื่นเข้าได้ ให้วางหลัง reverse proxy ที่มี HTTPS แล้วแก้บรรทัดนี้
+    ports: ["${AWFLOW_BIND:-127.0.0.1}:${AWFLOW_PORT:-3000}:3000"]
+    environment:
+      DATABASE_URL: postgres://awflow:${POSTGRES_PASSWORD:-awflow}@db:5432/awflow
+      # http://localhost ใช้คุกกี้แบบ secure ไม่ได้ทุกเบราว์เซอร์ ตั้งเป็น 0 เมื่อมี HTTPS
+      AWFLOW_INSECURE_COOKIE: ${AWFLOW_INSECURE_COOKIE:-1}
+      AWFLOW_TRUST_PROXY: ${AWFLOW_TRUST_PROXY:-0}
+      AWFLOW_URL: ${AWFLOW_URL:-http://localhost:3000}
+      AWFLOW_WEBHOOK_ALLOW_PRIVATE: ${AWFLOW_WEBHOOK_ALLOW_PRIVATE:-0}
+  # ฐานข้อมูลไม่เปิดพอร์ตออกมา เข้าได้จาก web เท่านั้น
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: awflow, POSTGRES_DB: awflow, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-awflow}" }
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U awflow"], interval: 3s, timeout: 3s, retries: 20 }
+volumes: { db: {} }

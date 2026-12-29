@@ -82,6 +82,8 @@ const SCHEMA = [
   `create index if not exists delegations_active on delegations(project_id,from_id,to_id,starts_at,ends_at)`,
   `create table if not exists org_settings (
     id boolean primary key default true check (id), rules jsonb not null default '[]',
+    roles jsonb not null default '["PO","BA","UX","Tech Lead","QA"]',
+    role_renames jsonb not null default '{}',
     lock_owner boolean not null default false, lock_roles boolean not null default false)`,
   `insert into org_settings (id) values (true) on conflict (id) do nothing`,
   `create table if not exists notifications (
@@ -136,6 +138,14 @@ const SCHEMA = [
   `alter table gates drop constraint if exists gates_work_id_stage_gate_key_key`,
   `create unique index if not exists gates_work_stage_kind_unit_key on gates (work_id,stage,kind,coalesce(unit,''),gate_key)`,
   `alter table audit_log add column if not exists ip text`,
+  `alter table org_settings add column if not exists roles jsonb not null default '["PO","BA","UX","Tech Lead","QA"]'`,
+  `alter table org_settings add column if not exists role_renames jsonb not null default '{}'`,
+  `create table if not exists doc_comments (
+    id text primary key, gate_id text not null references gates(id) on delete cascade,
+    path text not null, sha text not null, block int not null, quote text not null,
+    user_id text not null references users(id), user_name text not null, body text not null,
+    created_at timestamptz not null default now(), sent_at timestamptz, deleted_at timestamptz)`,
+  `create index if not exists doc_comments_gate on doc_comments(gate_id,created_at)`,
   `create index if not exists audit_log_newest on audit_log (id desc)`,
   `create or replace function reject_audit_log_mutation() returns trigger language plpgsql as $$ begin raise exception 'audit_log is append-only'; end $$`,
   `drop trigger if exists audit_log_immutable on audit_log`,

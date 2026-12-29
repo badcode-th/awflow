@@ -5,16 +5,29 @@ import { parseArgs } from "node:util";
 import type { DeliveryReport, SyncRequest, SyncResponse } from "./protocol";
 import { resumeWithMessage, sessionBusy } from "./agent";
 import { Runner } from "./runner";
+import { say } from "./say";
 
-const HELP = `ตัวเชื่อม awflow
+const HELP = say(`ตัวเชื่อม awflow
 
-  npm run connector -- pair --url http://localhost:3000 --code รหัสจับคู่ --dir /path/to/workspace
-  npm run connector -- run --dir /path/to/workspace
+  node ~/.awflow/awflow.mjs start --url http://localhost:3000 --code รหัสจับคู่   จับคู่ครั้งแรกแล้วทำงานต่อเลย
+  node ~/.awflow/awflow.mjs start                                              ครั้งต่อไป
 
-ตัวเลือกของ run
+รันในโฟลเดอร์โปรเจกต์ที่มี aidlc/ หรือระบุด้วย --dir /path/to/workspace
+
+ตัวเลือก
   --claude-args "..."   ตัวเลือกเพิ่มให้ claude เช่น "--model sonnet" (ค่าเริ่มต้น --permission-mode acceptEdits)
   --interval 3          วินาทีระหว่างการตรวจ
-`;
+`, `awflow connector
+
+  node ~/.awflow/awflow.mjs start --url http://localhost:3000 --code PAIRING_CODE   pair once, then keep working
+  node ~/.awflow/awflow.mjs start                                                   next time
+
+Run it in the project folder that has aidlc/, or pass --dir /path/to/workspace
+
+Options
+  --claude-args "..."   extra options for claude, such as "--model sonnet" (default --permission-mode acceptEdits)
+  --interval 3          seconds between checks
+`);
 interface Conf { url: string; token: string; name: string }
 const confDir = process.env.AWFLOW_HOME ?? path.join(homedir(), ".awflow");
 const confFile = path.join(confDir, "machines.json");
@@ -26,7 +39,7 @@ async function call<T>(url: string, body: unknown, token?: string): Promise<T> {
     headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
   });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw Object.assign(new Error(data.error ?? `เว็บตอบ ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error ?? say(`เว็บตอบ ${res.status}`, `The server answered ${res.status}`)), { status: res.status });
   return data;
 }
 
@@ -36,20 +49,20 @@ async function main() {
     options: { url: { type: "string" }, code: { type: "string" }, dir: { type: "string" }, name: { type: "string" }, "claude-args": { type: "string" }, interval: { type: "string" } },
   });
   const root = path.resolve(v.dir ?? process.cwd());
-  if (cmd === "pair" && v.url && v.code) {
-    if (!existsSync(path.join(root, "aidlc"))) throw new Error(`ไม่พบโฟลเดอร์ aidlc/ ใน ${root}`);
+  if ((cmd === "pair" || cmd === "start") && v.url && v.code) {
+    if (!existsSync(path.join(root, "aidlc"))) throw new Error(say(`ไม่พบโฟลเดอร์ aidlc/ ใน ${root}`, `No aidlc/ folder in ${root}`));
     const url = v.url.replace(/\/$/, "");
     const name = v.name ?? hostname();
     const r = await call<{ token: string; project: string }>(`${url}/api/connector/pair`, { code: v.code, name });
     mkdirSync(confDir, { recursive: true, mode: 0o700 });
     writeFileSync(confFile, JSON.stringify({ ...load(), [root]: { url, token: r.token, name } }, null, 2), { mode: 0o600 });
     chmodSync(confFile, 0o600);
-    console.log(`จับคู่กับโปรเจกต์ "${r.project}" แล้ว รันต่อด้วย: npm run connector -- run --dir ${root}`);
-    return;
+    console.log(say(`จับคู่กับโปรเจกต์ "${r.project}" แล้ว`, `Paired with project "${r.project}"`));
+    if (cmd === "pair") return;
   }
-  if (cmd !== "run") return console.log(HELP);
+  if (cmd !== "run" && cmd !== "start") return console.log(HELP);
   const conf = load()[root];
-  if (!conf) throw new Error(`ยังไม่ได้จับคู่ ${root} กับเว็บ`);
+  if (!conf) throw new Error(say(`ยังไม่ได้จับคู่ ${root} กับเว็บ ขอคำสั่งจับคู่จากหน้า "สิทธิ์และเครื่อง"`, `${root} is not paired yet. Get the command from Access and machines`));
   const args = v["claude-args"]?.split(/\s+/).filter(Boolean) ?? ["--permission-mode", "acceptEdits"];
   const log = (s: string) => console.log(`${new Date().toLocaleTimeString("th-TH")} ${s}`);
   const runner = new Runner({
@@ -59,18 +72,18 @@ async function main() {
     send: (s, m) => resumeWithMessage(root, s, m, { command: process.env.AWFLOW_CLAUDE ?? "claude", args, timeoutMs: 60 * 60_000 }),
   });
   let stop = false;
-  process.on("SIGINT", () => { stop = true; log("กำลังหยุด รอเทิร์นที่ค้างอยู่จบ"); });
+  process.on("SIGINT", () => { stop = true; log(say("กำลังหยุด รอเทิร์นที่ค้างอยู่จบ", "Stopping after the current turn ends")); });
   process.on("SIGTERM", () => { stop = true; });
-  log(`เริ่มติดตาม ${root}`);
+  log(say(`เริ่มติดตาม ${root}`, `Watching ${root}`));
   let bad = 0;
   while (!stop) {
     try {
       await runner.tick();
-      if (bad) log("ติดต่อเว็บได้แล้ว");
+      if (bad) log(say("ติดต่อเว็บได้แล้ว", "Connected again"));
       bad = 0;
     } catch (e) {
-      if ((e as { status?: number }).status === 401) throw new Error("เครื่องนี้ถูกยกเลิกสิทธิ์ ต้องจับคู่ใหม่");
-      if (bad++ === 0) log(`ติดต่อเว็บไม่ได้: ${(e as Error).message} จะลองใหม่เรื่อยๆ`);
+      if ((e as { status?: number }).status === 401) throw new Error(say("เครื่องนี้ถูกยกเลิกสิทธิ์ ต้องจับคู่ใหม่", "This machine was disconnected. Pair it again"));
+      if (bad++ === 0) log(say(`ติดต่อเว็บไม่ได้: ${(e as Error).message} จะลองใหม่เรื่อยๆ`, `Cannot reach the server: ${(e as Error).message}. Trying again`));
     }
     await new Promise((r) => setTimeout(r, Math.min(60, Number(v.interval ?? 3) * Math.max(1, bad)) * 1000));
   }

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { ConnectorEvent, DeliveryJob, DeliveryReport, SyncRequest, SyncResponse } from "./protocol";
 import { fileTurnStore, redact, snapshot, type Scan, type TurnStore } from "./snapshot";
 import type { AgentResult } from "./agent";
+import { say } from "./say";
 
 export interface Deps {
   root: string;
@@ -28,7 +29,7 @@ export class Runner {
       const key = `${job.space}/${job.dir}`;
       if (this.running.has(key)) continue;
       const p = this.deliver(job, scan)
-        .catch((e) => this.d.log(`ส่งรายการ ${job.id} ไม่สำเร็จ: ${(e as Error).message}`))
+        .catch((e) => this.d.log(say(`ส่งรายการ ${job.id} ไม่สำเร็จ: ${(e as Error).message}`, `Could not send ${job.id}: ${(e as Error).message}`)))
         .finally(() => this.running.delete(key));
       this.running.set(key, p);
     }
@@ -72,20 +73,20 @@ export class Runner {
 
   private async deliverToChat(job: DeliveryJob, session: string, key: string, startedText: string) {
     if (this.sent.has(job.id)) return;
-    if (await this.d.busy(session)) return this.d.log(`${key}: แชตกำลังทำงานอยู่ จะลองใหม่`);
+    if (await this.d.busy(session)) return this.d.log(say(`${key}: แชตกำลังทำงานอยู่ จะลองใหม่`, `${key}: the chat is busy, trying again`));
 
     const event = (kind: ConnectorEvent["kind"], text: string) =>
       this.events.push({ space: job.space, dir: job.dir, stage: job.stage, kind, text: redact(text), at: new Date().toISOString() });
     await this.d.report(job.id, { status: "sent" });
     this.sent.add(job.id);
     event("agent_started", startedText);
-    this.d.log(`${key}: ส่งเข้าแชต ${session.slice(0, 8)}`);
+    this.d.log(say(`${key}: ส่งเข้าแชต ${session.slice(0, 8)}`, `${key}: sent to chat ${session.slice(0, 8)}`));
     const r = await this.d.send(session, job.message);
     event(r.ok ? "agent_finished" : "error", r.text || "จบการทำงาน");
     if (r.ok) await this.turns.save(key, { session, endedAt: Date.now(), reply: r.text });
     // ส่งภาพล่าสุดก่อน เว็บจะได้เห็นว่า gate ปิดแล้วหรือยัง
     await this.push();
     await this.d.report(job.id, r.ok ? { status: "finished" } : { status: "failed", error: redact(r.text) });
-    this.d.log(`${key}: agent ${r.ok ? "จบเทิร์นแล้ว" : "มีปัญหา"}`);
+    this.d.log(say(`${key}: agent ${r.ok ? "จบเทิร์นแล้ว" : "มีปัญหา"}`, `${key}: agent ${r.ok ? "finished its turn" : "had a problem"}`));
   }
 }

@@ -64,6 +64,18 @@ export interface SnapshotClosed {
   outcome: "approved" | "changed" | "answered" | "closed";
   at: string | null;
 }
+export interface SnapshotUnit {
+  name: string;
+  dependsOn: string[];
+  /** ขั้นของ Unit ที่อยู่ในแผน done เมื่อบันทึกยืนยันว่าผ่านแล้ว doing เมื่อมีเอกสารแล้วแต่ยังไม่ผ่าน */
+  stages: { slug: string; state: "done" | "doing" | "todo" }[];
+}
+/** ข้อกำหนดหนึ่งข้อกับที่ที่มันถูกนำไปทำ อ่านจาก traceability.json ของแต่ละขั้น */
+export interface SnapshotTrace {
+  id: string;
+  title: string | null;
+  links: { stage: string; unit: string | null; status: string; target: string | null }[];
+}
 export interface WorkSnapshot {
   space: string;
   dir: string;
@@ -86,6 +98,8 @@ export interface WorkSnapshot {
   questions: SnapshotQuestion[];
   /** ปิดใน 200 เหตุการณ์ล่าสุด ทั้ง gate และคำถาม */
   closed: SnapshotClosed[];
+  units: SnapshotUnit[];
+  trace: SnapshotTrace[];
 }
 export interface DeliveryJob {
   id: string;

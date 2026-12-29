@@ -16,7 +16,7 @@ const question = (digest = "q1"): SnapshotQuestion => ({
 const work = (q: SnapshotQuestion | null = question()): WorkSnapshot => ({
   space: "default", dir: "w1", label: "งาน", description: null, scope: null, lifecycle: "in-flight", completed: 0, planned: 1,
   currentStage: { slug: "functional-design", name: "Functional Design" }, lastActivity: T0, hasSession: true, owner: null,
-  openQuestions: [], issues: [], phases: [], events: [], docs: [], gates: [], questions: q ? [q] : [], closed: [],
+  openQuestions: [], units: [], trace: [], issues: [], phases: [], events: [], docs: [], gates: [], questions: q ? [q] : [], closed: [],
 });
 
 beforeEach(async () => {
@@ -67,7 +67,7 @@ test("finished answer on an open non-chat question fails, then answered close co
 
 test("ข้อความคำตอบตรงกับที่ AI-DLC อ่าน", () => {
   const opt = [{ value: "A", label: "a" }, { value: "C", label: "c" }], q = (key: string) => ({ key, title: "", body: "", options: opt, multi: true });
-  const first = (items: ReturnType<typeof q>[], answers: { key: string; values: string[]; text: string }[]) => answerMessage(items, answers, "ก", 7).split("\n\n(บันทึกอ้างอิง")[0];
+  const first = (items: ReturnType<typeof q>[], answers: { key: string; values: string[]; text: string }[]) => answerMessage(items, answers, "ก", 7).split("\n\n(Reference only")[0];
   expect(first([q("Q1"), q("Q2"), q("Q3")], [{ key: "Q1", values: ["A"], text: "" }, { key: "Q2", values: ["A", "C"], text: "" }, { key: "Q3", values: [], text: "อื่น" }])).toBe("Q1: A\nQ2: A, C\nQ3: X. อื่น");
   expect(first([q("answer")], [{ key: "answer", values: ["Looks correct"], text: "" }])).toBe("Looks correct");
   expect(first([q("answer")], [{ key: "answer", values: ["Request changes"], text: "เพิ่ม QA" }])).toBe("Request changes: เพิ่ม QA");

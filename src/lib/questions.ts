@@ -1,22 +1,23 @@
 import type { QuestionItem } from "./types";
 import type { Label } from "./status";
+import { t } from "@/lib/i18n";
 
 const TYPES: Record<string, string> = {
-  "stage-question": "คำถามก่อนเริ่มทำ", "summary-confirmation": "ยืนยันสรุปคำตอบ", "answer-mode": "เลือกวิธีตอบคำถาม",
-  "learnings-note": "สิ่งที่อยากให้จำไว้", "assumption-confirmation": "ยืนยันข้อสันนิษฐาน", "artifact-reuse": "ใช้เอกสารเดิมหรือทำใหม่",
-  "verification-command": "คำสั่งที่ใช้ทดสอบ", "construction-policy": "วิธีทำงานช่วงเขียนโค้ด", "autonomy-choice": "ให้ agent ทำต่อเองแค่ไหน",
-  chat: "agent หยุดรอคำตอบ",
+  "stage-question": t("คำถามก่อนเริ่มทำ", "Questions before starting"), "summary-confirmation": t("ยืนยันสรุปคำตอบ", "Confirm the summary"), "answer-mode": t("เลือกวิธีตอบคำถาม", "Choose how to answer"),
+  "learnings-note": t("สิ่งที่อยากให้จำไว้", "What to remember"), "assumption-confirmation": t("ยืนยันข้อสันนิษฐาน", "Confirm assumptions"), "artifact-reuse": t("ใช้เอกสารเดิมหรือทำใหม่", "Reuse or redo documents"),
+  "verification-command": t("คำสั่งที่ใช้ทดสอบ", "Test command"), "construction-policy": t("วิธีทำงานช่วงเขียนโค้ด", "How to work while building"), "autonomy-choice": t("ให้ agent ทำต่อเองแค่ไหน", "How far the agent may go alone"),
+  chat: t("agent หยุดรอคำตอบ", "The agent stopped for an answer"),
 };
-export const questionName = (type: string) => TYPES[type] ?? "agent ถาม";
+export const questionName = (type: string) => TYPES[type] ?? t("agent ถาม", "Questions from agents");
 
 export function questionLabel(q: QuestionItem): Label {
   const s = q.answer?.status;
-  if (q.closedAt) return q.outcome === "answered" ? { text: "agent รับคำตอบแล้ว", tone: "ok" } : { text: "คำถามปิดแล้ว", tone: "plain" };
-  if (s === "failed") return { text: "agent ยังไม่ได้รับคำตอบ", tone: "bad" };
-  if (s === "held") return { text: "ตอบแล้ว รอเจ้าของเครื่อง", tone: "plain" };
-  if (s === "sent") return { text: "ส่งแล้ว รอ agent", tone: "info" };
-  if (s === "queued") return q.online ? { text: "ตอบแล้ว กำลังส่ง", tone: "info" } : { text: "ตอบแล้ว รอเครื่องออนไลน์", tone: "plain" };
-  return { text: "รอคำตอบ", tone: q.canAnswer ? "wait" : "plain" };
+  if (q.closedAt) return q.outcome === "answered" ? { text: t("agent รับคำตอบแล้ว", "The agent has the answer"), tone: "ok" } : { text: t("คำถามปิดแล้ว", "Question closed"), tone: "plain" };
+  if (s === "failed") return { text: t("agent ยังไม่ได้รับคำตอบ", "The agent has not received the answer"), tone: "bad" };
+  if (s === "held") return { text: t("ตอบแล้ว รอเจ้าของเครื่อง", "Answered, waiting for the machine owner"), tone: "plain" };
+  if (s === "sent") return { text: t("ส่งแล้ว รอ agent", "Sent, waiting for the agent"), tone: "info" };
+  if (s === "queued") return q.online ? { text: t("ตอบแล้ว กำลังส่ง", "Answered, sending"), tone: "info" } : { text: t("ตอบแล้ว รอเครื่องออนไลน์", "Answered, waiting for the machine"), tone: "plain" };
+  return { text: t("รอคำตอบ", "Waiting for an answer"), tone: q.canAnswer ? "wait" : "plain" };
 }
 /** คำถามที่คนนี้ยังตอบได้ */
 export const toAnswer = (q: QuestionItem) => !q.closedAt && q.canAnswer && (!q.answer || q.answer.status === "stale");

@@ -1,4 +1,5 @@
 "use client";
+import { msg } from "@/lib/messages";
 import Link from "next/link";
 import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -8,6 +9,7 @@ import { Doc } from "@/components/markdown";
 import { Textarea } from "@/components/ui/textarea";
 import { api, post } from "@/lib/api";
 import { fmtAt } from "@/lib/format";
+import { lang, t } from "@/lib/i18n";
 import { questionLabel, questionName, toAnswer } from "@/lib/questions";
 import { join, stageName } from "@/lib/stages";
 import type { AnswerInput, QuestionDetail } from "@/lib/types";
@@ -15,7 +17,7 @@ import type { AnswerInput, QuestionDetail } from "@/lib/types";
 type Item = QuestionDetail["items"][number];
 const NEEDS_TEXT = /^request changes$/i;
 /** ปุ่มที่ AI-DLC บันทึกเป็นภาษาอังกฤษเสมอ แสดงคำไทยกำกับ */
-const THAI: Record<string, string> = { "Looks correct": "ถูกต้องแล้ว", "Request changes": "ขอแก้ไข", "Guide me": "ถามทีละข้อ", "I'll edit the file": "แก้ในไฟล์เอง", Chat: "คุยกันในแชต", Approve: "อนุมัติ" };
+const THAI: Record<string, string> = { "Looks correct": t("ถูกต้องแล้ว", "Looks correct"), "Request changes": t("ขอแก้ไข", "Changes requested"), "Guide me": t("ถามทีละข้อ", "Guide me"), "I'll edit the file": t("แก้ในไฟล์เอง", "I'll edit the file"), Chat: t("คุยกันในแชต", "Chat"), Approve: t("อนุมัติ", "Approved") };
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -31,13 +33,13 @@ function Ask({ latest }: { latest: QuestionDetail }) {
   const single = q.items.length === 1;
   return (
     <>
-      <PageHead back={{ href: "/inbox", label: "รออนุมัติ" }} title={<>{questionName(q.type)} {q.demo && <DemoTag />}</>}
-        sub={<Meta><Link className="text-foreground underline underline-offset-3" href={`/works/${q.workId}`}>{q.work}</Link>{q.stage && <span>{join("ขั้น", stageName(q.stage))}</span>}{q.unit && <span>Unit {q.unit}</span>}<span>ถามเมื่อ {fmtAt(q.askedAt)}</span></Meta>} />
+      <PageHead back={{ href: "/inbox", label: t("รออนุมัติ", "Approvals") }} title={<>{questionName(q.type)} {q.demo && <DemoTag />}</>}
+        sub={<Meta><Link className="text-foreground underline underline-offset-3" href={`/works/${q.workId}`}>{q.work}</Link>{q.stage && <span>{join(t("ขั้น", "Stage"), stageName(q.stage))}</span>}{q.unit && <span>Unit {q.unit}</span>}<span>{t("ถามเมื่อ", "Asked")}{" "}{fmtAt(q.askedAt)}</span></Meta>} />
       <div className="grid max-w-3xl gap-8">
         {q.context && (single
-          ? <Panel className="rounded-md border px-5 py-6 md:px-8"><h2 className="sr-only">ข้อความจาก agent</h2><Doc text={q.context} /></Panel>
-          : <details className="border-y"><summary className="min-h-11 cursor-pointer py-2.5">ข้อความจาก agent ตอนที่ถาม</summary><div className="pb-5"><Doc text={q.context} /></div></details>)}
-        {outdated ? <Note title="คำถามเปลี่ยนไปแล้ว">อ่านฉบับใหม่ก่อน แล้วจึงตอบ<BigButton className="mt-3" onClick={() => setRead(latest)}>ดูคำถามใหม่</BigButton></Note>
+          ? <Panel className="rounded-md border px-5 py-6 md:px-8"><h2 className="sr-only">{t("ข้อความจาก agent", "Message from the agent")}</h2><Doc text={q.context} /></Panel>
+          : <details className="border-y"><summary className="min-h-11 cursor-pointer py-2.5">{t("ข้อความจาก agent ตอนที่ถาม", "What the agent said when it asked")}</summary><div className="pb-5"><Doc text={q.context} /></div></details>)}
+        {outdated ? <Note title={t("คำถามเปลี่ยนไปแล้ว", "The question has changed")}>{t("อ่านฉบับใหม่ก่อน แล้วจึงตอบ", "Read the new version before you answer")}<BigButton className="mt-3" onClick={() => setRead(latest)}>{t("ดูคำถามใหม่", "Show new question")}</BigButton></Note>
           : toAnswer(q) ? <Form key={q.digest} q={q} /> : <Given q={q} />}
       </div>
     </>
@@ -53,8 +55,8 @@ function Form({ q }: { q: QuestionDetail }) {
     <form className="grid gap-8" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
       {q.items.map((i, n) => <Field key={i.key} item={i} number={q.items.length > 1 ? n + 1 : null} value={answers[i.key]} onChange={(a) => setAnswers((all) => ({ ...all, [i.key]: a }))} />)}
       <div className="grid gap-2">
-        {!q.online && !q.demo && <p className="text-[15px] text-wait">เครื่องออฟไลน์อยู่ ตอบได้เลย agent จะทำต่อเมื่อเครื่องกลับมา</p>}
-        <div className="flex flex-wrap items-center gap-4"><BigButton type="submit" disabled={send.isPending || missing > 0}>ส่งคำตอบ</BigButton>{missing > 0 && q.items.length > 1 && <span className="text-muted-foreground">เหลืออีก {missing} ข้อ</span>}</div>
+        {!q.online && !q.demo && <p className="text-[15px] text-wait">{t("เครื่องออฟไลน์อยู่ ตอบได้เลย agent จะทำต่อเมื่อเครื่องกลับมา", "The machine is offline. You can answer now and the agent continues when it is back")}</p>}
+        <div className="flex flex-wrap items-center gap-4"><BigButton type="submit" disabled={send.isPending || missing > 0}>{t("ส่งคำตอบ", "Send answer")}</BigButton>{missing > 0 && q.items.length > 1 && <span className="text-muted-foreground">{t("เหลืออีก", "Left:")}{" "}{missing}{" "}{t("ข้อ", "questions")}</span>}</div>
       </div>
     </form>
   );
@@ -70,12 +72,12 @@ function Field({ item, number, value, onChange }: { item: Item; number: number |
     <fieldset className="min-w-0">
       <legend className="mb-1 text-lg font-semibold">{number && `${number}. `}{item.title}</legend>
       {item.body && <div className="mb-2"><Doc text={item.body} /></div>}
-      {item.multi && <p className="text-muted-foreground">เลือกได้หลายข้อ</p>}
+      {item.multi && <p className="text-muted-foreground">{t("เลือกได้หลายข้อ", "Choose one or more")}</p>}
       {item.options.length > 0 && <div className="border-t">
-        {item.options.map((o) => <label key={o.value} className={row}><input type={kind} name={item.key} className={box} checked={value.values.includes(o.value)} onChange={(e) => pick(o.value, e.target.checked)} /><span>{THAI[o.label] ? <>{THAI[o.label]} <span className="font-normal text-muted-foreground">{o.label}</span></> : o.label}</span></label>)}
-        <label className={row}><input type={kind} name={item.key} className={box} checked={other} onChange={(e) => { setOther(e.target.checked); onChange({ ...value, values: item.multi ? value.values : [], text: e.target.checked ? value.text : "" }); }} /><span>ตอบเอง</span></label>
+        {item.options.map((o) => <label key={o.value} className={row}><input type={kind} name={item.key} className={box} checked={value.values.includes(o.value)} onChange={(e) => pick(o.value, e.target.checked)} /><span>{lang() === "th" && THAI[o.label] ? <>{THAI[o.label]} <span className="font-normal text-muted-foreground">{o.label}</span></> : o.label}</span></label>)}
+        <label className={row}><input type={kind} name={item.key} className={box} checked={other} onChange={(e) => { setOther(e.target.checked); onChange({ ...value, values: item.multi ? value.values : [], text: e.target.checked ? value.text : "" }); }} /><span>{t("ตอบเอง", "Other answer")}</span></label>
       </div>}
-      {(other || wantsText) && <div className="mt-3 grid gap-1"><label htmlFor={`t-${item.key}`} className="text-[15px] text-muted-foreground">{wantsText ? "อยากให้แก้อะไร" : "คำตอบ"}</label>
+      {(other || wantsText) && <div className="mt-3 grid gap-1"><label htmlFor={`t-${item.key}`} className="text-[15px] text-muted-foreground">{wantsText ? t("อยากให้แก้อะไร", "What should change") : t("คำตอบ", "Answer")}</label>
         <Textarea id={`t-${item.key}`} maxLength={4000} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} className="min-h-24 text-base" /></div>}
     </fieldset>
   );
@@ -88,10 +90,10 @@ function Given({ q }: { q: QuestionDetail }) {
   return (
     <>
       <div aria-live="polite">
-        {a?.status === "failed" ? <Note title={label.text} bad>{a.error}<br />คำตอบยังอยู่ ลองส่งอีกครั้ง หรือให้เจ้าของงานตอบในแชต<BigButton className="mt-3" disabled={retry.isPending} onClick={() => retry.mutate()}>ส่งอีกครั้ง</BigButton></Note>
-          : a ? <Note title={label.text} ok={label.tone === "ok"}>{a.name} ตอบเมื่อ {fmtAt(a.at)}{q.demo && a.status === "queued" && <><br />นี่คือข้อมูลตัวอย่าง จึงไม่มีเครื่องมารับ</>}<LinkButton href="/inbox" variant="outline" className="mt-3 flex w-fit">ไปเรื่องถัดไป</LinkButton></Note>
-          : q.closedAt ? <Note title="คำถามนี้ปิดไปแล้ว">มีคนตอบในแชต หรือ agent ไม่ต้องใช้คำตอบแล้ว</Note>
-          : <Note title="รอคนในโปรเจกต์ตอบ">คุณอ่านได้ แต่ตอบไม่ได้ เพราะยังไม่มีบทบาทในโปรเจกต์นี้</Note>}
+        {a?.status === "failed" ? <Note title={label.text} bad>{msg(a.error ?? "")}<br />{t("คำตอบยังอยู่ ลองส่งอีกครั้ง หรือให้เจ้าของงานตอบในแชต", "Your answer is kept. Send it again, or ask the owner to answer in the chat")}<BigButton className="mt-3" disabled={retry.isPending} onClick={() => retry.mutate()}>{t("ส่งอีกครั้ง", "Send again")}</BigButton></Note>
+          : a ? <Note title={label.text} ok={label.tone === "ok"}>{a.name}{" "}{t("ตอบเมื่อ", "answered")}{" "}{fmtAt(a.at)}{q.demo && a.status === "queued" && <><br />{t("นี่คือข้อมูลตัวอย่าง จึงไม่มีเครื่องมารับ", "This is sample data, so no machine will pick it up")}</>}<LinkButton href="/inbox" variant="outline" className="mt-3 flex w-fit">{t("ไปเรื่องถัดไป", "Next item")}</LinkButton></Note>
+          : q.closedAt ? <Note title={t("คำถามนี้ปิดไปแล้ว", "This question is closed")}>{t("มีคนตอบในแชต หรือ agent ไม่ต้องใช้คำตอบแล้ว", "Someone answered in the chat, or the agent no longer needs it")}</Note>
+          : <Note title={t("รอคนในโปรเจกต์ตอบ", "Waiting for someone in the project")}>{t("คุณอ่านได้ แต่ตอบไม่ได้ เพราะยังไม่มีบทบาทในโปรเจกต์นี้", "You can read this but not answer, because you have no role in this project")}</Note>}
       </div>
       <dl className="grid gap-5">{q.items.map((i, n) => { const g = q.given?.find((x) => x.key === i.key); return (
         <div key={i.key}><dt className="font-medium">{q.items.length > 1 && `${n + 1}. `}{i.title}</dt>

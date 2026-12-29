@@ -1,6 +1,7 @@
 import "server-only";
 import type { ConnectorEvent, DeliveryJob, DeliveryReport, WorkSnapshot } from "../../packages/connector/src/protocol";
-import { effectiveRequirements, type Requirement, type Rule } from "@/lib/stages";
+import { effectiveRequirements, resolveRole, type Requirement, type RoleRenames, type Rule } from "@/lib/stages";
+import { t } from "@/lib/i18n";
 import { newId, type User } from "./auth";
 import { json, sql, tx, type Sql } from "./db";
 import { HttpError } from "./http";
@@ -10,6 +11,7 @@ import { holdQueued, shouldHold } from "./machines";
 import { notify, readPrefix } from "./notifications";
 import { rolesFor, usedDelegation } from "./roles";
 import { enqueueWebhook } from "./webhooks";
+import { commentLines, unsentComments } from "./comments";
 
 const GATE_RESULTS: Record<string, "approved" | "changed"> = { GATE_APPROVED: "approved", GATE_REJECTED: "changed" };
 
@@ -17,7 +19,7 @@ const GATE_RESULTS: Record<string, "approved" | "changed"> = { GATE_APPROVED: "a
 export async function ingest(projectId: string, machineId: string | null, works: WorkSnapshot[]) {
   await tx(async (q) => {
     await q("select id from projects where id=$1 for update", [projectId]);
-    const [project] = await q<{ rules: Rule[]; demo: boolean; lock_owner: boolean; lock_roles: boolean; org_rules: Rule[] }>(`select p.rules,p.demo,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles,coalesce(os.rules,'[]') as org_rules
+    const [project] = await q<{ rules: Rule[]; demo: boolean; lock_owner: boolean; lock_roles: boolean; org_rules: Rule[]; role_renames: RoleRenames }>(`select p.rules,p.demo,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles,coalesce(os.rules,'[]') as org_rules,coalesce(os.role_renames,'{}') as role_renames
       from projects p left join org_settings os on os.id=true where p.id=$1`, [projectId]);
     for (const w of works) {
       const [old] = await q<{ id: string; machine_id: string | null; last_activity: Date | null }>(
@@ -33,13 +35,13 @@ export async function ingest(projectId: string, machineId: string | null, works:
       for (const d of docs) {
         await q("insert into doc_versions (work_id,path,sha,body) values ($1,$2,$3,$4) on conflict do nothing", [id, d.path, d.sha, d.text]);
       }
-      await syncGates(q, projectId, id, w, project.rules, project.org_rules, project.demo);
+      await syncGates(q, projectId, id, w, project.rules, project.org_rules, project.demo, project.role_renames);
       await syncQuestions(q, id, w);
     }
   });
 }
 
-async function syncGates(q: Sql, projectId: string, workId: string, w: WorkSnapshot, rules: Rule[], orgRules: Rule[] = [], demo = false) {
+async function syncGates(q: Sql, projectId: string, workId: string, w: WorkSnapshot, rules: Rule[], orgRules: Rule[] = [], demo = false, roleRenames: RoleRenames = {}) {
   for (const g of w.gates) {
     const kind = g.kind ?? "stage", unit = g.unit ?? null, context = g.context ?? null;
     const [row] = await q<{ id: string; digest: string }>("select id,digest from gates where work_id=$1 and stage=$2 and kind=$3 and unit is not distinct from $4 and gate_key=$5", [workId, g.stage, kind, unit, g.key]);
@@ -47,7 +49,7 @@ async function syncGates(q: Sql, projectId: string, workId: string, w: WorkSnaps
       const [{ v }] = await q<{ v: number }>("select coalesce(max(version),0)::int as v from gates where work_id=$1 and stage=$2 and kind=$3 and unit is not distinct from $4", [workId, g.stage, kind, unit]);
       const id = newId();
       await q(`insert into gates (id,work_id,stage,gate_key,kind,unit,context,round,version,digest,docs,requirements,opened_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-        [id, workId, g.stage, g.key, kind, unit, context, g.round, v + 1, g.digest, json(g.docs), json(effectiveRequirements(g.stage, rules, orgRules, demo)), g.openedAt ?? new Date().toISOString()]);
+        [id, workId, g.stage, g.key, kind, unit, context, g.round, v + 1, g.digest, json(g.docs), json(effectiveRequirements(g.stage, rules, orgRules, demo, roleRenames)), g.openedAt ?? new Date().toISOString()]);
       await notifyGateWaiters(q, id);
       await enqueueWebhook(q, projectId, "gate.opened", { work: w.label, stage: g.stage, unit, href: `/gates/${id}` });
     } else if (row.digest !== g.digest) {
@@ -93,7 +95,7 @@ export interface DecisionRow {
   id: string; serial: number; gate_id: string; user_id: string; user_name: string; kind: "approve" | "change";
   roles: string[]; note: string | null; digest: string; version: number; behalf_of: string | null; behalf_id: string | null; voided_at: Date | null; created_at: Date;
 }
-export const canSatisfy = (req: Requirement, roles: string[]) => req.some((r) => roles.includes(r));
+export const canSatisfy = (req: Requirement, roles: string[], renames: RoleRenames = {}) => req.some((r) => roles.some((role) => resolveRole(role, renames) === r));
 
 export interface ApprovalOptions {
   oneManyRoles?: boolean;
@@ -101,6 +103,7 @@ export interface ApprovalOptions {
   ownerIds?: string[];
   lenient?: boolean;
   excludedDelegators?: string[];
+  roleRenames?: RoleRenames;
 }
 
 /** สถานะของแต่ละกลุ่มผู้อนุมัติ นับเฉพาะการกดกับเอกสารฉบับปัจจุบัน */
@@ -109,6 +112,7 @@ export function approvalAssignment(gate: Pick<GateRow, "requirements" | "digest"
   const valid = decisions.filter((d) => d.kind === "approve" && d.digest === gate.digest && !d.voided_at)
     .filter((d) => lenient || options.ownerCanApprove !== false || !options.ownerIds?.includes(d.user_id))
     .filter((d) => !d.behalf_id || !options.excludedDelegators?.includes(d.behalf_id))
+    .map((d) => ({ ...d, roles: d.roles.map((role) => resolveRole(role, options.roleRenames)) }))
     .toSorted((a, b) => a.serial - b.serial);
   const byUser = [...new Map(valid.map((d) => [d.user_id, d])).values()];
   if (lenient || options.oneManyRoles === true) {
@@ -135,12 +139,12 @@ export function approvalState(gate: Pick<GateRow, "requirements" | "digest">, de
   }));
 }
 
-type DeliveryGate = GateRow & { project_name: string; demo: boolean; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; org_lock_owner: boolean; org_lock_roles: boolean; machine_owner_id: string | null; machine_accepts: "all" | "choices" | "ask"; work: string };
+type DeliveryGate = GateRow & { project_name: string; demo: boolean; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; org_lock_owner: boolean; org_lock_roles: boolean; machine_owner_id: string | null; machine_accepts: "all" | "choices" | "ask"; work: string; role_renames: RoleRenames };
 async function deliveryGate(q: Sql, gateId: string) {
   const [g] = await q<DeliveryGate>(`select g.*,w.project_id,p.name as project_name,p.demo,
       case when p.demo or not coalesce(os.lock_owner,false) then p.owner_can_approve else false end as owner_can_approve,
       case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles,
-      coalesce(os.lock_owner,false) as org_lock_owner,coalesce(os.lock_roles,false) as org_lock_roles,
+      coalesce(os.lock_owner,false) as org_lock_owner,coalesce(os.lock_roles,false) as org_lock_roles,coalesce(os.role_renames,'{}') as role_renames,
       ${WORK_OWNER_IDS_SQL} as owner_ids,m.owner_id as machine_owner_id,m.accepts as machine_accepts,w.data->>'label' as work
     from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id left join org_settings os on os.id=true left join machines m on m.id=w.session_machine_id where g.id=$1`, [gateId]);
   return g;
@@ -152,7 +156,7 @@ export async function deliverIfComplete(q: Sql, gateId: string) {
   if (!gate || gate.closed_at) return false;
   const [existing] = await q<{ id: string; status: string; kind: string }>("select id,status,kind from deliveries where gate_id=$1 and status<>'stale'", [gateId]);
   const decisions = await q<DecisionRow>("select * from decisions where gate_id=$1 order by serial", [gateId]);
-  const state = approvalState(gate, decisions, { oneManyRoles: gate.one_many_roles, ownerCanApprove: gate.owner_can_approve, ownerIds: gate.owner_ids, excludedDelegators: gate.owner_can_approve === false ? gate.owner_ids : [] });
+  const state = approvalState(gate, decisions, { oneManyRoles: gate.one_many_roles, ownerCanApprove: gate.owner_can_approve, ownerIds: gate.owner_ids, excludedDelegators: gate.owner_can_approve === false ? gate.owner_ids : [], roleRenames: gate.role_renames });
   if (!state.every((x) => x.by)) {
     if (existing?.kind === "approve" && ["held", "queued", "failed"].includes(existing.status)) await q("update deliveries set status='stale',error='กฎการอนุมัติเปลี่ยนไป' where id=$1", [existing.id]);
     return false;
@@ -160,8 +164,9 @@ export async function deliverIfComplete(q: Sql, gateId: string) {
   if (existing) return false;
   const d = decisions.toSorted((a, b) => b.serial - a.serial).find((x) => x.kind === "approve" && x.digest === gate.digest && !x.voided_at);
   if (!d) return false;
-  const who = state.map((r) => `${r.by!.name}${r.by!.behalf ? ` แทน ${r.by!.behalf}` : ""} (${r.roles.join("/")})`).join(", ");
-  const ref = `(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${who} อนุมัติขั้น ${gate.stage}${gate.unit ? ` Unit ${gate.unit}` : ""} ผ่านเว็บของทีม รายการ ${d.serial})`;
+  const who = state.map((r) => `${r.by!.name}${r.by!.behalf ? `${t(" แทน ", " for ")}${r.by!.behalf}` : ""} (${r.roles.join("/")})`).join(", ");
+  const at = `${gate.stage}${gate.unit ? ` Unit ${gate.unit}` : ""}`;
+  const ref = t(`(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${who} อนุมัติขั้น ${at} ผ่านเว็บของทีม รายการ ${d.serial})`, `(Reference only, nothing to do with this line: ${who} approved ${at} on the team's web app, record ${d.serial})`);
   const deliveryId = newId(), held = shouldHold(gate.machine_accepts ?? "all", gate.machine_owner_id, d.user_id, false);
   await q("insert into deliveries (id,gate_id,decision_id,kind,digest,message,status) values ($1,$2,$3,'approve',$4,$5,$6)",
     [deliveryId, gateId, d.id, gate.digest, `${gate.kind === "plan" ? "Approve Plan" : "Approve"}\n\n${ref}`, held ? "held" : "queued"]);
@@ -169,17 +174,17 @@ export async function deliverIfComplete(q: Sql, gateId: string) {
   return true;
 }
 
-export async function decide(gateId: string, user: User, input: { kind: "approve" | "change"; digest: string; note: string | null }) {
+export async function decide(gateId: string, user: User, input: { kind: "approve" | "change"; digest: string; note: string | null; comments?: string[] }) {
   return tx(async (q) => {
     const [ref] = await q<{ project_id: string }>("select w.project_id from gates g join works w on w.id=g.work_id where g.id=$1", [gateId]);
     if (!ref) throw new HttpError(404, "ไม่พบเรื่องนี้ หรือคุณไม่มีสิทธิ์ดู");
     await q("select 1 from projects where id=$1 for update", [ref.project_id]);
     const [current] = await q<User & { disabled_at: Date | null }>("select id,username,name,is_admin,disabled_at from users where id=$1 for update", [user.id]);
     const [m] = await q<{ roles: string[] }>("select roles from members where project_id=$1 and user_id=$2 for update", [ref.project_id, user.id]);
-    const [gate] = await q<GateRow & { owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; machine_owner_id: string | null; machine_accepts: "all" | "choices" | "ask"; work: string; demo: boolean; project_name: string }>(
+    const [gate] = await q<GateRow & { owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; machine_owner_id: string | null; machine_accepts: "all" | "choices" | "ask"; work: string; demo: boolean; project_name: string; role_renames: RoleRenames }>(
       `select g.*,w.project_id,p.name as project_name,p.demo,
         case when p.demo or not coalesce(os.lock_owner,false) then p.owner_can_approve else false end as owner_can_approve,
-        case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles,
+        case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles,coalesce(os.role_renames,'{}') as role_renames,
         ${WORK_OWNER_IDS_SQL} as owner_ids,m.owner_id as machine_owner_id,m.accepts as machine_accepts,w.data->>'label' as work
        from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id left join org_settings os on os.id=true left join machines m on m.id=w.session_machine_id where g.id=$1 for update of g`, [gateId]);
     if (!gate || !m || !current || current.disabled_at) throw new HttpError(404, "ไม่พบเรื่องนี้ หรือคุณไม่มีสิทธิ์ดู");
@@ -196,24 +201,31 @@ export async function decide(gateId: string, user: User, input: { kind: "approve
     if (input.kind === "approve" && before.some((d) => d.user_id === user.id && d.kind === "approve" && d.digest === gate.digest && !d.voided_at)) {
       throw new HttpError(409, "คุณอนุมัติฉบับนี้ไปแล้ว", "decided");
     }
+    const commentIds = input.kind === "change" ? [...new Set(input.comments ?? [])] : [];
+    if (input.kind === "change" && !input.note?.trim() && !commentIds.length) throw new HttpError(400, "กรอกสิ่งที่อยากให้แก้ก่อน");
+    const selectedComments = await unsentComments(q, gateId, gate.docs, commentIds);
+    const lines = commentLines(selectedComments, gate.docs);
+    const storedNote = lines.length ? [input.note, ...lines].filter(Boolean).join("\n") : input.note;
     const delegation = usedDelegation(roleContext, roles);
-    const options = { oneManyRoles: gate.one_many_roles, ownerCanApprove: gate.owner_can_approve, ownerIds: gate.owner_ids, excludedDelegators: gate.owner_can_approve ? [] : gate.owner_ids };
+    const options = { oneManyRoles: gate.one_many_roles, ownerCanApprove: gate.owner_can_approve, ownerIds: gate.owner_ids, excludedDelegators: gate.owner_can_approve ? [] : gate.owner_ids, roleRenames: gate.role_renames };
     const prior = approvalState(gate, before, options).filter((x) => x.by).length;
     const [d] = await q<DecisionRow>(
       `insert into decisions (id,gate_id,user_id,user_name,kind,roles,note,digest,version,behalf_of,behalf_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`,
-      [newId(), gateId, user.id, current.name, input.kind, json(roles), input.note, gate.digest, gate.version, delegation?.name ?? null, delegation?.id ?? null]);
+      [newId(), gateId, user.id, current.name, input.kind, json(roles), storedNote, gate.digest, gate.version, delegation?.name ?? null, delegation?.id ?? null]);
     const all = [...before, d];
     const state = approvalState(gate, all, options);
     const complete = state.every((r) => r.by);
     if (input.kind === "approve" && state.filter((x) => x.by).length <= prior) throw new HttpError(409, "คุณตัดสินใจส่วนนี้ไปแล้ว", "decided");
     if (input.kind === "change") {
-      const who = `${current.name}${delegation ? ` แทน ${delegation.name}` : ""} (${roles.join(", ")})`;
+      const who = `${current.name}${delegation ? `${t(" แทน ", " for ")}${delegation.name}` : ""} (${roles.join(", ")})`;
       // บอกให้ชัดว่าส่วนนี้ไว้อ้างอิง ไม่อย่างนั้น agent จะถามกลับว่าต้องทำอะไรกับมัน
-      const makeRef = (did: string) => `(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${who} ${did}ขั้น ${gate.stage}${gate.unit ? ` Unit ${gate.unit}` : ""} ผ่านเว็บของทีม รายการ ${d.serial})`;
-      const message = `Request Changes: ${input.note}\n\n${makeRef("ขอแก้ไข")}`;
+      const at = `${gate.stage}${gate.unit ? ` Unit ${gate.unit}` : ""}`;
+      const ref = t(`(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${who} ขอแก้ไขขั้น ${at} ผ่านเว็บของทีม รายการ ${d.serial})`, `(Reference only, nothing to do with this line: ${who} requested changes to ${at} on the team's web app, record ${d.serial})`);
+      const message = [`Request Changes: ${input.note || "Please address these comments."}`, ...lines, "", ref].join("\n");
       const deliveryId = newId(), held = shouldHold(gate.machine_accepts ?? "all", gate.machine_owner_id, user.id, true);
       await q("insert into deliveries (id,gate_id,decision_id,kind,digest,message,status) values ($1,$2,$3,$4,$5,$6,$7)",
         [deliveryId, gateId, d.id, input.kind, gate.digest, message, held ? "held" : "queued"]);
+      if (selectedComments.length) await q("update doc_comments set sent_at=now() where id=any($1::text[])", [selectedComments.map((comment) => comment.id)]);
       if (held && gate.machine_owner_id && gate.machine_owner_id !== user.id) await notify(q, gate.machine_owner_id, "held", deliveryId, `${current.name}, ${gate.work}`, "/account#held");
     } else if (complete) await deliverIfComplete(q, gateId);
     if (!gate.demo) await notifyGateWaiters(q, gateId);
@@ -223,9 +235,9 @@ export async function decide(gateId: string, user: User, input: { kind: "approve
 
 /** Recompute the inbox candidates inside the same transaction as the gate change. */
 export async function notifyGateWaiters(q: Sql, gateId: string) {
-  const [g] = await q<GateRow & { project_id: string; project: string; demo: boolean; work: string; owner_ids: string[]; owner_can_approve: boolean; one_many_roles: boolean }>(`select g.*,w.project_id,p.name as project,p.demo,w.data->>'label' as work,${WORK_OWNER_IDS_SQL} as owner_ids,
+  const [g] = await q<GateRow & { project_id: string; project: string; demo: boolean; work: string; owner_ids: string[]; owner_can_approve: boolean; one_many_roles: boolean; role_renames: RoleRenames }>(`select g.*,w.project_id,p.name as project,p.demo,w.data->>'label' as work,${WORK_OWNER_IDS_SQL} as owner_ids,
       case when p.demo or not coalesce(os.lock_owner,false) then p.owner_can_approve else false end as owner_can_approve,
-      case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles
+      case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles,coalesce(os.role_renames,'{}') as role_renames
     from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id left join org_settings os on os.id=true where g.id=$1`, [gateId]);
   if (!g || g.demo || g.closed_at) return;
   const [live] = await q("select 1 from deliveries where gate_id=$1 and status in ('held','queued','sent','failed')", [gateId]);
@@ -234,13 +246,13 @@ export async function notifyGateWaiters(q: Sql, gateId: string) {
     where m.project_id=$1 and u.disabled_at is null`, [g.project_id]);
   for (const member of members) {
     const ctx = await rolesFor(q, g.project_id, member.user_id, g.owner_ids, g.owner_can_approve);
-    const matches = g.requirements.some((r) => canSatisfy(r, ctx.effective));
+    const matches = g.requirements.some((r) => canSatisfy(r, ctx.effective, g.role_renames));
     const owner = !g.owner_can_approve && g.owner_ids.includes(member.user_id);
     const used = decisions.some((d) => d.user_id === member.user_id && d.kind === "approve" && d.digest === g.digest && !d.voided_at);
-    const delegation = usedDelegation(ctx, [...new Set(g.requirements.filter((r) => canSatisfy(r, ctx.effective)).flat())]);
+    const delegation = usedDelegation(ctx, [...new Set(g.requirements.filter((r) => canSatisfy(r, ctx.effective, g.role_renames)).flat())]);
     const fake: DecisionRow = { id: "notice", serial: Number.MAX_SAFE_INTEGER, gate_id: g.id, user_id: member.user_id, user_name: member.name, kind: "approve", roles: ctx.effective, note: null, digest: g.digest, version: g.version, behalf_of: delegation?.name ?? null, behalf_id: delegation?.id ?? null, voided_at: null, created_at: new Date() };
-    const before = approvalState(g, decisions, { oneManyRoles: g.one_many_roles, ownerCanApprove: g.owner_can_approve, ownerIds: g.owner_ids, excludedDelegators: g.owner_can_approve ? [] : g.owner_ids }).filter((x) => x.by).length;
-    const after = approvalState(g, [...decisions, fake], { oneManyRoles: g.one_many_roles, ownerCanApprove: g.owner_can_approve, ownerIds: g.owner_ids, excludedDelegators: g.owner_can_approve ? [] : g.owner_ids }).filter((x) => x.by).length;
+    const before = approvalState(g, decisions, { oneManyRoles: g.one_many_roles, ownerCanApprove: g.owner_can_approve, ownerIds: g.owner_ids, excludedDelegators: g.owner_can_approve ? [] : g.owner_ids, roleRenames: g.role_renames }).filter((x) => x.by).length;
+    const after = approvalState(g, [...decisions, fake], { oneManyRoles: g.one_many_roles, ownerCanApprove: g.owner_can_approve, ownerIds: g.owner_ids, excludedDelegators: g.owner_can_approve ? [] : g.owner_ids, roleRenames: g.role_renames }).filter((x) => x.by).length;
     const mine = !live && matches && !owner && !used && after > before;
     if (mine) await notify(q, member.user_id, "gate", `${g.id}:${g.version}`, g.work, `/gates/${g.id}`);
     else await readPrefix(q, "gate", `${g.id}:`, member.user_id);

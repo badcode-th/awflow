@@ -1,5 +1,50 @@
 import "server-only";
+import { defaultRules, ROLES, type RoleRenames, type Rule } from "@/lib/stages";
 import type { Sql } from "./db";
+
+export const DEFAULT_ROLES = [...ROLES];
+
+export interface RoleSettings { roles: string[]; renames: RoleRenames }
+
+export async function roleSettings(q: Sql): Promise<RoleSettings> {
+  const [row] = await q<{ roles: string[]; role_renames: RoleRenames }>("select roles,role_renames from org_settings where id=true");
+  return { roles: row?.roles ?? DEFAULT_ROLES, renames: row?.role_renames ?? {} };
+}
+
+export const roleName = (value: unknown) => typeof value === "string" && value.trim().length >= 1 && value.trim().length <= 40 && !/[,'"\u0000-\u001f\u007f]/.test(value) && !/ หรือ | และ /.test(value);
+export const renameRoles = (values: string[], from: string, to: string) => values.map((value) => value === from ? to : value);
+export const renameRule = (rule: Rule, from: string, to: string): Rule => ({ stage: rule.stage, requirements: renameRolesInGroups(rule.requirements, from, to) });
+export const renameRules = (rules: Rule[], from: string, to: string) => rules.map((rule) => renameRule(rule, from, to));
+const renameRolesInGroups = (groups: string[][], from: string, to: string) => groups.map((group) => renameRoles(group, from, to));
+
+export function nextRenames(renames: RoleRenames, from: string, to: string): RoleRenames {
+  return Object.fromEntries([...Object.entries(renames).map(([old, current]) => [old, current === from ? to : current]), [from, to]]);
+}
+
+/** ชื่อเดิมของบทบาทอื่นยังอยู่ในประวัติ ถ้าเอามาตั้งใหม่ คนใหม่จะได้สิทธิ์ของบทบาทนั้น */
+export const formerNameOf = (renames: RoleRenames, name: string, role?: string) =>
+  Object.entries(renames).some(([old, current]) => old.toLowerCase() === name.toLowerCase() && current !== old && current !== role);
+
+export async function roleUsage(q: Sql, names: string[]) {
+  const members = await q<{ roles: string[] }>("select roles from members");
+  const projects = await q<{ rules: Rule[] }>("select rules from projects");
+  const settings = await q<{ rules: Rule[]; role_renames: RoleRenames }>("select rules,role_renames from org_settings where id=true");
+  const gates = await q<{ requirements: string[][] }>("select requirements from gates where closed_at is null");
+  const counts = new Map(names.map((name) => [name, 0]));
+  const add = (role: string) => { if (counts.has(role)) counts.set(role, counts.get(role)! + 1); };
+  const addRules = (rules: Rule[]) => rules.forEach((rule) => rule.requirements.forEach((group) => group.forEach(add)));
+  members.forEach((member) => member.roles.forEach(add));
+  projects.forEach((project) => {
+    addRules(project.rules);
+    const stages = new Set(project.rules.map((rule) => rule.stage));
+    defaultRules(settings[0]?.role_renames ?? {}).filter((rule) => !stages.has(rule.stage)).forEach((rule) => rule.requirements.forEach((group) => group.forEach(add)));
+  });
+  // โปรเจกต์ใหม่ใช้กฎเริ่มต้นเสมอ บทบาทในนั้นจึงลบไม่ได้
+  addRules(defaultRules(settings[0]?.role_renames ?? {}));
+  addRules(settings[0]?.rules ?? []);
+  gates.forEach((gate) => gate.requirements.forEach((group) => group.forEach(add)));
+  return counts;
+}
 
 export interface DelegatedRole {
   role: string;

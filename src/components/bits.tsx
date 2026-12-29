@@ -5,6 +5,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Label, Tone } from "@/lib/status";
+import { t } from "@/lib/i18n";
 
 // พื้นสีมีเฉพาะสิ่งที่ต้องลงมือทำ นอกนั้นเป็นตัวหนังสือธรรมดา
 const TONES: Record<Tone, string> = {
@@ -13,7 +14,7 @@ const TONES: Record<Tone, string> = {
 export function Pill({ text, tone }: Label) {
   return <span className={cn("inline-block font-medium", TONES[tone])}>{text}</span>;
 }
-export const DemoTag = () => <span className="text-sm font-normal text-muted-foreground">(ตัวอย่าง)</span>;
+export const DemoTag = () => <span className="text-sm font-normal text-muted-foreground">{t("(ตัวอย่าง)", "(sample)")}</span>;
 
 export function LinkButton({ variant = "default", className, ...p }: React.ComponentProps<typeof Link> & { variant?: "default" | "outline" }) {
   return <Link {...p} className={cn(buttonVariants({ variant }), "h-11 px-4 text-base md:h-10", className as string)} />;
@@ -54,17 +55,17 @@ export function Bar({ done, total }: { done: number; total: number }) {
   return (
     <div className="flex items-center gap-3">
       <div aria-hidden className="h-1.5 w-28 bg-zinc-200"><div className="h-full bg-foreground" style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
-      <span className="whitespace-nowrap tabular-nums"><span className="sr-only">ผ่าน </span>{done}/{total}<span className="sr-only"> ขั้น</span></span>
+      <span className="whitespace-nowrap tabular-nums"><span className="sr-only">{t("ผ่าน", "Done")}{" "}</span>{done}/{total}<span className="sr-only">{" "}{t("ขั้น", "stages")}</span></span>
     </div>
   );
 }
 /** สถานะโหลดและผิดพลาดแบบเดียวกันทุกหน้า ข้อมูลเดิมยังแสดงอยู่ถ้ารีเฟรชพลาด */
 export function Load<T>({ q, children }: { q: { data: T | undefined; error: Error | null; refetch: () => unknown }; children: (d: T) => React.ReactNode }) {
   if (q.data !== undefined) {
-    return <>{q.error && <p role="alert" className="rounded-sm bg-bad-bg px-4 py-2 text-bad">รีเฟรชไม่สำเร็จ กำลังแสดงข้อมูลเดิม</p>}{children(q.data)}</>;
+    return <>{q.error && <p role="alert" className="rounded-sm bg-bad-bg px-4 py-2 text-bad">{t("รีเฟรชไม่สำเร็จ กำลังแสดงข้อมูลเดิม", "Refresh failed. Showing earlier data")}</p>}{children(q.data)}</>;
   }
-  if (q.error) return <Empty title={q.error.message}><BigButton variant="outline" className="mt-3" onClick={() => q.refetch()}>ลองอีกครั้ง</BigButton></Empty>;
-  return <div className="space-y-6" aria-busy="true" aria-label="กำลังโหลด"><Skeleton className="h-9 w-64" /><Skeleton className="h-40 w-full" /></div>;
+  if (q.error) return <Empty title={q.error.message}><BigButton variant="outline" className="mt-3" onClick={() => q.refetch()}>{t("ลองอีกครั้ง", "Try again")}</BigButton></Empty>;
+  return <div className="space-y-6" aria-busy="true" aria-label={t("กำลังโหลด", "Loading")}><Skeleton className="h-9 w-64" /><Skeleton className="h-40 w-full" /></div>;
 }
 
 export function Head({ title, sub, action }: { title: string; sub?: string; action?: React.ReactNode }) {

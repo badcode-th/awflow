@@ -1,4 +1,4 @@
-import { effectiveRequirements, ROLES, STAGE_SLUGS, type Rule } from "@/lib/stages";
+import { effectiveRequirements, STAGE_SLUGS, type Rule } from "@/lib/stages";
 import { revokeMachines, voidPending } from "@/server/access";
 import { audit } from "@/server/audit";
 import { requireProjectAdmin, requireUser } from "@/server/auth";
@@ -9,8 +9,7 @@ import { projectAdmin } from "@/server/views";
 import { endDelegationsFor } from "@/server/roles";
 
 type Ctx = { params: Promise<{ id: string }> };
-const isRole = (r: unknown): r is string => (ROLES as readonly unknown[]).includes(r);
-const validRule = (rule: Rule) => STAGE_SLUGS.includes(rule.stage) && Array.isArray(rule.requirements) && rule.requirements.length > 0 && rule.requirements.every((r) => Array.isArray(r) && r.length > 0 && r.every(isRole));
+const validRule = (rule: Rule, roles: Set<string>) => STAGE_SLUGS.includes(rule.stage) && Array.isArray(rule.requirements) && rule.requirements.length > 0 && rule.requirements.every((r) => Array.isArray(r) && r.length > 0 && r.every((role) => typeof role === "string" && roles.has(role)));
 
 export const GET = handle(async (_req, { params }: Ctx) => projectAdmin(await requireUser(), (await params).id));
 
@@ -19,13 +18,15 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
   const u = await requireUser(), id = (await params).id;
   await requireProjectAdmin(id, u);
   const b = await body<{ rule?: Rule; policy?: { ownerCanApprove: boolean; oneManyRoles: boolean }; member?: { userId: string; isAdmin: boolean; roles: string[]; remove?: boolean } }>(req);
-  if (b.rule && !validRule(b.rule)) throw new HttpError(400, "ทุกขั้นต้องมีผู้อนุมัติอย่างน้อยหนึ่งบทบาท");
   if (b.policy && (typeof b.policy.ownerCanApprove !== "boolean" || typeof b.policy.oneManyRoles !== "boolean")) throw new HttpError(400, "นโยบายไม่ถูกต้อง");
-  if (b.member && (!Array.isArray(b.member.roles) || !b.member.roles.every(isRole) || typeof b.member.isAdmin !== "boolean")) throw new HttpError(400, "บทบาทไม่ถูกต้อง");
+  if (b.member && (!Array.isArray(b.member.roles) || typeof b.member.isAdmin !== "boolean")) throw new HttpError(400, "บทบาทไม่ถูกต้อง");
   return tx(async (q) => {
     await q("select id from projects where id=$1 for update", [id]);
-    const [p] = await q<{ id: string; name: string; rules: Rule[]; owner_can_approve: boolean; one_many_roles: boolean; demo: boolean; org_rules: Rule[]; lock_owner: boolean; lock_roles: boolean }>("select p.id,p.name,p.rules,p.owner_can_approve,p.one_many_roles,p.demo,coalesce(os.rules,'[]') as org_rules,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles from projects p left join org_settings os on os.id=true where p.id=$1", [id]);
+    const [p] = await q<{ id: string; name: string; rules: Rule[]; owner_can_approve: boolean; one_many_roles: boolean; demo: boolean; org_rules: Rule[]; lock_owner: boolean; lock_roles: boolean; roles: string[]; role_renames: Record<string, string> }>("select p.id,p.name,p.rules,p.owner_can_approve,p.one_many_roles,p.demo,coalesce(os.rules,'[]') as org_rules,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles,coalesce(os.roles,'[]') as roles,coalesce(os.role_renames,'{}') as role_renames from projects p left join org_settings os on os.id=true where p.id=$1", [id]);
     if (!p) throw new HttpError(404, "ไม่พบโปรเจกต์นี้");
+    const roleSet = new Set(p.roles);
+    if (b.rule && !validRule(b.rule, roleSet)) throw new HttpError(400, "ทุกขั้นต้องมีผู้อนุมัติอย่างน้อยหนึ่งบทบาท");
+    if (b.member && !b.member.roles.every((role) => typeof role === "string" && roleSet.has(role))) throw new HttpError(400, "บทบาทไม่ถูกต้อง");
     if (b.member) await q("select id from users where id=any($1::text[]) order by id for update", [[u.id, b.member.userId]]);
     const [actor] = await q<{ disabled_at: Date | null }>("select disabled_at from users where id=$1", [u.id]);
     if (b.member) {
@@ -37,7 +38,7 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
     let changed = false;
     if (b.rule) {
       const rules = [...p.rules.filter((r) => r.stage !== b.rule!.stage), b.rule];
-      const beforeRequirements = effectiveRequirements(b.rule.stage, p.rules, p.org_rules, p.demo), afterRequirements = effectiveRequirements(b.rule.stage, rules, p.org_rules, p.demo);
+      const beforeRequirements = effectiveRequirements(b.rule.stage, p.rules, p.org_rules, p.demo, p.role_renames), afterRequirements = effectiveRequirements(b.rule.stage, rules, p.org_rules, p.demo, p.role_renames);
       if (JSON.stringify(beforeRequirements) !== JSON.stringify(afterRequirements)) {
         await q("update projects set rules=$2 where id=$1", [id, json(rules)]);
         await q(`update gates g set requirements=$3 from works w where w.id=g.work_id and w.project_id=$1 and g.stage=$2 and g.closed_at is null

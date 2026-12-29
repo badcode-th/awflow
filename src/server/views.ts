@@ -1,5 +1,6 @@
 import "server-only";
 import type { WorkSnapshot } from "../../packages/connector/src/protocol";
+import { requirementsFor, resolveRole, STAGE_SLUGS } from "@/lib/stages";
 import type { DocRef, GateDetail, GateItem, HistoryItem, MachineItem, Overview, ProjectAdmin, ProjectItem, StatusView, WebhookEvent, WorkDetail, WorkItem } from "@/lib/types";
 import { requireMember, requireProjectAdmin, type User } from "./auth";
 import { approvalState, canSatisfy, type DecisionRow, type GateRow } from "./core";
@@ -7,7 +8,7 @@ import { sql } from "./db";
 import { HttpError } from "./http";
 import { WORK_OWNER_IDS_SQL } from "./ownership";
 import { questionItems } from "./questions";
-import { rolesFor, usedDelegation } from "./roles";
+import { roleSettings, rolesFor, usedDelegation } from "./roles";
 import { webhookView } from "./webhooks";
 
 const ONLINE = "coalesce(m.last_seen_at > now() - interval '60 seconds' and m.revoked_at is null, false)";
@@ -18,21 +19,23 @@ const GATES = `select g.*, w.project_id, p.name as project, p.demo,
     case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles, w.data->>'label' as work, me.roles as my_roles,
     ${WORK_OWNER_IDS_SQL} as owner_ids,
     m.name as machine, ${ONLINE} as online, m.last_seen_at,
-    (select row_to_json(x) from (select id,kind,status,error,sent_at,confirmed_at,digest from deliveries where gate_id=g.id order by (digest=g.digest) desc,created_at desc limit 1) x) as delivery
+    (select row_to_json(x) from (select id,kind,status,error,sent_at,confirmed_at,digest from deliveries where gate_id=g.id order by (digest=g.digest) desc,created_at desc limit 1) x) as delivery,
+    coalesce(os.role_renames,'{}') as role_renames
   from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id left join org_settings os on os.id=true
   join members me on me.project_id=p.id and me.user_id=$1 left join machines m on m.id=w.session_machine_id`;
-type GateJoin = GateRow & { project: string; demo: boolean; work: string; my_roles: string[]; my_behalf_of: string | null; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; machine: string | null; online: boolean; last_seen_at: Date | null; delivery: (GateItem["delivery"] & { digest: string }) | null };
+type GateJoin = GateRow & { project: string; demo: boolean; work: string; my_roles: string[]; my_behalf_of: string | null; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; machine: string | null; online: boolean; last_seen_at: Date | null; delivery: (GateItem["delivery"] & { digest: string }) | null; role_renames: Record<string, string> };
 
 async function decisionsOf(ids: string[]) {
   return ids.length ? sql<DecisionRow>("select * from decisions where gate_id = any($1::text[]) order by serial", [ids]) : [];
 }
 function toItem(g: GateJoin, ds: DecisionRow[], user: User): GateItem {
   const local = ds.filter((d) => d.gate_id === g.id);
+  const roleRenames = g.closed_at ? {} : g.role_renames;
   const live = g.delivery && ["held", "queued", "sent", "failed"].includes(g.delivery.status) ? g.delivery : null;
   const lenient = Boolean(g.closed_at || (g.delivery && g.delivery.digest === g.digest && g.delivery.status !== "stale"));
-  const options = { oneManyRoles: g.one_many_roles, ownerCanApprove: g.owner_can_approve, ownerIds: g.owner_ids, excludedDelegators: g.owner_can_approve ? [] : g.owner_ids, lenient };
+  const options = { oneManyRoles: g.one_many_roles, ownerCanApprove: g.owner_can_approve, ownerIds: g.owner_ids, excludedDelegators: g.owner_can_approve ? [] : g.owner_ids, lenient, roleRenames };
   const approvals = approvalState(g, local, options);
-  const matches = g.requirements.some((r) => canSatisfy(r, g.my_roles));
+  const matches = g.requirements.some((r) => canSatisfy(r, g.my_roles, roleRenames));
   const used = local.some((d) => d.user_id === user.id && d.kind === "approve" && d.digest === g.digest && !d.voided_at);
   const owner = !g.owner_can_approve && g.owner_ids.includes(user.id);
   const before = approvals.filter((x) => x.by).length;
@@ -73,13 +76,16 @@ export async function gateDetail(user: User, id: string): Promise<GateDetail> {
   const refs = [...g.docs, ...(prev?.docs ?? [])];
   const bodies = await sql<{ path: string; sha: string; body: string }>("select path,sha,body from doc_versions where work_id=$1 and sha = any($2::text[])", [g.work_id, refs.map((r) => r.sha)]);
   const get = (r?: { path: string; sha: string }) => (r ? bodies.find((b) => b.path === r.path && b.sha === r.sha)?.body ?? null : null);
+  const comments = await sql<{ id: string; path: string; sha: string; block: number; quote: string; user_name: string; user_id: string; body: string; created_at: Date; sent_at: Date | null }>(
+    "select id,path,sha,block,quote,user_name,user_id,body,created_at,sent_at from doc_comments where gate_id=$1 and deleted_at is null and (path,sha) in (select x->>'path',x->>'sha' from jsonb_array_elements($2::jsonb) x) order by created_at", [id, JSON.stringify(g.docs)]);
   return {
     ...toItem(g, ds, user), digest: g.digest, owner: w.data.owner, myRoles: g.my_roles, context: g.context ?? null,
     // เอกสารหลักขึ้นก่อน คำถามและผลตรวจของ AI ไว้ท้าย
     docs: g.docs.toSorted((a, b) => rank(a.path) - rank(b.path)).map((d) => {
       const old = prev?.docs.find((x) => x.path === d.path);
-      return { path: d.path, name: d.name, text: get(d) ?? "", previous: prev && old?.sha !== d.sha ? get(old) ?? "" : null };
+      return { path: d.path, name: d.name, sha: d.sha, text: get(d) ?? "", previous: prev && old?.sha !== d.sha ? get(old) ?? "" : null };
     }),
+    comments: comments.map((comment) => ({ id: comment.id, path: comment.path, sha: comment.sha, block: comment.block, quote: comment.quote, name: comment.user_name, mine: comment.user_id === user.id, body: comment.body, at: iso(comment.created_at)!, sent: Boolean(comment.sent_at) })),
     hasPrevious: Boolean(prev),
     decisions: ds.map((d) => ({ serial: d.serial, name: d.user_name, behalf: d.behalf_of, roles: d.roles, kind: d.kind, note: d.note, version: d.version, current: d.digest === g.digest, at: iso(d.created_at)! })),
   };
@@ -122,7 +128,68 @@ export async function overview(user: User, projectId: string | null): Promise<Ov
     const n = (k: string) => days.find((d) => d.day === day && d.kind === k)?.n ?? 0;
     return { day, approve: n("approve"), change: n("change") };
   });
-  return { gates, works, chart };
+  const waiting = await roleWaiting(user, projectId);
+  return { gates, works, chart, waiting };
+}
+
+type WaitingGate = Pick<GateRow, "id" | "requirements" | "digest" | "opened_at" | "closed_at"> & {
+  project_id: string; demo: boolean; one_many_roles: boolean; owner_can_approve: boolean; owner_ids: string[]; live: boolean;
+};
+
+const median = (values: number[]) => {
+  if (!values.length) return null;
+  const xs = values.toSorted((a, b) => a - b), middle = Math.floor(xs.length / 2);
+  return xs.length % 2 ? xs[middle] : (xs[middle - 1] + xs[middle]) / 2;
+};
+
+async function roleWaiting(user: User, projectId: string | null): Promise<Overview["waiting"]> {
+  const settings = await roleSettings(sql);
+  const projects = await sql<{ id: string; demo: boolean }>(`select p.id,p.demo from projects p join members m on m.project_id=p.id and m.user_id=$1
+    where ($2::text is null or p.id=$2) order by p.id`, [user.id, projectId]);
+  const real = projects.some((project) => !project.demo);
+  const visible = projects.filter((project) => projectId || !real || !project.demo);
+  if (!visible.length) return settings.roles.map((role) => ({ role, open: 0, oldest: null, done: 0, medianHours: null }));
+  const ids = visible.map((project) => project.id);
+  const gates = await sql<WaitingGate>(`select g.id,g.requirements,g.digest,g.opened_at,g.closed_at,w.project_id,p.demo,
+      exists(select 1 from deliveries d where d.gate_id=g.id and d.status in ('held','queued','sent','failed')) as live,
+      case when p.demo or not coalesce(os.lock_owner,false) then p.owner_can_approve else false end as owner_can_approve,
+      case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles,
+      ${WORK_OWNER_IDS_SQL} as owner_ids
+    from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id left join org_settings os on os.id=true
+    where w.project_id=any($1::text[]) and (g.closed_at is null or g.closed_at > now() - interval '30 days')`, [ids]);
+  const decisions = await sql<DecisionRow>(`select d.* from decisions d join gates g on g.id=d.gate_id join works w on w.id=g.work_id
+    where w.project_id=any($1::text[]) and (g.closed_at is null or g.closed_at > now() - interval '30 days')`, [ids]);
+  const byGate = Map.groupBy(decisions, (decision) => decision.gate_id);
+  const recent = Date.now() - 30 * 864e5;
+  const open = new Map<string, { count: number; oldest: Date | null }>();
+  const samples = new Map<string, number[]>();
+  for (const gate of gates) {
+    const roleRenames = gate.closed_at ? {} : settings.renames;
+    const options = { oneManyRoles: gate.one_many_roles, ownerCanApprove: gate.owner_can_approve, ownerIds: gate.owner_ids, excludedDelegators: gate.owner_can_approve ? [] : gate.owner_ids, roleRenames };
+    if (!gate.closed_at && !gate.live) {
+      const missing = new Set(approvalState(gate, byGate.get(gate.id) ?? [], options).flatMap((group) => group.by ? [] : group.roles));
+      for (const role of missing) {
+        const current = open.get(role);
+        if (!current) open.set(role, { count: 1, oldest: gate.opened_at });
+        else { current.count++; if (!current.oldest || gate.opened_at < current.oldest) current.oldest = gate.opened_at; }
+      }
+    }
+    const first = new Map<string, Date>();
+    for (const decision of byGate.get(gate.id) ?? []) {
+      if (decision.voided_at || decision.digest !== gate.digest || !["approve", "change"].includes(decision.kind) || decision.created_at < gate.opened_at) continue;
+      for (const role of decision.roles.map((value) => resolveRole(value, settings.renames))) {
+        const at = new Date(decision.created_at);
+        if (!first.has(role) || at < first.get(role)!) first.set(role, at);
+      }
+    }
+    for (const [role, at] of first) {
+      if (at.getTime() < recent) continue;
+      const hours = Math.max(0, (at.getTime() - new Date(gate.opened_at).getTime()) / 36e5);
+      const values = samples.get(role) ?? [];
+      values.push(hours); samples.set(role, values);
+    }
+  }
+  return settings.roles.map((role) => ({ role, open: open.get(role)?.count ?? 0, oldest: iso(open.get(role)?.oldest), done: samples.get(role)?.length ?? 0, medianHours: median(samples.get(role) ?? []) }));
 }
 
 export async function workDetail(user: User, id: string): Promise<WorkDetail> {
@@ -137,7 +204,7 @@ export async function workDetail(user: User, id: string): Promise<WorkDetail> {
   const base = toWorkItem(r, gates.filter((g) => !g.closedAt));
   return {
     ...base, questions: questions.length ? questions.reduce((n, x) => n + Math.max(1, x.count), 0) : base.questions, question: questions[0] ?? null,
-    description: d.description, scope: d.scope, phases: d.phases, docs: d.docs, openQuestions: d.openQuestions, issues: d.issues,
+    description: d.description, scope: d.scope, phases: d.phases, docs: d.docs, openQuestions: d.openQuestions, issues: d.issues, units: d.units ?? [], trace: d.trace ?? [],
     decisions: ds.map((x) => ({ serial: x.serial, stage: x.stage, name: x.user_name, behalf: x.behalf_of, roles: x.roles, kind: x.kind, note: x.note, version: x.version, at: iso(x.created_at)! })),
     events: [
       ...d.events.map((e) => ({ id: e.id, at: iso(e.at), type: e.type, stage: e.stage, text: e.text, source: "aidlc" as const, machine: null })),
@@ -179,12 +246,12 @@ export async function status(user: User): Promise<StatusView> {
 
 export async function projectAdmin(user: User, id: string): Promise<ProjectAdmin> {
   await requireProjectAdmin(id, user);
-  const [p] = await sql("select p.id,p.name,p.demo,p.rules,p.owner_can_approve,p.one_many_roles,coalesce(os.rules,'[]') as org_rules,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles from projects p left join org_settings os on os.id=true where p.id=$1", [id]);
+  const [p] = await sql("select p.id,p.name,p.demo,p.rules,p.owner_can_approve,p.one_many_roles,coalesce(os.rules,'[]') as org_rules,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles,coalesce(os.role_renames,'{}') as role_renames from projects p left join org_settings os on os.id=true where p.id=$1", [id]);
   const members = await sql(`select u.id,u.name,u.username,m.is_admin as "isAdmin",m.roles,u.disabled_at is not null as disabled,
       (select count(*)::int from machines mm where mm.project_id=$1 and mm.owner_id=u.id and mm.revoked_at is null) as machines
     from members m join users u on u.id=m.user_id where m.project_id=$1 order by u.name`, [id]);
   const others = await sql("select id,name,username from users where disabled_at is null and id not in (select user_id from members where project_id=$1) order by name", [id]);
   const ms = await sql(`${machinesSql} where m.project_id=$1 and m.revoked_at is null order by m.name`, [id]);
   const hooks = p.demo ? [] : await sql<{ id: string; url: string; events: WebhookEvent[]; enabled: boolean; last_at: Date | null; last_error: string | null }>("select id,url,events,enabled,last_at,last_error from webhooks where project_id=$1 order by created_at", [id]);
-  return { id: p.id, name: p.name, demo: p.demo, rules: p.rules, policy: { ownerCanApprove: p.owner_can_approve, oneManyRoles: p.one_many_roles }, org: { rules: p.org_rules, lockOwner: p.lock_owner, lockRoles: p.lock_roles }, webhooks: hooks.map(webhookView), members, others, machines: ms.map(toMachine) };
+  return { id: p.id, name: p.name, demo: p.demo, rules: STAGE_SLUGS.map((stage) => ({ stage, requirements: requirementsFor(stage, p.rules, p.role_renames) })), policy: { ownerCanApprove: p.owner_can_approve, oneManyRoles: p.one_many_roles }, org: { rules: p.org_rules, lockOwner: p.lock_owner, lockRoles: p.lock_roles }, webhooks: hooks.map(webhookView), members, others, machines: ms.map(toMachine) };
 }

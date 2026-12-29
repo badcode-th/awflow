@@ -23,7 +23,7 @@ const user = (id: string): User => ({ id, name: id, username: id, is_admin: id =
 const snapshot = (): WorkSnapshot => ({
   space: "default", dir: "w", label: "งาน", description: null, scope: null, lifecycle: "in-flight", completed: 1, planned: 2,
   currentStage: { slug: "functional-design", name: "functional-design" }, lastActivity: "2026-12-29T01:00:00.000Z", hasSession: true,
-  owner: null, openQuestions: [], issues: [], questions: [], closed: [], phases: [], events: [],
+  owner: null, openQuestions: [], units: [], trace: [], issues: [], questions: [], closed: [], phases: [], events: [],
   docs: [{ path: "a.md", name: "a.md", stage: "functional-design", sha: "d", text: "body" }],
   gates: [{ kind: "stage", unit: null, context: null, key: "g", stage: "functional-design", openedAt: "2026-12-29T01:00:00.000Z", round: 1, digest: "d", docs: [{ path: "a.md", name: "a.md", sha: "d" }] }],
 });
@@ -131,7 +131,7 @@ test("a delegate acts under their own name, never for a blocked owner, and never
   await sql("update machines set owner_id='owner'");
   await decide(gate.id, user("c"), { kind: "approve", digest: "d", note: null });
   expect((await sql("select behalf_of from decisions"))[0].behalf_of).toBe("a");
-  expect((await jobsFor("m"))[0].message).toContain("c แทน a (PO)");
+  expect((await jobsFor("m"))[0].message).toContain("c for a (PO)");
   expect(await unread("a")).toEqual([]);
   expect(await unread("c")).toEqual(["delegated"]);
 });

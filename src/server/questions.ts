@@ -1,4 +1,5 @@
 import "server-only";
+import { t } from "@/lib/i18n";
 import type { SnapshotQuestion, SnapshotQuestionItem, WorkSnapshot } from "../../packages/connector/src/protocol";
 import type { AnswerInput, QuestionDetail, QuestionItem } from "@/lib/types";
 import { newId, type User } from "./auth";
@@ -126,7 +127,7 @@ export function answerMessage(items: SnapshotQuestionItem[], answers: AnswerInpu
     if (a.key === "answer") return values ? `${values}${a.text ? `: ${a.text}` : ""}` : a.text;
     return `${a.key}: ${values || "X"}${a.text ? `. ${a.text}` : ""}`;
   });
-  const ref = `(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${name} ตอบผ่านเว็บของทีม รายการ ${serial})`;
+  const ref = t(`(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${name} ตอบผ่านเว็บของทีม รายการ ${serial})`, `(Reference only, nothing to do with this line: ${name} answered on the team's web app, record ${serial})`);
   return `${lines.join("\n")}\n\n${ref}`;
 }
 
@@ -189,7 +190,7 @@ export async function answerQuestion(id: string, user: User, digest: string, raw
     const held = shouldHold(machine?.accepts ?? "all", machine?.owner_id ?? null, user.id, textJob);
     const [row] = await q<{ serial: number }>(`insert into answers (id,question_id,user_id,user_name,digest,items,message,status,behalf_of,behalf_id)
       values ($1,$2,$3,$4,$5,$6,'',$7,$8,$9) returning serial`, [answerId, id, user.id, current.name, question.digest, json(answers), held ? "held" : "queued", delegation?.name ?? null, delegation?.id ?? null]);
-    const answerText = answerMessage(question.items, answers, `${current.name}${delegation ? ` แทน ${delegation.name}` : ""}`, row.serial);
+    const answerText = answerMessage(question.items, answers, `${current.name}${delegation ? `${t(" แทน ", " for ")}${delegation.name}` : ""}`, row.serial);
     await q("update answers set message=$2 where id=$1", [answerId, answerText]);
     if (held && machine?.owner_id && machine.owner_id !== user.id) await notify(q, machine.owner_id, "held", answerId, `${current.name}, ${question.work}`, "/account#held");
     await notifyQuestionWaiters(q, id);

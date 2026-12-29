@@ -1,10 +1,20 @@
 # awflow
 
-เว็บให้ทีมดูงาน AI-DLC อ่านเอกสาร และกด Approve หรือขอแก้ไข ผลที่กดจะถูกส่งกลับเข้าแชต Claude Code เดิมบนเครื่องของ dev แล้ว agent ทำต่อเอง
+A web app where a team reads what an AI agent wrote and decides whether it may go on.
 
-## เริ่มใช้
+awflow sits on top of [AI-DLC](https://github.com/awslabs/aidlc-workflows) running in Claude Code. It shows every piece of work, the documents waiting for review and the questions the agent asked. When someone presses **Approve**, asks for changes or answers a question, the reply goes back into the same Claude Code chat on the developer's machine, and the agent carries on.
 
-ต้องมี Node.js 22 ขึ้นไป
+[ภาษาไทย](README.th.md)
+
+## Try it
+
+With Docker:
+
+```bash
+docker compose up -d
+```
+
+Or with Node.js 22 or newer:
 
 ```bash
 npm install
@@ -14,67 +24,64 @@ npm install
 npm run dev
 ```
 
-เปิด http://127.0.0.1:3000 ครั้งแรกจะให้สร้างบัญชีผู้ดูแล จากนั้นเพิ่มโปรเจกต์ หรือกดเพิ่มโปรเจกต์ตัวอย่างเพื่อลองดูหน้าจอ
+Open http://127.0.0.1:3000 and create the first administrator. Choose the sample project to look around without connecting anything.
 
-ข้อมูลเก็บใน `.data/db` บนเครื่องนี้ ถ้าจะใช้ PostgreSQL ให้ตั้ง `DATABASE_URL` ใน `.env.local` (ดู `.env.example`) ตารางสร้างเองตอนเปิดเว็บ
+Without Docker, data is stored in `.data/db`. To use PostgreSQL instead, set `DATABASE_URL` (see `.env.example`). Tables are created on start.
 
-## เชื่อมเครื่องของ dev
+## Connect a developer's machine
 
-ก่อนเริ่ม ให้เปิด `claude` ในโปรเจกต์นั้นด้วยตัวเองหนึ่งครั้งแล้วกดยอมรับ trust ไม่อย่างนั้น Claude Code จะไม่ใช้รายการคำสั่งที่ AI-DLC อนุญาตไว้ และงานจะหยุดกลางทาง
+You need Node.js 22, Claude Code, and a project where AI-DLC is set up (it has an `aidlc/` folder). Open `claude` in that project once and accept the trust prompt. Otherwise Claude Code ignores the commands AI-DLC is allowed to run, and work stops halfway.
 
-1. ในเว็บ ไปที่ สิทธิ์และเครื่อง แล้วกด เพิ่มเครื่อง เลือกว่าเครื่องของใคร จะได้รหัสที่ใช้ได้ครั้งเดียวใน 10 นาที
-2. บนเครื่องของ dev จับคู่โฟลเดอร์ที่มี `aidlc/`
+1. In awflow, open the project's settings and choose **Add machine**. Say whose machine it is.
+2. Copy the command it shows and run it inside the project folder.
 
-```bash
-npm run connector -- pair --url http://127.0.0.1:3000 --code รหัสจับคู่ --dir /ที่อยู่/โปรเจกต์
-```
+The connector pairs the machine and keeps running. Leave it open while you work. Next time, run `node ~/.awflow/awflow.mjs start` in the same folder. The machine's key is kept in `~/.awflow`, readable only by its owner.
 
-3. เปิดตัวเชื่อมทิ้งไว้
+Close the chat window for that piece of work before you approve from the web, or reopen it with `claude --resume` afterwards. An open window does not show messages added from elsewhere.
 
-```bash
-npm run connector -- run --dir /ที่อยู่/โปรเจกต์
-```
+## How it works
 
-กุญแจของเครื่องเก็บใน `~/.awflow/machines.json` เปิดอ่านได้เฉพาะเจ้าของเครื่อง
+1. The connector reads the `aidlc/` folder every 3 seconds and sends status and documents. It removes values that look like secrets, never sends source code, and never changes AI-DLC's files.
+2. When someone decides, awflow records their name, role, the time and the exact version they read. If the document changes afterwards, the decision no longer counts.
+3. When every required role has approved, the connector checks that the documents on the machine are still that version, then runs `claude -p --resume` in the same chat.
+4. awflow says the agent received it only after AI-DLC has written the result to its own record.
 
-## ทำงานอย่างไร
+The connector sends only what a person pressed or typed on the web. It never turns off AI-DLC's check that a real person answered.
 
-1. ตัวเชื่อมอ่านโฟลเดอร์ `aidlc/` ทุก 3 วินาที แล้วส่งสถานะและเอกสารขึ้นเว็บ โดยตัดค่าที่หน้าตาเป็นรหัสลับออก ไม่ส่งไฟล์โค้ด และไม่แก้ไฟล์ของ AI-DLC
-2. คนกดบนเว็บ เว็บบันทึกชื่อ บทบาท เวลา และรหัสฉบับที่อ่าน ถ้าเอกสารเปลี่ยนหลังจากนั้น ผลเดิมจะไม่นับ
-3. เมื่อครบทุกบทบาท ตัวเชื่อมตรวจอีกครั้งว่าเอกสารบนเครื่องยังเป็นฉบับเดียวกัน แล้วรัน `claude -p --resume` ในแชตเดิม
-4. เว็บขึ้นว่า agent รับแล้ว เฉพาะเมื่อ AI-DLC บันทึกผลลงไฟล์ของมันเอง
+For questions asked in a chat, the connector also sends the agent's last message from that chat, so people can see what they are answering. Nothing else from a chat leaves the machine.
 
-ตัวเชื่อมส่งเข้าแชตเฉพาะสิ่งที่คนกดบนเว็บ และไม่ปิดการตรวจว่ามีคนจริงของ AI-DLC
+## Who can do what
 
-## บัญชีและสิทธิ์
+- **Roles** decide who can approve each stage. Administrators can add and rename roles.
+- **Work owners cannot approve their own work**, and one person counts for one role per decision. Working alone? Turn both off in the project's settings.
+- **Organisation rules** apply to every project. A project can be stricter, never looser.
+- **Machine owners** choose what reaches their agent: everything, everything except typed text, or nothing without their OK.
+- **Delegation** lets a colleague approve in your place while you are away. The record shows both names.
+- **Disabling an account** signs the person out, disconnects their machines and stops anything not yet delivered.
+- **The audit log** records sign-ins and changes to accounts, roles, rules and machines. It cannot be edited from the app.
 
-- ผู้ดูแลระบบสร้าง แก้ ตั้งรหัสใหม่ และปิดบัญชีได้ที่ บัญชีผู้ใช้ ทุกคนเปลี่ยนรหัสของตัวเองได้จากเมนูชื่อ
-- ปิดบัญชี หรือนำคนออกจากโปรเจกต์ จะตัดเครื่องของเขาและหยุดผลที่เขากดแต่ยังส่งไม่ถึง agent ทันที
-- เจ้าของงานอนุมัติงานตัวเองไม่ได้ และหนึ่งคนนับได้บทบาทเดียวต่อเรื่อง ถ้าใช้คนเดียว ให้ปิดสองข้อนี้ในหน้า สิทธิ์และเครื่อง ของโปรเจกต์นั้น
-- เจ้าของงานคือเจ้าของเครื่องที่แชตอยู่ (เลือกตอนเพิ่มเครื่อง) หรือคนที่ชื่อหรือชื่อผู้ใช้ตรงกับชื่อใน Git ของงาน
-- การเข้าสู่ระบบ และการแก้บัญชี สิทธิ์ กฎ และเครื่อง ถูกเก็บใน บันทึกตรวจสอบ ซึ่งแก้หรือลบจากเว็บไม่ได้
+## Settings
 
-## ข้อจำกัดตอนนี้
+| Variable | What it does |
+| --- | --- |
+| `DATABASE_URL` | Use PostgreSQL instead of the built-in database |
+| `AWFLOW_DATA_DIR` | Where the built-in database is kept. Default `.data/db` |
+| `AWFLOW_LANG` | `en` or `th` for people who have not chosen. Unset follows each browser |
+| `AWFLOW_URL` | Public address, used for links in notifications |
+| `AWFLOW_TRUST_PROXY` | Number of reverse proxies in front. Needed to record IP addresses. Leave unset without a proxy, because the address can be forged |
+| `AWFLOW_INSECURE_COOKIE` | `1` allows sign-in over plain HTTP. Use only on your own machine |
+| `AWFLOW_WEBHOOK_ALLOW_PRIVATE` | `1` lets webhooks call addresses inside your network |
 
-- ปิดหน้าต่างแชตของงานนั้นก่อนใช้ Approve จากเว็บ หรือเปิดใหม่ด้วย `claude --resume` หลัง agent ทำเสร็จ เพราะหน้าต่างเก่าจะไม่เห็นข้อความที่เพิ่มเข้ามา
-- คำถามที่ agent ถามระหว่างทาง ต้องตอบในแชต เว็บแสดงได้อย่างเดียว
-- ขั้นเขียนโค้ดแสดงเฉพาะเอกสารสรุป ต้องดูโค้ดใน merge request เอง
-- รองรับ Claude Code เท่านั้น ยังไม่รองรับ Codex
-- ล็อกอินด้วยบัญชีในเว็บ ยังไม่มีล็อกอิน GitLab การดึง repo และ webhook
-- เว็บรับเฉพาะเครื่องตัวเอง (127.0.0.1) ถ้าจะให้ทีมใช้ ต้องวางหลัง HTTPS และใช้ PostgreSQL
+To let other people in, put awflow behind a reverse proxy with HTTPS.
 
-## ตรวจโค้ด
+## Limits
 
-```bash
-npm run typecheck && npm run lint && npm test && npm run build
-```
+- Works with Claude Code only. Tested with AI-DLC 2.12.0.
+- Sign-in uses passwords. Company sign-in (OIDC, SAML) is not available yet.
+- Code changes are reviewed in your Git host. awflow shows the plan and the summary.
 
-## โครงสร้าง
+## Develop
 
-| ที่ | หน้าที่ |
-|---|---|
-| `src/app` | หน้าจอและ API |
-| `src/server` | ฐานข้อมูล กติกาการอนุมัติ (`core.ts`) การตัดสิทธิ์ (`access.ts`) และบันทึกตรวจสอบ (`audit.ts`) |
-| `packages/connector` | ตัวเชื่อมบนเครื่องของ dev |
-| `packages/reader` | ตัวอ่านไฟล์ AI-DLC ดัดแปลงจาก aidlc-ui (MIT) |
-| `tests` | ชุดทดสอบ |
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+
+`packages/reader` is adapted from aidlc-ui (MIT).
