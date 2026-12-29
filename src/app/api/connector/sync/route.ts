@@ -5,8 +5,10 @@ import { body, handle, HttpError } from "@/server/http";
 import { requireMachine } from "@/server/machine";
 import { scheduleWebhookSend } from "@/server/webhooks";
 import { syncWiki } from "@/server/wiki";
+import { expireAccounts } from "@/server/expiry";
 
 export const POST = handle(async (req): Promise<SyncResponse> => {
+  await expireAccounts();
   const m = await requireMachine(req);
   const b = await body<SyncRequest>(req);
   await sql("update machines set aidlc_version=$2 where id=$1", [m.id, b.aidlcVersion ?? null]);

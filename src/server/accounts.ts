@@ -6,9 +6,9 @@ import { pendingDeliveryCount } from "./access";
 const iso = (v: Date | string | null | undefined) => v ? new Date(v).toISOString() : null;
 
 export async function accountItems(q: Sql = sql): Promise<AccountItem[]> {
-  const users = await q<{ id: string; name: string; username: string; is_admin: boolean; disabled_at: Date | null; last_seen_at: Date | null; created_at: Date }>("select id,name,username,is_admin,disabled_at,last_seen_at,created_at from users order by disabled_at is null desc,name");
+  const users = await q<{ id: string; name: string; username: string; is_admin: boolean; is_auditor: boolean; expires_on: string | null; disabled_at: Date | null; last_seen_at: Date | null; created_at: Date }>("select id,name,username,is_admin,is_auditor,expires_on::text as expires_on,disabled_at,last_seen_at,created_at from users order by disabled_at is null desc,name");
   const memberships = await q<{ user_id: string; id: string; name: string; is_admin: boolean; roles: string[] }>(`select m.user_id,p.id,p.name,m.is_admin,m.roles from members m join projects p on p.id=m.project_id order by p.name`);
-  return users.map((u) => ({ id: u.id, name: u.name, username: u.username, isAdmin: u.is_admin, disabledAt: iso(u.disabled_at), lastSeenAt: iso(u.last_seen_at), createdAt: iso(u.created_at)!, projects: memberships.filter((m) => m.user_id === u.id).map((m) => ({ id: m.id, name: m.name, isAdmin: m.is_admin, roles: m.roles })) }));
+  return users.map((u) => ({ id: u.id, name: u.name, username: u.username, isAdmin: u.is_admin, isAuditor: u.is_auditor, expiresOn: u.expires_on, disabledAt: iso(u.disabled_at), lastSeenAt: iso(u.last_seen_at), createdAt: iso(u.created_at)!, projects: memberships.filter((m) => m.user_id === u.id).map((m) => ({ id: m.id, name: m.name, isAdmin: m.is_admin, roles: m.roles })) }));
 }
 
 export async function accountDetail(id: string, q: Sql = sql): Promise<AccountDetail | null> {
@@ -19,8 +19,18 @@ export async function accountDetail(id: string, q: Sql = sql): Promise<AccountDe
       coalesce(m.last_seen_at > now() - interval '60 seconds' and m.revoked_at is null,false) as online
     from machines m join projects p on p.id=m.project_id where m.owner_id=$1 and m.revoked_at is null order by p.name,m.name`, [id]);
   const waiting = await pendingDeliveryCount(q, id, null);
+  const openWorks = await q<{ id: string; label: string; project: string; project_id: string; responsible: string | null; candidates: { id: string; name: string }[] }>(`select w.id,w.data->>'label' as label,p.name as project,w.project_id,ru.name as responsible,
+      coalesce((select jsonb_agg(jsonb_build_object('id',cu.id,'name',cu.name) order by cu.name) from members cm join users cu on cu.id=cm.user_id
+        where cm.project_id=w.project_id and cu.disabled_at is null and not cu.is_auditor),'[]') as candidates
+    from works w left join users ru on ru.id=w.responsible_id join projects p on p.id=w.project_id
+    where coalesce(w.data->>'lifecycle','') not in ('complete','archived') and not p.demo and (w.responsible_id=$1 or exists (select 1 from users owner_user where owner_user.id=$1 and (
+      owner_user.id=(select owner_machine.owner_id from machines owner_machine where owner_machine.id=w.session_machine_id)
+      or lower(trim(owner_user.username))=lower(trim(w.data->>'owner'))
+      or lower(trim(owner_user.name))=lower(trim(w.data->>'owner'))
+    )))
+    order by p.name,w.data->>'label'`, [id]);
   const soleAdminOf = item.disabledAt ? [] : await q<{ id: string; name: string }>(`select p.id,p.name from projects p join members mine on mine.project_id=p.id and mine.user_id=$1 and mine.is_admin
     where exists (select 1 from users u join members m on m.user_id=u.id and m.project_id=p.id and m.is_admin where u.disabled_at is null)
       and (select count(*) from users u join members m on m.user_id=u.id and m.project_id=p.id and m.is_admin where u.disabled_at is null)=1`, [id]);
-  return { ...item, sessions: sessions[0]?.n ?? 0, machines, waiting, soleAdminOf };
+  return { ...item, sessions: sessions[0]?.n ?? 0, machines, waiting, soleAdminOf, openWorks: openWorks.map((w) => ({ id: w.id, label: w.label, project: w.project, projectId: w.project_id, responsible: w.responsible, candidates: w.candidates })) };
 }

@@ -3,11 +3,12 @@ import { stageName, type Requirement } from "./stages";
 import type { AuditAction, AuditItem, AuditTopic } from "./types";
 import { t } from "@/lib/i18n";
 
-export const TOPICS: [AuditTopic, string][] = [["login", t("เข้าสู่ระบบ", "Sign in")], ["account", t("บัญชี", "Accounts")], ["member", t("คนในโปรเจกต์", "People")], ["rule", t("กฎการอนุมัติ", "Approval rules")], ["machine", t("เครื่อง", "Machines")]];
+export const TOPICS: [AuditTopic, string][] = [["login", t("เข้าสู่ระบบ", "Sign in")], ["account", t("บัญชี", "Accounts")], ["member", t("คนในโปรเจกต์", "People")], ["rule", t("กฎการอนุมัติ", "Approval rules")], ["machine", t("เครื่อง", "Machines")], ["work", t("งาน", "Work")]];
 
 const TITLE: Record<AuditAction, (t: string) => string> = {
   login: () => t("เข้าสู่ระบบ", "Sign in"), login_failed: () => t("ใส่รหัสผ่านผิด", "Wrong password"), logout: () => t("ออกจากระบบ", "Sign out"),
   account_created: (who) => t(`สร้างบัญชี ${who}`, `Created account ${who}`), account_updated: (who) => t(`แก้บัญชี ${who}`, `Edited account ${who}`), account_disabled: (who) => t(`ปิดบัญชี ${who}`, `Disabled account ${who}`), account_enabled: (who) => t(`เปิดบัญชี ${who} อีกครั้ง`, `Enabled account ${who}`),
+  account_expired: (who) => t(`บัญชี ${who} หมดอายุ`, `Account ${who} expired`), account_recovered: (who) => t(`กู้บัญชี ${who} จากคำสั่งบนเครื่อง`, `Recovered account ${who} from the local command`),
   password_changed: () => t("เปลี่ยนรหัสผ่านของตัวเอง", "Changed their own password"), password_reset: (who) => t(`ตั้งรหัสผ่านใหม่ให้ ${who}`, `Set a new password for ${who}`),
   project_created: () => t("สร้างโปรเจกต์", "Created the project"), member_added: (who) => t(`เพิ่ม ${who} เข้าโปรเจกต์`, `Added ${who} to the project`), member_updated: (who) => t(`แก้สิทธิ์ของ ${who}`, `Changed access for ${who}`), member_removed: (who) => t(`นำ ${who} ออกจากโปรเจกต์`, `Removed ${who} from the project`),
   rule_updated: (who) => t(`แก้ผู้อนุมัติขั้น ${stageName(who)}`, `Approvers for ${stageName(who)}`), policy_updated: () => t("แก้กติกากันอนุมัติกันเอง", "Changed separation of duties"), org_rules_updated: () => t("แก้กฎกลาง", "Changed organisation rules"), role_added: (who) => t(`เพิ่มบทบาท ${who}`, `Added role ${who}`), role_renamed: (who) => t(`เปลี่ยนชื่อบทบาท ${who}`, `Renamed role ${who}`), role_removed: (who) => t(`ลบบทบาท ${who}`, `Deleted role ${who}`),
@@ -15,10 +16,11 @@ const TITLE: Record<AuditAction, (t: string) => string> = {
   machine_accepts: (who) => t(`แก้ว่าใครส่งข้อความเข้าเครื่อง ${who} ได้`, `Changed who can send messages to ${who}`), message_released: (who) => t(`ยอมให้ส่งข้อความของ ${who}`, `Allowed a message from ${who}`), message_declined: (who) => t(`ไม่ให้ส่งข้อความของ ${who}`, `Refused a message from ${who}`),
   delegation_created: (who) => t(`มอบบทบาทให้ ${who} แทนชั่วคราว`, `Delegated roles to ${who}`), delegation_ended: (who) => t(`เลิกมอบบทบาทให้ ${who}`, `Ended delegation to ${who}`),
   webhook_created: (who) => t(`เพิ่มที่แจ้งเตือน ${who}`, `Added webhook ${who}`), webhook_updated: (who) => t(`แก้ที่แจ้งเตือน ${who}`, `Changed webhook ${who}`), webhook_deleted: (who) => t(`ลบที่แจ้งเตือน ${who}`, `Deleted webhook ${who}`),
+  work_handed_over: (who) => t(`เปลี่ยนผู้รับผิดชอบงาน ${who}`, `Handed over work ${who}`),
 };
 export const auditTitle = (a: AuditItem) => a.action === "login_failed" && a.detail.reason === "disabled" ? t("เข้าไม่ได้ เพราะบัญชีถูกปิด", "Could not sign in, the account is disabled") : TITLE[a.action]?.(msg(a.target ?? "")) ?? a.action;
 
-const FIELD: Record<string, string> = { name: t("ชื่อ", "Name"), username: t("ชื่อผู้ใช้", "Username"), isAdmin: t("ผู้ดูแล", "Admin"), roles: t("บทบาท", "Roles"), ownerCanApprove: t("เจ้าของงานอนุมัติเองได้", "Owners can approve their own work"), oneManyRoles: t("คนเดียวนับได้หลายบทบาท", "One person counts for several roles"), accepts: t("รับข้อความ", "Messages"), lockOwner: t("ห้ามเจ้าของงานอนุมัติเองทุกโปรเจกต์", "Owners cannot approve their own work in any project"), lockRoles: t("หนึ่งคนหนึ่งบทบาททุกโปรเจกต์", "One role per person in every project"), enabled: t("เปิดใช้", "Enabled") };
+const FIELD: Record<string, string> = { isAuditor: t("ผู้ตรวจสอบ", "Auditor"), expiresOn: t("ใช้ได้ถึง", "Works until"), idleMinutes: t("ออกจากระบบเองเมื่อไม่ได้ใช้ (นาที)", "Sign out when idle (minutes)"), confirmPassword: t("ถามรหัสผ่านก่อนอนุมัติ", "Ask for the password before approving"), responsible: t("คนดูแล", "Responsible"), name: t("ชื่อ", "Name"), username: t("ชื่อผู้ใช้", "Username"), isAdmin: t("ผู้ดูแล", "Admin"), roles: t("บทบาท", "Roles"), ownerCanApprove: t("เจ้าของงานอนุมัติเองได้", "Owners can approve their own work"), oneManyRoles: t("คนเดียวนับได้หลายบทบาท", "One person counts for several roles"), accepts: t("รับข้อความ", "Messages"), lockOwner: t("ห้ามเจ้าของงานอนุมัติเองทุกโปรเจกต์", "Owners cannot approve their own work in any project"), lockRoles: t("หนึ่งคนหนึ่งบทบาททุกโปรเจกต์", "One role per person in every project"), enabled: t("เปิดใช้", "Enabled") };
 const isGroups = (v: unknown): v is Requirement[] => Array.isArray(v) && v.length > 0 && v.every(Array.isArray);
 const WORD: Record<string, string> = { all: t("ทุกอย่าง", "Everything"), choices: t("เฉพาะการกดเลือก", "Choices only"), ask: t("ถามก่อนทุกครั้ง", "Ask every time") };
 const say = (v: unknown): string => typeof v === "string" && v in WORD ? WORD[v] : typeof v === "boolean" ? (v ? t("ใช่", "yes") : t("ไม่", "no")) : isGroups(v) ? v.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and ")) : Array.isArray(v) ? v.join(", ") || t("ไม่มี", "None") : v === null || v === undefined || v === "" ? t("ไม่มี", "None") : String(v);
@@ -37,6 +39,9 @@ export function auditDetail(a: AuditItem): string {
   if (typeof d.username === "string") out.push(t(`ชื่อผู้ใช้ ${d.username}`, `Username ${d.username}`));
   if ("roles" in d) out.push(t(`บทบาท ${say(d.roles)}`, `Role ${say(d.roles)}`));
   if (d.isAdmin === true) out.push(t("เป็นผู้ดูแล", "Admin"));
+  if (d.isAuditor === true) out.push(t("เป็นผู้ตรวจสอบ", "Auditor"));
+  if (typeof d.expiresOn === "string") out.push(t(`ใช้ได้ถึง ${d.expiresOn}`, `Works until ${d.expiresOn}`));
+  if (d.reason === "account_expired") out.push(t("เพราะบัญชีเจ้าของหมดอายุ", "Because the owner's account expired"));
   if (typeof d.owner === "string") out.push(t(`ของ ${d.owner}`, `Belongs to ${d.owner}`));
   if (d.reason === "takeover") out.push(t("รับช่วงเพราะผู้ดูแลเดิมถูกปิดบัญชี", "Took over because the last admin was disabled"));
   if (d.reason === "member_removed") out.push(t("เพราะเจ้าของถูกนำออกจากโปรเจกต์", "Because the owner was removed from the project"));

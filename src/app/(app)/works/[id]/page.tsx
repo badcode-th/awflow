@@ -24,7 +24,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
     <Load q={q}>{(w) => (
       <>
         <PageHead title={<>{w.label} {w.demo && <DemoTag />}</>} back={{ href: "/projects", label: w.project }}
-          sub={<Meta><span>{t("ผ่าน", "Done")}{" "}{w.completed}{" "}{t("จาก", "of")}{" "}{w.planned}{" "}{t("ขั้น", "stages")}</span>{w.owner && <span>{t("เจ้าของงาน", "Owner")}{" "}{w.owner}</span>}<span>{t("ล่าสุด", "Last update")}{" "}{fmtAt(w.lastActivity)}</span></Meta>}
+          sub={<Meta><span>{t("ผ่าน", "Done")}{" "}{w.completed}{" "}{t("จาก", "of")}{" "}{w.planned}{" "}{t("ขั้น", "stages")}</span>{w.owner && <span>{t("เจ้าของงาน", "Owner")}{" "}{w.owner}</span>}{w.responsible && <span>{t("คนดูแล", "Responsible")}{" "}{w.responsible}</span>}<span>{t("ล่าสุด", "Last update")}{" "}{fmtAt(w.lastActivity)}</span></Meta>}
           action={w.gate ? <LinkButton href={`/gates/${w.gate.id}`}>{w.gate.mine ? t("อ่านและตัดสินใจ", "Read and decide") : t("ดูขั้นที่รออนุมัติ", "See what is waiting")}</LinkButton> : w.question && <LinkButton href={`/questions/${w.question.id}`}>{toAnswer(w.question) ? t("ตอบคำถามของ agent", "Answer the agent") : t("ดูคำถามของ agent", "See the agent's question")}</LinkButton>} />
         {w.openQuestions.length > 0 && !w.question && !w.gate && (
           <section className="rounded-sm bg-wait-bg px-4 py-3 text-wait"><h2 className="font-semibold">{t("agent รอคำตอบในแชต", "The agent is waiting for an answer in the chat")}</h2>

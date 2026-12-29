@@ -4,7 +4,7 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, DemoTag, LinkButton, Load, Meta, PageHead, Panel } from "@/components/bits";
+import { BigButton, Choose, DemoTag, LinkButton, Load, Meta, PageHead, Panel, TextButton } from "@/components/bits";
 import { Doc } from "@/components/markdown";
 import { Textarea } from "@/components/ui/textarea";
 import { api, post } from "@/lib/api";
@@ -41,8 +41,28 @@ function Ask({ latest }: { latest: QuestionDetail }) {
           : <details className="border-y"><summary className="min-h-11 cursor-pointer py-2.5">{t("ข้อความจาก agent ตอนที่ถาม", "What the agent said when it asked")}</summary><div className="pb-5"><Doc text={q.context} /></div></details>)}
         {outdated ? <Note title={t("คำถามเปลี่ยนไปแล้ว", "The question has changed")}>{t("อ่านฉบับใหม่ก่อน แล้วจึงตอบ", "Read the new version before you answer")}<BigButton className="mt-3" onClick={() => setRead(latest)}>{t("ดูคำถามใหม่", "Show new question")}</BigButton></Note>
           : toAnswer(q) ? <Form key={q.digest} q={q} /> : <Given q={q} />}
+        {!outdated && <Forward q={q} />}
       </div>
     </>
+  );
+}
+
+/** ขอให้คนที่รู้เรื่องมาตอบ ไม่ได้ให้สิทธิ์เพิ่ม เลือกได้เฉพาะคนที่ตอบได้อยู่แล้ว */
+function Forward({ q }: { q: QuestionDetail }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false), [to, setTo] = useState(""), [note, setNote] = useState("");
+  const send = useMutation({ mutationFn: () => post(`/questions/${q.id}/forward`, { userId: to, note }), onError: (e) => { toast.error(e.message); }, onSuccess: () => { setOpen(false); setTo(""); setNote(""); }, onSettled: () => qc.invalidateQueries() });
+  const can = !q.closedAt && !q.answer && q.candidates.length > 0;
+  if (!q.forwards.length && !can) return null;
+  return (
+    <div className="border-t pt-4">
+      {q.forwards.map((f, i) => <p key={i} className="py-1">{t(`${f.from} ขอให้ ${f.to} ตอบ`, `${f.from} asked ${f.to} to answer`)} <span className="text-muted-foreground">{fmtAt(f.at)}</span>{f.note && <span className="block text-muted-foreground">{f.note}</span>}</p>)}
+      {can && !open && <TextButton className="-ml-3" onClick={() => setOpen(true)}>{t("ให้คนอื่นตอบ", "Ask someone else to answer")}</TextButton>}
+      {can && open && <form className="grid max-w-sm gap-3" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
+        <Choose label={t("ใคร", "Who")} value={to} options={q.candidates.map((c) => [c.id, c.name] as const)} onChange={setTo} />
+        <label className="grid gap-1 text-[15px] text-muted-foreground">{t("ข้อความถึงเขา ไม่ใส่ก็ได้", "Note, optional")}<Textarea maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className="min-h-20 text-base text-foreground" /></label>
+        <div className="flex gap-3"><BigButton type="submit" disabled={!to || send.isPending}>{t("ส่ง", "Send")}</BigButton><BigButton type="button" variant="outline" onClick={() => setOpen(false)}>{t("ยกเลิก", "Cancel")}</BigButton></div></form>}
+    </div>
   );
 }
 

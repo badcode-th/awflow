@@ -32,8 +32,9 @@ export async function createDelegation(user: User, input: { projectId: string; t
     if (!p) throw new HttpError(404, "ไม่พบโปรเจกต์นี้");
     await q("select id from users where id=any($1::text[]) order by id for update", [[user.id, input.toId]]);
     await q("select user_id from members where project_id=$1 and user_id=any($2::text[]) order by user_id for update", [p.id, [user.id, input.toId]]);
-    const [giver] = await q<{ name: string; disabled_at: Date | null; roles: string[] }>("select u.name,u.disabled_at,m.roles from users u join members m on m.user_id=u.id and m.project_id=$2 where u.id=$1", [user.id, p.id]);
-    const [receiver] = await q<{ id: string; name: string; disabled_at: Date | null }>("select u.id,u.name,u.disabled_at from users u join members m on m.user_id=u.id and m.project_id=$2 where u.id=$1", [input.toId, p.id]);
+    const [giver] = await q<{ name: string; disabled_at: Date | null; roles: string[]; is_auditor: boolean }>("select u.name,u.disabled_at,u.is_auditor,m.roles from users u join members m on m.user_id=u.id and m.project_id=$2 where u.id=$1", [user.id, p.id]);
+    const [receiver] = await q<{ id: string; name: string; disabled_at: Date | null; is_auditor: boolean }>("select u.id,u.name,u.disabled_at,u.is_auditor from users u join members m on m.user_id=u.id and m.project_id=$2 where u.id=$1", [input.toId, p.id]);
+    if (giver?.is_auditor || receiver?.is_auditor) throw new HttpError(409, "บัญชีผู้ตรวจสอบมอบหรือรับมอบบทบาทไม่ได้");
     if (!giver || !receiver || input.toId === user.id || giver.disabled_at || receiver.disabled_at || !giver.roles.length) throw new HttpError(400, "ผู้มอบและผู้รับต้องเป็นสมาชิกที่เปิดใช้งาน และผู้มอบต้องมีบทบาท");
     const [overlap] = await q("select 1 from delegations where project_id=$1 and from_id=$2 and to_id=$3 and ended_at is null and starts_at < $5 and ends_at > $4", [p.id, user.id, input.toId, start.toISOString(), end.toISOString()]);
     if (overlap) throw new HttpError(409, "มีการมอบบทบาทคู่นี้ในช่วงเวลาซ้ำกัน");

@@ -10,7 +10,7 @@ import type { Notices } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
 const TITLE: Record<Notices["items"][number]["kind"], string> = {
-  gate: t("มีเรื่องรอคุณอนุมัติ", "Waiting for your approval"), question: t("agent มีคำถาม", "The agent has a question"), held: t("มีข้อความรอคุณอนุญาต", "A message is waiting for your OK"), failed: t("ส่งให้ agent ไม่สำเร็จ", "Could not reach the agent"), changed: t("มีฉบับใหม่ก่อนส่งถึง agent", "Changed before it reached the agent"), delegated: t("มีคนให้คุณอนุมัติแทน", "You can approve for someone"),
+  gate: t("มีเรื่องรอคุณอนุมัติ", "Waiting for your approval"), question: t("agent มีคำถาม", "The agent has a question"), held: t("มีข้อความรอคุณอนุญาต", "A message is waiting for your OK"), failed: t("ส่งให้ agent ไม่สำเร็จ", "Could not reach the agent"), changed: t("มีฉบับใหม่ก่อนส่งถึง agent", "Changed before it reached the agent"), delegated: t("มีคนให้คุณอนุมัติแทน", "You can approve for someone"), handover: t("มีงานที่ส่งต่อมาให้คุณ", "Work was handed over to you"),
 };
 
 export function Bell() {

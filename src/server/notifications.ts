@@ -3,7 +3,7 @@ import type { Notice, Notices } from "@/lib/types";
 import { newId } from "./auth";
 import { sql, type Sql } from "./db";
 
-export type NoticeKind = Notice["kind"];
+export type NoticeKind = Notice["kind"] | "handover";
 /** body เป็นข้อมูล (ชื่องาน ชื่อคน) หน้าเว็บเติมหัวเรื่องตาม kind เอง
  *  เรื่องที่รอทำแจ้งครั้งเดียวต่อฉบับ ส่วนผลการส่งแจ้งซ้ำได้เมื่อเกิดใหม่ */
 export async function notify(q: Sql, userId: string, kind: NoticeKind, ref: string, body: string, href: string) {
@@ -25,7 +25,7 @@ export async function notices(userId: string): Promise<Notices> {
     and not exists (select 1 from deliveries d where d.id=n.ref and d.status='held') and not exists (select 1 from answers a where a.id=n.ref and a.status='held')`, [userId]);
   const rows = await sql<{ id: string; kind: NoticeKind; body: string; href: string; created_at: Date; read_at: Date | null }>("select id,kind,body,href,created_at,read_at from notifications where user_id=$1 order by created_at desc limit 50", [userId]);
   const [unread] = await sql<{ n: number }>("select count(*)::int as n from notifications where user_id=$1 and read_at is null", [userId]);
-  return { unread: unread?.n ?? 0, items: rows.map((r) => ({ id: r.id, kind: r.kind, body: r.body, href: r.href, at: iso(r.created_at), readAt: r.read_at ? iso(r.read_at) : null })) };
+  return { unread: unread?.n ?? 0, items: rows.map((r) => ({ id: r.id, kind: r.kind as Notice["kind"], body: r.body, href: r.href, at: iso(r.created_at), readAt: r.read_at ? iso(r.read_at) : null })) };
 }
 
 export async function markNoticesRead(userId: string, ids?: string[]) {

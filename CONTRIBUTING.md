@@ -26,6 +26,12 @@ npm run typecheck
 npm run lint
 ```
 
+If you add or update a package, also check its licence:
+
+```bash
+npm run check:licenses
+```
+
 Tests use an in-memory database. To run the same tests on PostgreSQL, point them at an empty database. Each test file creates its own schema and leaves it there, so use a throwaway database.
 
 ```bash

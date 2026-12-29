@@ -3,7 +3,7 @@ import { requireUser } from "@/server/auth";
 import { sql } from "@/server/db";
 import { handle, HttpError } from "@/server/http";
 
-const topics = new Set<AuditTopic>(["login", "account", "member", "rule", "machine", "role", "webhook"]);
+const topics = new Set<AuditTopic>(["login", "account", "member", "rule", "machine", "role", "webhook", "work"]);
 const iso = (v: string | null) => {
   if (v === null) return null;
   const d = new Date(v);
@@ -13,7 +13,7 @@ const iso = (v: string | null) => {
 
 export const GET = handle(async (req): Promise<AuditPage> => {
   const user = await requireUser();
-  if (!user.is_admin) throw new HttpError(403, "เฉพาะผู้ดูแลระบบเท่านั้น");
+  if (!user.is_admin && !user.is_auditor) throw new HttpError(403, "เฉพาะผู้ดูแลระบบเท่านั้น");
   const search = new URL(req.url).searchParams;
   const topic = search.get("topic");
   if (topic && !topics.has(topic as AuditTopic)) throw new HttpError(400, "หัวข้อไม่ถูกต้อง");

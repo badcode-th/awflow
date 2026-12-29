@@ -6,6 +6,8 @@ import { sql, type Sql } from "./db";
 import { HttpError } from "./http";
 import { tx } from "./db";
 import { audit } from "./audit";
+import { expireAccounts } from "./expiry";
+import { requestContext } from "./http";
 
 const scryptAsync = promisify(scrypt) as (p: string, s: Buffer, n: number) => Promise<Buffer>;
 const COOKIE = "awflow_session";
@@ -13,7 +15,7 @@ const DEVICE_COOKIE = "awflow_device";
 const DAYS = 7;
 const DEVICE_DAYS = 180;
 
-export interface User { id: string; username: string; name: string; is_admin: boolean }
+export interface User { id: string; username: string; name: string; is_admin: boolean; is_auditor?: boolean }
 
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 export const newToken = () => randomBytes(32).toString("base64url");
@@ -86,7 +88,7 @@ export async function createSession(q: Sql, userId: string) {
   const token = newToken();
   const expires = new Date(Date.now() + DAYS * 864e5);
   await q("delete from sessions where expires_at < now()");
-  await q("insert into sessions (token_hash, user_id, expires_at) values ($1,$2,$3)", [sha256(token), userId, expires.toISOString()]);
+  await q("insert into sessions (token_hash, user_id, expires_at,last_seen_at) values ($1,$2,$3,now())", [sha256(token), userId, expires.toISOString()]);
   return { token, expires };
 }
 export async function setSessionCookie(session: { token: string; expires: Date }) {
@@ -111,17 +113,30 @@ export async function endSession() {
   jar.delete(COOKIE);
 }
 export async function currentUser(): Promise<User | null> {
+  await expireAccounts();
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
-  const [u] = await sql<User>(
-    "select u.id,u.username,u.name,u.is_admin from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at>now() and u.disabled_at is null",
+  const [u] = await sql<User & { session_last_seen: Date; idle_minutes: number | null; idle_started_at: Date | null }>(
+    `select u.id,u.username,u.name,u.is_admin,u.is_auditor,s.last_seen_at as session_last_seen,os.idle_minutes,os.idle_started_at
+     from sessions s join users u on u.id=s.user_id cross join org_settings os
+     where s.token_hash=$1 and s.expires_at>now() and u.disabled_at is null
+       and (u.expires_on is null or u.expires_on >= (now() at time zone 'Asia/Bangkok')::date)`,
     [sha256(token)]);
-  if (u) await sql("update users set last_seen_at=now() where id=$1 and (last_seen_at is null or last_seen_at < now() - interval '1 minute')", [u.id]);
-  return u ?? null;
+  if (!u) return null;
+  if (u.idle_minutes !== null && new Date(u.session_last_seen).getTime() < Math.max(new Date(u.idle_started_at ?? 0).getTime(), Date.now() - u.idle_minutes * 60_000)) {
+    await sql("delete from sessions where token_hash=$1", [sha256(token)]);
+    return null;
+  }
+  await sql("update users set last_seen_at=now() where id=$1 and (last_seen_at is null or last_seen_at < now() - interval '1 minute')", [u.id]);
+  const request = requestContext.getStore();
+  if (request?.active) await sql("update sessions set last_seen_at=now() where token_hash=$1 and last_seen_at < now() - interval '1 minute'", [sha256(token)]);
+  return u;
 }
 export async function requireUser() {
   const u = await currentUser();
   if (!u) throw new HttpError(401, "กรุณาเข้าสู่ระบบ");
+  const request = requestContext.getStore();
+  if (u.is_auditor && request && request.method !== "GET" && !["/api/auth/logout", "/api/me/password", "/api/me/notices"].includes(request.path)) throw new HttpError(403, "บัญชีผู้ตรวจสอบดูได้อย่างเดียว");
   return u;
 }
 
@@ -129,6 +144,8 @@ export interface Membership { is_admin: boolean; roles: string[] }
 /** ไม่บอกว่าโปรเจกต์มีอยู่ ถ้าคนถามไม่มีสิทธิ์ */
 export async function requireMember(projectId: string, user: User): Promise<Membership> {
   const [m] = await sql<Membership>("select is_admin, roles from members where project_id=$1 and user_id=$2", [projectId, user.id]);
+  // ผู้ตรวจสอบดูได้ทุกโปรเจกต์ การเขียนถูกกันไว้แล้วใน requireUser
+  if (!m && user.is_auditor && (await sql("select 1 from projects where id=$1", [projectId])).length) return { is_admin: false, roles: [] };
   if (!m) throw new HttpError(404, "ไม่พบข้อมูล หรือคุณไม่มีสิทธิ์ดู");
   return m;
 }

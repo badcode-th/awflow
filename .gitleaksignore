@@ -1,0 +1,3 @@
+# Made-up tokens used to test that the connector hides secrets
+eace33ae08d665c29e391939f88f196a49e17352:tests/connector.test.ts:gitlab-pat:69
+8b595a2c8cc227872a740336424a7094b7a150ed:tests/connector.test.ts:gitlab-pat:16

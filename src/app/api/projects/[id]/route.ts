@@ -54,7 +54,7 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
     }
     if (b.member) {
       const m = b.member;
-      const [person] = await q<{ id: string; name: string; username: string; disabled_at: Date | null }>("select id,name,username,disabled_at from users where id=$1 for update", [m.userId]);
+      const [person] = await q<{ id: string; name: string; username: string; disabled_at: Date | null; is_auditor: boolean }>("select id,name,username,disabled_at,is_auditor from users where id=$1 for update", [m.userId]);
       if (!person) throw new HttpError(404, "ไม่พบคนนี้");
       const [old] = await q<{ is_admin: boolean; roles: string[] }>("select is_admin,roles from members where project_id=$1 and user_id=$2 for update", [id, m.userId]);
       if (m.remove) {
@@ -75,6 +75,7 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
         await audit(q, { action: "member_removed", topic: "member", actorId: u.id, actorName: u.name, target: person.name, projectId: id, projectName: p.name, detail: { machines: revoked.machines, stopped: stopped + revoked.stopped } });
       } else {
         if (person.disabled_at) throw new HttpError(400, "เพิ่มบัญชีที่ปิดใช้งานไม่ได้");
+        if (person.is_auditor) throw new HttpError(409, "บัญชีผู้ตรวจสอบเพิ่มเข้าโปรเจกต์ไม่ได้");
         const [admins] = await q<{ n: number }>(`select count(*)::int as n from members mm join users uu on uu.id=mm.user_id
           where mm.project_id=$1 and mm.is_admin and uu.disabled_at is null and mm.user_id<>$2`, [id, m.userId]);
         if (old?.is_admin && !m.isAdmin && (!admins || admins.n < 1)) throw new HttpError(409, "ต้องมีผู้ดูแลโปรเจกต์ที่เปิดใช้งานเหลืออย่างน้อยหนึ่งคน");

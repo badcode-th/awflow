@@ -3,10 +3,11 @@ import { audit } from "@/server/audit";
 import { hashPassword, newId, requireUser } from "@/server/auth";
 import { tx } from "@/server/db";
 import { body, handle, HttpError, text } from "@/server/http";
+import { validExpiryDate } from "@/server/expiry";
 
 const adminOnly = async () => {
   const u = await requireUser();
-  if (!u.is_admin) throw new HttpError(403, "เฉพาะผู้ดูแลระบบเท่านั้น");
+  if (!u.is_admin && !u.is_auditor) throw new HttpError(403, "เฉพาะผู้ดูแลระบบเท่านั้น");
   return u;
 };
 
@@ -20,11 +21,18 @@ export const POST = handle(async (req) => {
   const password = text(b.password, "รหัสผ่าน");
   if (password.length < 10) throw new HttpError(400, "รหัสผ่านต้องยาวอย่างน้อย 10 ตัว");
   if (b.isAdmin !== undefined && typeof b.isAdmin !== "boolean") throw new HttpError(400, "ค่าผู้ดูแลระบบไม่ถูกต้อง");
+  if (b.isAuditor !== undefined && typeof b.isAuditor !== "boolean") throw new HttpError(400, "ค่าผู้ตรวจสอบไม่ถูกต้อง");
+  if (b.isAuditor === true && b.isAdmin === true) throw new HttpError(409, "บัญชีผู้ตรวจสอบเป็นผู้ดูแลระบบไม่ได้");
+  const expiresOn = b.expiresOn === null ? null : b.expiresOn === undefined ? null : validExpiryDate(b.expiresOn) ? b.expiresOn : (() => { throw new HttpError(400, "วันหมดอายุไม่ถูกต้อง"); })();
+  if (expiresOn && expiresOn < new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10)) throw new HttpError(400, "วันหมดอายุห้ามเป็นอดีต");
   const id = newId();
   await tx(async (q) => {
-    const rows = await q("insert into users (id,username,name,password_hash,is_admin) values ($1,$2,$3,$4,$5) on conflict (username) do nothing returning id", [id, username, name, await hashPassword(password), Boolean(b.isAdmin)]);
+    await q("select id from users where id=$1 for update", [actor.id]);
+    const [actorRow] = await q<{ disabled_at: Date | null; is_admin: boolean; is_auditor: boolean }>("select disabled_at,is_admin,is_auditor from users where id=$1", [actor.id]);
+    if (!actorRow || actorRow.disabled_at || !actorRow.is_admin || actorRow.is_auditor) throw new HttpError(403, "เฉพาะผู้ดูแลระบบเท่านั้น");
+    const rows = await q("insert into users (id,username,name,password_hash,is_admin,is_auditor,expires_on) values ($1,$2,$3,$4,$5,$6,$7) on conflict (username) do nothing returning id", [id, username, name, await hashPassword(password), Boolean(b.isAdmin), Boolean(b.isAuditor), expiresOn]);
     if (!rows.length) throw new HttpError(409, "มีชื่อผู้ใช้นี้แล้ว");
-    await audit(q, { action: "account_created", topic: "account", actorId: actor.id, actorName: actor.name, target: name, detail: { username, isAdmin: Boolean(b.isAdmin) } });
+    await audit(q, { action: "account_created", topic: "account", actorId: actor.id, actorName: actor.name, target: name, detail: { username, isAdmin: Boolean(b.isAdmin), isAuditor: Boolean(b.isAuditor), expiresOn } });
   });
   return { id };
 });

@@ -9,6 +9,7 @@ export class HttpError extends Error {
 }
 
 export const requestIp = new AsyncLocalStorage<string | null>();
+export const requestContext = new AsyncLocalStorage<{ method: string; path: string; active: boolean }>();
 
 const address = (value: string) => {
   let v = value.trim();
@@ -34,7 +35,7 @@ export function forwardedIp(req: Request) {
 
 /** ครอบ route handler: แปลง error เป็น JSON และกันคำขอเขียนข้ามเว็บ */
 export function handle<C>(fn: (req: Request, ctx: C) => Promise<unknown>) {
-  return (req: Request, ctx: C) => requestIp.run(forwardedIp(req), async () => {
+  return (req: Request, ctx: C) => requestIp.run(forwardedIp(req), () => requestContext.run({ method: req.method, path: new URL(req.url).pathname, active: req.headers.get("x-awflow-active") === "1" }, async () => {
     try {
       const origin = req.headers.get("origin");
       if (req.method !== "GET" && origin && new URL(origin).host !== req.headers.get("host")) {
@@ -46,7 +47,7 @@ export function handle<C>(fn: (req: Request, ctx: C) => Promise<unknown>) {
       console.error(e);
       return Response.json({ error: "ระบบขัดข้อง ลองใหม่อีกครั้ง" }, { status: 500 });
     }
-  });
+  }));
 }
 
 export async function body<T>(req: Request): Promise<T> {

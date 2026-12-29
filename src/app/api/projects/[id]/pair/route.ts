@@ -15,10 +15,11 @@ export const POST = handle(async (_req, { params }: { params: Promise<{ id: stri
     await q("select 1 from projects where id=$1 for update", [id]);
     await q("select id from users where id=any($1::text[]) order by id for update", [[u.id, ownerId]]);
     await q("select user_id from members where project_id=$1 and user_id=any($2::text[]) order by user_id for update", [id, [u.id, ownerId]]);
-    const [creator] = await q<{ id: string; name: string; disabled_at: Date | null }>("select id,name,disabled_at from users where id=$1", [u.id]);
+    const [creator] = await q<{ id: string; name: string; disabled_at: Date | null; is_auditor: boolean }>("select id,name,disabled_at,is_auditor from users where id=$1", [u.id]);
     const [creatorMember] = await q<{ is_admin: boolean }>("select is_admin from members where project_id=$1 and user_id=$2", [id, u.id]);
-    const [owner] = await q<{ id: string; disabled_at: Date | null }>("select id,disabled_at from users where id=$1", [ownerId]);
+    const [owner] = await q<{ id: string; disabled_at: Date | null; is_auditor: boolean }>("select id,disabled_at,is_auditor from users where id=$1", [ownerId]);
     const [member] = await q("select 1 from members where project_id=$1 and user_id=$2", [id, ownerId]);
+    if (creator?.is_auditor || owner?.is_auditor) throw new HttpError(409, "บัญชีผู้ตรวจสอบจับคู่เครื่องไม่ได้");
     if (!creator || creator.disabled_at || !creatorMember?.is_admin || !owner || owner.disabled_at || !member) throw new HttpError(400, "เจ้าของเครื่องต้องเป็นสมาชิกที่เปิดใช้งาน");
     await q("delete from pair_codes where expires_at < now()");
     await q("insert into pair_codes (code_hash,project_id,created_by,owner_id,expires_at) values ($1,$2,$3,$4,now() + interval '10 minutes')", [sha256(code), id, u.id, ownerId]);

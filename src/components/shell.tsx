@@ -30,7 +30,7 @@ export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
   return (
     <ProjectContext value={{ project, keep: (xs) => (project ? xs.filter((x) => x.projectId === project) : xs) }}>
       <SidebarProvider>
-        <Menu system={me.isAdmin} settings={(adminOf.find((p) => p.id === project) ?? adminOf[0])?.id ?? null} />
+        <Menu system={me.isAdmin} auditor={me.isAuditor} settings={(adminOf.find((p) => p.id === project) ?? adminOf[0])?.id ?? null} />
         <SidebarInset className="min-w-0">
           <header className="flex items-center gap-3 border-b px-3 py-1 md:px-6">
             <SidebarTrigger className="size-11 md:hidden" aria-label={t("เปิดเมนู", "Open menu")} />
@@ -58,7 +58,7 @@ export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
   );
 }
 
-function Menu({ settings, system }: { settings: string | null; system: boolean }) {
+function Menu({ settings, system, auditor }: { settings: string | null; system: boolean; auditor: boolean }) {
   const { keep } = useProject();
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => api<GateItem[]>("/inbox") });
   const asked = useQuery({ queryKey: ["questions"], queryFn: () => api<QuestionItem[]>("/questions") });
@@ -69,9 +69,10 @@ function Menu({ settings, system }: { settings: string | null; system: boolean }
       <SidebarHeader className="px-4 pt-4 pb-1"><Link href="/" className="flex min-h-11 items-center px-2"><Logo /></Link></SidebarHeader>
       <SidebarContent>
         <Group items={[["/", t("ภาพรวม", "Overview"), House], ["/inbox", t("รออนุมัติ", "Approvals"), SquareCheckBig, mine], ["/projects", t("โปรเจกต์", "Projects"), FolderOpen], ["/docs", t("เอกสาร", "Documents"), BookOpen], ["/history", t("ประวัติการอนุมัติ", "Approval history"), History]]} />
-        {(settings || system) && <Group label={t("ผู้ดูแล", "Admin")} items={[
+        {(settings || system || auditor) && <Group label={auditor ? t("ตรวจสอบ", "Audit") : t("ผู้ดูแล", "Admin")} items={[
           ...(settings ? [["/status", t("สถานะระบบ", "System status"), Activity, status.data?.stuck.length], [`/settings/${settings}`, t("สิทธิ์และเครื่อง", "Access and machines"), ShieldCheck]] satisfies Item[] : []),
-          ...(system ? [["/people", t("บัญชีผู้ใช้", "Accounts"), Users], ["/org", t("กฎกลาง", "Organisation rules"), Scale], ["/audit", t("บันทึกตรวจสอบ", "Audit log"), ScrollText]] satisfies Item[] : []),
+          ...(system ? [["/people", t("บัญชีผู้ใช้", "Accounts"), Users], ["/org", t("กฎกลาง", "Organisation rules"), Scale]] satisfies Item[] : []),
+          ...(system || auditor ? [["/audit", t("บันทึกตรวจสอบ", "Audit log"), ScrollText]] satisfies Item[] : []),
         ]} />}
       </SidebarContent>
     </Sidebar>

@@ -10,9 +10,12 @@
     "connector": "tsx packages/connector/src/cli.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
+    "recover-admin": "tsx scripts/recover-admin.mts",
     "build:connector": "esbuild packages/connector/src/cli.ts --bundle --platform=node --target=node22 --format=esm --outfile=public/connector.mjs --log-level=warning",
     "predev": "npm run -s build:connector",
-    "prebuild": "npm run -s build:connector"
+    "prebuild": "npm run -s build:connector",
+    "check:licenses": "node scripts/check-licenses.mjs",
+    "sbom": "npm sbom --sbom-format cyclonedx --omit dev"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

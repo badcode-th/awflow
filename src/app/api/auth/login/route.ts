@@ -2,14 +2,16 @@ import { checkPassword, clearLoginAttempt, createSession, hashPassword, knownDev
 import { sql, tx } from "@/server/db";
 import { audit } from "@/server/audit";
 import { body, handle, HttpError, text } from "@/server/http";
+import { accountIsExpired, expireAccounts } from "@/server/expiry";
 
 let dummy: Promise<string> | undefined;
 
 export const POST = handle(async (req) => {
+  await expireAccounts();
   const b = await body<Record<string, unknown>>(req);
   const username = text(b.username, "ชื่อผู้ใช้", 60).toLowerCase();
   const password = text(b.password, "รหัสผ่าน");
-  const [u] = await sql<{ id: string; name: string; password_hash: string; disabled_at: Date | null }>("select id,name,password_hash,disabled_at from users where username=$1", [username]);
+  const [u] = await sql<{ id: string; name: string; password_hash: string; disabled_at: Date | null; expires_on: string | null }>("select id,name,password_hash,disabled_at,expires_on::text as expires_on from users where username=$1", [username]);
   const device = u ? await knownDevice(u.id) : null;
   const bucket = device?.tokenHash ?? sha256(username);
   if (!await reserveLoginAttempt(bucket)) throw new HttpError(429, "ลองผิดหลายครั้ง รอ 5 นาทีแล้วลองใหม่");
@@ -19,14 +21,14 @@ export const POST = handle(async (req) => {
     await tx(async (q) => audit(q, { action: "login_failed", topic: "login", actorId: u?.id ?? null, actorName: u?.name ?? "ไม่รู้จัก", target: u ? username : null }));
     throw new HttpError(401, "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
   }
-  if (u.disabled_at) {
+  if (u.disabled_at || accountIsExpired(u.expires_on)) {
     await tx(async (q) => audit(q, { action: "login_failed", topic: "login", actorId: u.id, actorName: u.name, target: username, detail: { reason: "disabled" } }));
     throw new HttpError(403, "บัญชีนี้ถูกปิด ติดต่อผู้ดูแลระบบ");
   }
   const session = await tx(async (q) => {
-    const [current] = await q<{ id: string; name: string; username: string; password_hash: string; disabled_at: Date | null }>("select id,name,username,password_hash,disabled_at from users where id=$1 for update", [u.id]);
+    const [current] = await q<{ id: string; name: string; username: string; password_hash: string; disabled_at: Date | null; expires_on: string | null }>("select id,name,username,password_hash,disabled_at,expires_on::text as expires_on from users where id=$1 for update", [u.id]);
     if (!current) throw new HttpError(401, "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
-    if (current.disabled_at) {
+    if (current.disabled_at || accountIsExpired(current.expires_on)) {
       await audit(q, { action: "login_failed", topic: "login", actorId: u.id, actorName: current.name, target: current.username, detail: { reason: "disabled" } });
       return { disabled: true as const };
     }

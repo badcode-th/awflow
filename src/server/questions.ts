@@ -23,7 +23,7 @@ type QuestionRow = {
 const iso = (v: Date | string | null | undefined) => v ? new Date(v).toISOString() : null;
 const ONLINE = "coalesce(m.last_seen_at > now() - interval '60 seconds' and m.revoked_at is null, false)";
 const QUESTIONS = `select q.*, w.project_id, p.name as project, p.demo, w.data, w.data->>'label' as work,
-    me.roles as my_roles, ${WORK_OWNER_IDS_SQL} as owner_ids, m.name as machine,
+    coalesce(me.roles,'[]') as my_roles, ${WORK_OWNER_IDS_SQL} as owner_ids, m.name as machine,
     ${ONLINE} as online, m.last_seen_at,
     (select row_to_json(x) from (
       select id,serial,user_name as name,created_at as at,status,error
@@ -31,33 +31,67 @@ const QUESTIONS = `select q.*, w.project_id, p.name as project, p.demo, w.data, 
       order by created_at desc limit 1
     ) x) as answer
   from questions q join works w on w.id=q.work_id join projects p on p.id=w.project_id
-  join members me on me.project_id=p.id and me.user_id=$1
+  left join members me on me.project_id=p.id and me.user_id=$1
   left join machines m on m.id=w.session_machine_id`;
 
 const asQuestion = (r: QuestionRow, user: User): QuestionItem => ({
   id: r.id, workId: r.work_id, work: r.work, project: r.project, projectId: r.project_id, demo: r.demo,
   type: r.type, stage: r.stage, unit: r.unit, title: r.items[0]?.title ?? r.type,
   count: Math.max(1, r.items.length), askedAt: iso(r.asked_at)!, closedAt: iso(r.closed_at), outcome: r.outcome,
-  canAnswer: r.my_roles.length > 0 || r.owner_ids.includes(user.id),
+  canAnswer: !user.is_auditor && (r.my_roles.length > 0 || r.owner_ids.includes(user.id)),
   answer: r.answer && { id: r.answer.id, serial: r.answer.serial, name: r.answer.name, at: iso(r.answer.at)!, status: r.answer.status, error: r.answer.error },
   machine: r.machine, online: r.online, lastSeenAt: iso(r.last_seen_at),
 });
 
 export async function questionItems(user: User) {
-  const rows = await sql<QuestionRow>(`${QUESTIONS} where q.closed_at is null order by q.asked_at,q.id`, [user.id]);
+  const rows = await sql<QuestionRow>(`${QUESTIONS} where q.closed_at is null and (me.user_id is not null or $2::boolean) order by q.asked_at,q.id`, [user.id, Boolean(user.is_auditor)]);
   return Promise.all(rows.map(async (r) => { const roles = await rolesFor(sql, r.project_id, user.id); return asQuestion({ ...r, my_roles: roles.effective }, user); }));
 }
 
 export async function questionDetail(user: User, id: string): Promise<QuestionDetail> {
-  const [r] = await sql<QuestionRow>(`${QUESTIONS} where q.id=$2`, [user.id, id]);
+  const [r] = await sql<QuestionRow>(`${QUESTIONS} where q.id=$2 and (me.user_id is not null or $3::boolean)`, [user.id, id, Boolean(user.is_auditor)]);
   if (!r) throw new HttpError(404, "ไม่พบคำถามนี้ หรือคุณไม่มีสิทธิ์ดู");
   const [given] = await sql<{ items: AnswerInput[] }>(
     "select items from answers where question_id=$1 and (digest=$2 or status='sent') order by created_at desc limit 1", [id, r.digest]);
   const item = asQuestion({ ...r, my_roles: (await rolesFor(sql, r.project_id, user.id)).effective }, user);
+  const forwards = await sql<{ from_name: string; to_name: string; note: string | null; created_at: Date }>("select from_name,to_name,note,created_at from question_forwards where question_id=$1 and question_version=$2 order by created_at", [id, r.version]);
+  const candidates = [] as { id: string; name: string }[];
+  const people = await sql<{ id: string; name: string }>("select u.id,u.name from members m join users u on u.id=m.user_id where m.project_id=$1 and u.disabled_at is null and not u.is_auditor and u.id<>$2 order by u.name", [r.project_id, user.id]);
+  for (const person of people) {
+    const roles = await rolesFor(sql, r.project_id, person.id, r.owner_ids).then((x) => x.effective);
+    if (roles.length || r.owner_ids.includes(person.id)) candidates.push(person);
+  }
   return {
     ...item, digest: r.digest, owner: (r.data as WorkSnapshot).owner, context: r.context, items: r.items,
     given: given?.items ?? null,
+    forwards: forwards.map((x) => ({ from: x.from_name, to: x.to_name, note: x.note, at: iso(x.created_at)! })),
+    candidates,
   };
+}
+
+export async function forwardQuestion(id: string, user: User, toId: string, note: string | null) {
+  return tx(async (q) => {
+    const [ref] = await q<{ project_id: string }>("select w.project_id from questions q join works w on w.id=q.work_id where q.id=$1", [id]);
+    if (!ref) throw new HttpError(404, "ไม่พบคำถามนี้ หรือคุณไม่มีสิทธิ์ดู");
+    await q("select id from projects where id=$1 for update", [ref.project_id]);
+    await q("select id from users where id=any($1::text[]) order by id for update", [[user.id, toId]]);
+    await q("select user_id from members where project_id=$1 and user_id=any($2::text[]) order by user_id for update", [ref.project_id, [user.id, toId]]);
+    const [current] = await q<{ id: string; name: string; disabled_at: Date | null; is_auditor: boolean }>("select id,name,disabled_at,is_auditor from users where id=$1", [user.id]);
+    const [member] = await q("select 1 from members where project_id=$1 and user_id=$2", [ref.project_id, user.id]);
+    const [target] = await q<{ id: string; name: string; disabled_at: Date | null; is_auditor: boolean }>("select u.id,u.name,u.disabled_at,u.is_auditor from users u join members m on m.user_id=u.id and m.project_id=$2 where u.id=$1", [toId, ref.project_id]);
+    const [question] = await q<QuestionRow & { owner_ids: string[] }>(`select q.*,w.project_id,w.data,w.data->>'label' as work,${WORK_OWNER_IDS_SQL} as owner_ids
+      from questions q join works w on w.id=q.work_id where q.id=$1 for update of q`, [id]);
+    if (!current || current.disabled_at || !member || !target || target.disabled_at || target.is_auditor || toId === user.id || !question) throw new HttpError(400, "ผู้รับต้องเป็นสมาชิกที่เปิดใช้งาน");
+    if (question.closed_at || (await q("select 1 from answers where question_id=$1 and status in ('held','queued','sent','failed','confirmed')", [id])).length) throw new HttpError(409, "คำถามต้องยังเปิดและยังไม่มีคำตอบ");
+    const targetRoles = await rolesFor(q, ref.project_id, toId, question.owner_ids);
+    if (!targetRoles.effective.length && !question.owner_ids.includes(toId)) throw new HttpError(409, "คนนี้ตอบคำถามนี้ไม่ได้");
+    const [duplicate] = await q("select 1 from question_forwards where question_id=$1 and question_version=$2 and to_id=$3", [id, question.version, toId]);
+    if (duplicate) throw new HttpError(409, "ส่งต่อคำถามนี้ให้คนเดิมในฉบับนี้แล้ว");
+    const forwardId = newId();
+    await q("insert into question_forwards (id,question_id,question_version,from_id,from_name,to_id,to_name,note) values ($1,$2,$3,$4,$5,$6,$7,$8)", [forwardId, id, question.version, user.id, current.name, toId, target.name, note]);
+    await notify(q, toId, "question", `${id}:forward:${forwardId}`, `${question.work}${note ? `: ${note}` : ""}`, `/questions/${id}`);
+    return { id: forwardId };
+  });
 }
 
 /** นำคำถามใน snapshot เข้า DB; ผู้เรียกต้องล็อก project และอยู่ใน transaction แล้ว */

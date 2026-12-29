@@ -2,7 +2,7 @@ import type { Requirement, Rule } from "./stages";
 import type { SnapshotEvent, SnapshotQuestionItem, WorkSnapshot } from "../../packages/connector/src/protocol";
 
 export interface DocRef { path: string; name: string; stage: string | null; sha: string }
-export interface Me { id: string; name: string; username: string; isAdmin: boolean }
+export interface Me { id: string; name: string; username: string; isAdmin: boolean; isAuditor: boolean }
 export interface GateItem {
   id: string; workId: string; work: string; project: string; projectId: string; demo: boolean; stage: string; round: number; version: number;
   /** plan คือแผนเขียนโค้ด unit คือ Unit ที่ทำเสร็จ ใช้ผู้อนุมัติชุดเดียวกับขั้นนั้น */
@@ -39,10 +39,13 @@ export interface QuestionDetail extends QuestionItem {
   digest: string; owner: string | null; context: string | null; items: SnapshotQuestionItem[];
   /** คำตอบที่ส่งไปแล้วสำหรับคำถามฉบับนี้ */
   given: AnswerInput[] | null;
+  forwards: { from: string; to: string; note: string | null; at: string }[];
+  /** คนที่ตอบคำถามนี้ได้ */
+  candidates: { id: string; name: string }[];
 }
 export interface WorkItem {
   id: string; projectId: string; project: string; demo: boolean; label: string; lifecycle: string; completed: number; planned: number;
-  stage: string | null; lastActivity: string | null; owner: string | null; questions: number; question: QuestionItem | null; gate: GateItem | null; machine: string | null; updatedAt: string;
+  stage: string | null; lastActivity: string | null; owner: string | null; responsible: string | null; questions: number; question: QuestionItem | null; gate: GateItem | null; machine: string | null; updatedAt: string;
 }
 export interface WorkEvent extends Omit<SnapshotEvent, "at"> { at: string | null; source: "aidlc" | "connector"; machine: string | null }
 export interface WorkDetail extends WorkItem {
@@ -75,10 +78,14 @@ export interface MyDelegations {
   projects: { id: string; name: string; roles: string[]; people: { id: string; name: string }[] }[];
 }
 /** กฎกลาง: โปรเจกต์เพิ่มความเข้มได้ แต่ลดไม่ได้ */
-export interface OrgRules { rules: Rule[]; lockOwner: boolean; lockRoles: boolean }
+export interface OrgRules { rules: Rule[]; lockOwner: boolean; lockRoles: boolean;
+  /** นาทีที่ไม่ได้ใช้แล้วต้องเข้าใหม่ null คือไม่กำหนด */
+  idleMinutes: number | null;
+  /** ถามรหัสผ่านก่อนอนุมัติทุกครั้ง */
+  confirmPassword: boolean }
 /** used คือจำนวนที่ถูกใช้อยู่ ทั้งคนและกฎ ลบได้เมื่อเป็น 0 */
 export interface OrgRole { name: string; used: number }
-export interface Notice { id: string; kind: "gate" | "question" | "held" | "failed" | "changed" | "delegated"; body: string; href: string; at: string; readAt: string | null }
+export interface Notice { id: string; kind: "gate" | "question" | "held" | "failed" | "changed" | "delegated" | "handover"; body: string; href: string; at: string; readAt: string | null }
 export interface Notices { unread: number; items: Notice[] }
 export interface Webhook { id: string; url: string; events: WebhookEvent[]; enabled: boolean; lastAt: string | null; lastError: string | null }
 export type WebhookEvent = "gate.opened" | "gate.closed" | "question.opened" | "delivery.failed";
@@ -110,9 +117,11 @@ export interface ApprovalPolicy { ownerCanApprove: boolean; oneManyRoles: boolea
 
 export interface AccountItem {
   id: string; name: string; username: string; isAdmin: boolean; disabledAt: string | null; lastSeenAt: string | null; createdAt: string;
+  isAuditor: boolean; expiresOn: string | null;
   projects: { id: string; name: string; isAdmin: boolean; roles: string[] }[];
 }
 export interface AccountDetail extends AccountItem {
+  openWorks: { id: string; label: string; project: string; projectId: string; responsible: string | null; candidates: { id: string; name: string }[] }[];
   sessions: number; machines: { id: string; name: string; project: string; online: boolean }[];
   /** จำนวนคำอนุมัติหรือคำขอแก้ไขของคนนี้ที่ยังส่งไม่ถึง agent */
   waiting: number;
@@ -121,14 +130,15 @@ export interface AccountDetail extends AccountItem {
 }
 export interface DisableResult { sessions: number; machines: number; stopped: number; tookOver: string[] }
 
-export type AuditTopic = "login" | "account" | "member" | "rule" | "machine" | "role" | "webhook";
+export type AuditTopic = "login" | "account" | "member" | "rule" | "machine" | "role" | "webhook" | "work";
 export type AuditAction =
   | "login" | "login_failed" | "logout"
   | "account_created" | "account_updated" | "account_disabled" | "account_enabled" | "password_changed" | "password_reset"
+  | "account_expired" | "account_recovered"
   | "project_created" | "member_added" | "member_updated" | "member_removed"
   | "rule_updated" | "policy_updated" | "org_rules_updated" | "role_added" | "role_renamed" | "role_removed"
   | "machine_paired" | "machine_revoked" | "machine_accepts" | "message_released" | "message_declined"
-  | "delegation_created" | "delegation_ended" | "webhook_created" | "webhook_updated" | "webhook_deleted";
+  | "delegation_created" | "delegation_ended" | "webhook_created" | "webhook_updated" | "webhook_deleted" | "work_handed_over";
 export interface AuditItem {
   id: number; at: string; actorId: string | null; actor: string; topic: AuditTopic; action: AuditAction;
   /** ชื่อคน เครื่อง หรือรหัสขั้น (slug) ที่ถูกกระทำ เก็บเป็นข้อความเพื่อให้อ่านได้แม้ของจริงเปลี่ยนชื่อไปแล้ว */
@@ -138,4 +148,5 @@ export interface AuditItem {
   /** มีค่าเมื่อตั้ง AWFLOW_TRUST_PROXY ไว้เท่านั้น */
   ip: string | null;
 }
+export interface AuditCheck { ok: boolean; checked: number; from: number | null; brokenAt: number | null; head: string | null }
 export interface AuditPage { items: AuditItem[]; next: number | null; actors: { id: string; name: string }[] }

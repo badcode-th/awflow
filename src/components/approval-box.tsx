@@ -4,18 +4,21 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BigButton, LinkButton } from "@/components/bits";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { post } from "@/lib/api";
+import { ApiError, post } from "@/lib/api";
 import { fmtAt } from "@/lib/format";
 import type { GateDetail } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
 export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: { gate: GateDetail; digest: string; version: number; outdated: boolean; onRefresh: () => void }) {
   const qc = useQueryClient();
-  const [asking, setAsking] = useState(false), [note, setNote] = useState("");
+  const [asking, setAsking] = useState(false), [note, setNote] = useState(""), [confirming, setConfirming] = useState(false), [password, setPassword] = useState("");
   const fresh = g.comments.filter((c) => !c.sent);
   const settle = { onSettled: () => qc.invalidateQueries(), onError: (e: Error) => { toast.error(e.message); } };
-  const decide = useMutation({ mutationFn: (kind: "approve" | "change") => post(`/gates/${g.id}/decide`, { kind, digest, note, comments: kind === "change" ? fresh.map((c) => c.id) : [] }), ...settle, onSuccess: () => { setAsking(false); setNote(""); } });
+  const decide = useMutation({ mutationFn: (kind: "approve" | "change") => post(`/gates/${g.id}/decide`, { kind, digest, note, comments: kind === "change" ? fresh.map((c) => c.id) : [], ...(password && { password }) }), ...settle,
+    onError: (e: Error) => { if (e instanceof ApiError && e.code === "password") setConfirming(true); else toast.error(e.message); },
+    onSuccess: () => { setAsking(false); setConfirming(false); setNote(""); }, onSettled: () => { setPassword(""); return qc.invalidateQueries(); } });
   const retry = useMutation({ mutationFn: () => post(`/deliveries/${g.delivery!.id}/retry`), ...settle });
   return (
     <aside aria-label={t("การอนุมัติขั้นนี้", "Approval")} className="sticky bottom-0 z-10 -mx-4 grid gap-4 border-t bg-background p-4 md:mx-0 md:rounded-md md:border md:p-5 lg:col-start-2 xl:top-6 xl:bottom-auto xl:col-start-auto">
@@ -49,6 +52,14 @@ export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: {
         {fresh.length > 0 && <p className="text-[15px]">{t("ส่งความเห็นในเอกสาร", "Also sends your")}{" "}{fresh.length}{" "}{t("ข้อไปด้วย", fresh.length === 1 ? "comment in the documents" : "comments in the documents")}</p>}
         <BigButton type="submit" disabled={decide.isPending || (!note.trim() && !fresh.length)}>{t("ส่งให้ agent แก้", "Send to agent")}</BigButton>
         <BigButton type="button" variant="outline" onClick={() => setAsking(false)}>{t("กลับ", "Back")}</BigButton>
+      </form>
+    );
+    if (confirming && g.mine) return (
+      <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); decide.mutate("approve"); }}>
+        <label htmlFor="confirm" className="font-medium">{t("ใส่รหัสผ่านเพื่ออนุมัติ", "Enter your password to approve")}</label>
+        <Input id="confirm" type="password" autoFocus required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className="h-11 text-base" />
+        <BigButton type="submit" className="bg-ok hover:bg-ok/90" disabled={decide.isPending || !password}>Approve</BigButton>
+        <BigButton type="button" variant="outline" onClick={() => { setConfirming(false); setPassword(""); }}>{t("กลับ", "Back")}</BigButton>
       </form>
     );
     const waiting = ` ${g.approvals.filter((a) => !a.by).map((a) => a.roles.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}`;

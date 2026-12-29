@@ -1,5 +1,6 @@
 import "server-only";
 import { mkdirSync } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 
 /** คำสั่ง SQL แยกทีละคำสั่งเพื่อให้ PostgreSQL และ PGlite ใช้ชุดเดียวกันได้ */
@@ -7,11 +8,12 @@ const SCHEMA = [
   `create table if not exists users (
     id text primary key, username text not null unique, name text not null,
     password_hash text not null, is_admin boolean not null default false,
+    is_auditor boolean not null default false, expires_on date,
     disabled_at timestamptz, last_seen_at timestamptz,
     created_at timestamptz not null default now())`,
   `create table if not exists sessions (
     token_hash text primary key, user_id text not null references users(id) on delete cascade,
-    expires_at timestamptz not null)`,
+    expires_at timestamptz not null, last_seen_at timestamptz not null default now())`,
   `create table if not exists known_devices (
     token_hash text primary key, user_id text not null references users(id) on delete cascade,
     created_at timestamptz not null default now(), last_used_at timestamptz not null default now())`,
@@ -40,6 +42,7 @@ const SCHEMA = [
     id text primary key, project_id text not null references projects(id) on delete cascade,
     machine_id text references machines(id), session_machine_id text references machines(id),
     space text not null, dir text not null, data jsonb not null,
+    responsible_id text references users(id),
     last_activity timestamptz, updated_at timestamptz not null default now(),
     unique (project_id, space, dir))`,
   `create table if not exists doc_versions (
@@ -84,7 +87,10 @@ const SCHEMA = [
     id boolean primary key default true check (id), rules jsonb not null default '[]',
     roles jsonb not null default '["PO","BA","UX","Tech Lead","QA"]',
     role_renames jsonb not null default '{}',
-    lock_owner boolean not null default false, lock_roles boolean not null default false)`,
+    lock_owner boolean not null default false, lock_roles boolean not null default false,
+    idle_minutes int, confirm_password boolean not null default false, idle_started_at timestamptz,
+    audit_chain_start_id int, audit_chain_head_id int, audit_chain_head_hash text,
+    expiry_checked_at timestamptz)`,
   `insert into org_settings (id) values (true) on conflict (id) do nothing`,
   `create table if not exists notifications (
     id text primary key, user_id text not null references users(id) on delete cascade,
@@ -117,9 +123,19 @@ const SCHEMA = [
   `create table if not exists audit_log (
     id int generated always as identity primary key, at timestamptz not null default now(),
     actor_id text, actor_name text not null, topic text not null, action text not null, target text,
-    project_id text, project_name text, ip text, detail jsonb not null default '{}'::jsonb)`,
+    project_id text, project_name text, ip text, detail jsonb not null default '{}'::jsonb,
+    prev_hash text, hash text)`,
+  `create table if not exists question_forwards (
+    id text primary key, question_id text not null references questions(id) on delete cascade,
+    question_version int not null, from_id text not null references users(id), from_name text not null,
+    to_id text not null references users(id), to_name text not null, note text, created_at timestamptz not null default now(),
+    unique (question_id,question_version,to_id))`,
   `alter table users add column if not exists disabled_at timestamptz`,
   `alter table users add column if not exists last_seen_at timestamptz`,
+  `alter table users add column if not exists is_auditor boolean not null default false`,
+  `alter table users add column if not exists expires_on date`,
+  `alter table sessions add column if not exists last_seen_at timestamptz not null default now()`,
+  `alter table works add column if not exists responsible_id text references users(id)`,
   `alter table machines add column if not exists owner_id text references users(id)`,
   `alter table machines add column if not exists accepts text not null default 'all'`,
   `alter table machines drop constraint if exists machines_accepts_check`,
@@ -146,6 +162,20 @@ const SCHEMA = [
   `alter table gates drop constraint if exists gates_work_id_stage_gate_key_key`,
   `create unique index if not exists gates_work_stage_kind_unit_key on gates (work_id,stage,kind,coalesce(unit,''),gate_key)`,
   `alter table audit_log add column if not exists ip text`,
+  `alter table audit_log add column if not exists prev_hash text`,
+  `alter table audit_log add column if not exists hash text`,
+  `alter table org_settings add column if not exists idle_minutes int`,
+  `alter table org_settings add column if not exists confirm_password boolean not null default false`,
+  `alter table org_settings add column if not exists idle_started_at timestamptz`,
+  `alter table org_settings add column if not exists audit_chain_start_id int`,
+  `alter table org_settings add column if not exists audit_chain_head_id int`,
+  `alter table org_settings add column if not exists audit_chain_head_hash text`,
+  `alter table org_settings add column if not exists expiry_checked_at timestamptz`,
+  `create table if not exists question_forwards (
+    id text primary key, question_id text not null references questions(id) on delete cascade,
+    question_version int not null default 1, from_id text not null references users(id), from_name text not null,
+    to_id text not null references users(id), to_name text not null, note text, created_at timestamptz not null default now(),
+    unique (question_id,question_version,to_id))`,
   `alter table org_settings add column if not exists roles jsonb not null default '["PO","BA","UX","Tech Lead","QA"]'`,
   `alter table org_settings add column if not exists role_renames jsonb not null default '{}'`,
   `create table if not exists doc_comments (
@@ -165,6 +195,10 @@ export interface Sql {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   <T = any>(text: string, params?: unknown[]): Promise<T[]>;
 }
+export interface AuditTransactionContext { q: Sql; entries: unknown[]; rows: unknown[] }
+export const auditTransaction = new AsyncLocalStorage<AuditTransactionContext>();
+let auditFlusher: ((q: Sql, entries: unknown[]) => Promise<unknown[]>) | undefined;
+export const registerAuditFlusher = (flusher: (q: Sql, entries: unknown[]) => Promise<unknown[]>) => { auditFlusher = flusher; };
 interface Db {
   sql: Sql;
   tx<T>(fn: (sql: Sql) => Promise<T>): Promise<T>;
@@ -234,5 +268,16 @@ async function getDb() {
 }
 
 export const sql: Sql = async (text, params) => (await getDb()).sql(text, params);
-export const tx = async <T,>(fn: (sql: Sql) => Promise<T>) => (await getDb()).tx(fn);
+export const tx = async <T,>(fn: (sql: Sql) => Promise<T>) => {
+  const committed: unknown[] = [];
+  const result = await (await getDb()).tx(async (q) => {
+    const context: AuditTransactionContext = { q, entries: [], rows: [] };
+    const out = await auditTransaction.run(context, () => fn(q));
+    if (context.entries.length && auditFlusher) context.rows.push(...await auditFlusher(q, context.entries));
+    committed.push(...context.rows);
+    return out;
+  });
+  if (process.env.AWFLOW_AUDIT_STDOUT === "1") for (const row of committed) console.log(JSON.stringify(row));
+  return result;
+};
 export const json = (v: unknown) => JSON.stringify(v);

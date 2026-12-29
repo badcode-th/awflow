@@ -1,7 +1,7 @@
 "use client";
 import { msg } from "@/lib/messages";
 import { useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BigButton, Choose, Empty, Load, PageHead, TableBox, Two } from "@/components/bits";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import { auditDetail, auditTitle, TOPICS } from "@/lib/audit";
 import { toCsv } from "@/lib/csv";
 import { bangkokDay, fmtAt } from "@/lib/format";
-import type { AuditItem, AuditPage } from "@/lib/types";
+import type { AuditCheck, AuditItem, AuditPage } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
 const RANGES = [["0", t("วันนี้", "Today")], ["6", t("7 วัน", "7 days")], ["29", t("30 วัน", "30 days")], ["all", t("ทั้งหมด", "All")]] as const;
@@ -22,6 +22,7 @@ export default function Page() {
     queryKey: ["audit", range, actor, topic], refetchInterval: false, initialPageParam: null as number | null,
     queryFn: ({ pageParam }) => api<AuditPage>(url(pageParam ? { before: String(pageParam) } : {})), getNextPageParam: (p) => p.next,
   });
+  const check = useMutation({ mutationFn: () => api<AuditCheck>("/audit/verify"), onError: (e) => { toast.error(e.message); } });
   async function save() {
     setSaving(true);
     try {
@@ -39,7 +40,8 @@ export default function Page() {
   const items = q.data?.pages.flatMap((p) => p.items) ?? [], actors = q.data?.pages[0]?.actors ?? [];
   return (
     <>
-      <PageHead title={t("บันทึกตรวจสอบ", "Audit log")} action={<BigButton variant="outline" disabled={saving || !items.length} onClick={save}>{t("ดาวน์โหลด CSV", "Download CSV")}</BigButton>} />
+      <PageHead title={t("บันทึกตรวจสอบ", "Audit log")} action={<div className="flex flex-wrap gap-3"><BigButton variant="outline" disabled={check.isPending} onClick={() => check.mutate()}>{t("ตรวจว่ามีใครแก้ไหม", "Check for tampering")}</BigButton><BigButton variant="outline" disabled={saving || !items.length} onClick={save}>{t("ดาวน์โหลด CSV", "Download CSV")}</BigButton></div>} />
+      {check.data && <p role="status" className={check.data.ok ? "text-ok" : "rounded-sm bg-bad-bg px-4 py-2 text-bad"}>{check.data.ok ? t(`ไม่พบการแก้หรือลบ ตรวจแล้ว ${check.data.checked} รายการ`, `Nothing was changed or deleted. Checked ${check.data.checked} entries`) : t(`บันทึกถูกแก้หรือลบ เริ่มที่รายการ ${check.data.brokenAt ?? "ล่าสุด"}`, `The log was changed or deleted, starting at entry ${check.data.brokenAt ?? "latest"}`)}</p>}
       <div className="grid gap-3 sm:flex sm:flex-wrap">
         <Choose label={t("ช่วงเวลา", "Period")} value={range} options={RANGES} onChange={setRange} />
         <Choose label={t("ใคร", "Who")} value={actor} options={[["all", t("ทุกคน", "Everyone")], ...actors.map((a) => [a.id, a.name] as const)]} onChange={setActor} />

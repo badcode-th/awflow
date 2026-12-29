@@ -4,15 +4,14 @@ import { requireUser } from "@/server/auth";
 import { deliverIfComplete, notifyGateWaiters } from "@/server/core";
 import { json, sql, tx } from "@/server/db";
 import { body, handle, HttpError } from "@/server/http";
-import type { OrgRules } from "@/lib/types";
 
 const validRule = (r: unknown, roles: Set<string>): r is Rule => Boolean(r && typeof r === "object" && STAGE_SLUGS.includes((r as Rule).stage) && Array.isArray((r as Rule).requirements) && (r as Rule).requirements.length > 0 && (r as Rule).requirements.every((g) => Array.isArray(g) && g.length > 0 && g.every((role) => typeof role === "string" && roles.has(role))));
-const validShape = (b: Record<string, unknown>): boolean => Array.isArray(b.rules) && typeof b.lockOwner === "boolean" && typeof b.lockRoles === "boolean" && Object.keys(b).every((x) => ["rules", "lockOwner", "lockRoles"].includes(x));
+const validShape = (b: Record<string, unknown>): boolean => Array.isArray(b.rules) && typeof b.lockOwner === "boolean" && typeof b.lockRoles === "boolean" && Object.keys(b).every((x) => ["rules", "lockOwner", "lockRoles", "idleMinutes", "confirmPassword"].includes(x));
 
 export const GET = handle(async () => {
   await requireUser();
-  const [r] = await sql<{ rules: Rule[]; lock_owner: boolean; lock_roles: boolean }>("select rules,lock_owner,lock_roles from org_settings where id=true");
-  return { rules: r?.rules ?? [], lockOwner: r?.lock_owner ?? false, lockRoles: r?.lock_roles ?? false } satisfies OrgRules;
+  const [r] = await sql<{ rules: Rule[]; lock_owner: boolean; lock_roles: boolean; idle_minutes: number | null; confirm_password: boolean }>("select rules,lock_owner,lock_roles,idle_minutes,confirm_password from org_settings where id=true");
+  return { rules: r?.rules ?? [], lockOwner: r?.lock_owner ?? false, lockRoles: r?.lock_roles ?? false, idleMinutes: r?.idle_minutes ?? null, confirmPassword: r?.confirm_password ?? false };
 });
 
 export const PATCH = handle(async (req) => {
@@ -20,14 +19,17 @@ export const PATCH = handle(async (req) => {
   if (!u.is_admin) throw new HttpError(403, "เฉพาะผู้ดูแลระบบเท่านั้น");
   const b = await body<Record<string, unknown>>(req);
   if (!validShape(b)) throw new HttpError(400, "กฎกลางไม่ถูกต้อง");
+  if (b.idleMinutes !== undefined && b.idleMinutes !== null && (!Number.isInteger(b.idleMinutes) || (b.idleMinutes as number) < 15 || (b.idleMinutes as number) > 10080)) throw new HttpError(400, "ค่านาทีไม่ถูกต้อง");
+  if (b.confirmPassword !== undefined && typeof b.confirmPassword !== "boolean") throw new HttpError(400, "ค่าการยืนยันรหัสผ่านไม่ถูกต้อง");
   return tx(async (q) => {
     await q("select id from projects order by id for update");
-    const [before] = await q<{ rules: Rule[]; lock_owner: boolean; lock_roles: boolean; roles: string[]; role_renames: Record<string, string> }>("select rules,lock_owner,lock_roles,roles,role_renames from org_settings where id=true for update");
+    const [before] = await q<{ rules: Rule[]; lock_owner: boolean; lock_roles: boolean; roles: string[]; role_renames: Record<string, string>; idle_minutes: number | null; confirm_password: boolean }>("select rules,lock_owner,lock_roles,roles,role_renames,idle_minutes,confirm_password from org_settings where id=true for update");
     if (!(b.rules as unknown[]).every((rule) => validRule(rule, new Set(before?.roles ?? [])))) throw new HttpError(400, "กฎกลางไม่ถูกต้อง");
-    const after: OrgRules = { rules: b.rules as Rule[], lockOwner: b.lockOwner as boolean, lockRoles: b.lockRoles as boolean };
-    if (JSON.stringify(before?.rules ?? []) === JSON.stringify(after.rules) && before?.lock_owner === after.lockOwner && before?.lock_roles === after.lockRoles) return { ok: true };
-    await q("update org_settings set rules=$1,lock_owner=$2,lock_roles=$3 where id=true", [json(after.rules), after.lockOwner, after.lockRoles]);
-    await audit(q, { action: "org_rules_updated", topic: "rule", actorId: u.id, actorName: u.name, target: "องค์กร", detail: { before: { rules: before?.rules ?? [], lockOwner: before?.lock_owner ?? false, lockRoles: before?.lock_roles ?? false }, after } });
+    const after = { rules: b.rules as Rule[], lockOwner: b.lockOwner as boolean, lockRoles: b.lockRoles as boolean, idleMinutes: b.idleMinutes === undefined ? before?.idle_minutes ?? null : b.idleMinutes as number | null, confirmPassword: b.confirmPassword === undefined ? before?.confirm_password ?? false : b.confirmPassword as boolean };
+    if (JSON.stringify(before?.rules ?? []) === JSON.stringify(after.rules) && before?.lock_owner === after.lockOwner && before?.lock_roles === after.lockRoles && before?.idle_minutes === after.idleMinutes && before?.confirm_password === after.confirmPassword) return { ok: true };
+    await q("update org_settings set rules=$1,lock_owner=$2,lock_roles=$3,idle_minutes=$4::int,confirm_password=$5::boolean,idle_started_at=case when $4::int is not null and idle_minutes is null then now() when $4::int is null then null else idle_started_at end where id=true", [json(after.rules), after.lockOwner, after.lockRoles, after.idleMinutes, after.confirmPassword]);
+    if (after.idleMinutes !== null && before?.idle_minutes === null) await q("update sessions set last_seen_at=now()");
+    await audit(q, { action: "org_rules_updated", topic: "rule", actorId: u.id, actorName: u.name, target: "องค์กร", detail: { before: { rules: before?.rules ?? [], lockOwner: before?.lock_owner ?? false, lockRoles: before?.lock_roles ?? false, idleMinutes: before?.idle_minutes ?? null, confirmPassword: before?.confirm_password ?? false }, after } });
     const projects = await q<{ id: string; rules: Rule[]; demo: boolean }>("select id,rules,demo from projects order by id for update");
     for (const p of projects) {
       if (p.demo) continue;

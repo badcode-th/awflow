@@ -25,4 +25,4 @@ Every Markdown file under `aidlc/` except hidden folders, records of the work, a
 - Set your own `POSTGRES_PASSWORD`. Do not publish the database port.
 - Set `AWFLOW_TRUST_PROXY` only when a proxy you control sets `X-Forwarded-For`.
 - Passwords are stored with scrypt. Session, machine and device keys are stored only as hashes.
-- The audit log blocks edits and deletes through a database trigger. Someone with full access to the database can still remove the trigger, so export the log if you need stronger proof.
+- The audit log blocks edits and deletes through a database trigger. Someone with full access to the database can still remove the trigger, and rebuild the check, so send the log elsewhere with `AWFLOW_AUDIT_STDOUT=1` if you need stronger proof.

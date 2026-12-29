@@ -58,7 +58,11 @@ For questions asked in a chat, the connector also sends the agent's last message
 - **Machine owners** choose what reaches their agent: everything, everything except typed text, or nothing without their OK.
 - **Delegation** lets a colleague approve in your place while you are away. The record shows both names.
 - **Disabling an account** signs the person out, disconnects their machines and stops anything not yet delivered.
-- **The audit log** records sign-ins and changes to accounts, roles, rules and machines. It cannot be edited from the app.
+- **Auditors** see every project and the audit log, and cannot change anything.
+- **Accounts can have an end date.** After that day the account is disabled in the same way. At least one admin always has no end date.
+- **Unfinished work** of someone who leaves can be handed to another member on their account page. The new person then counts as an owner too, so they cannot approve that work.
+- **Organisation rules** can sign people out when idle, and ask for the password before every approval.
+- **The audit log** records sign-ins and changes to accounts, roles, rules and machines. It cannot be edited from the app. **Check for tampering** finds entries that were changed or deleted in the database.
 
 ## Settings
 
@@ -67,6 +71,7 @@ For questions asked in a chat, the connector also sends the agent's last message
 | `DATABASE_URL` | Use PostgreSQL instead of the built-in database |
 | `AWFLOW_DATA_DIR` | Where the built-in database is kept. Default `.data/db` |
 | `AWFLOW_LANG` | `en` or `th` for people who have not chosen. Unset follows each browser |
+| `AWFLOW_AUDIT_STDOUT` | `1` also prints each audit entry as a line of JSON, for a central log |
 | `AWFLOW_URL` | Public address, used for links in notifications |
 | `AWFLOW_TRUST_PROXY` | Number of reverse proxies in front. Needed to record IP addresses. Leave unset without a proxy, because the address can be forged |
 | `AWFLOW_INSECURE_COOKIE` | `1` allows sign-in over plain HTTP. Use only on your own machine |
@@ -74,6 +79,47 @@ For questions asked in a chat, the connector also sends the agent's last message
 
 To let other people in, put awflow behind a reverse proxy with HTTPS.
 
+## Locked out
+
+If no admin can sign in, run this on the server. It enables the account, makes it an admin and prints a new password. With the built-in database, stop awflow first and add `--web-is-stopped`.
+
+```bash
+npm run recover-admin -- USERNAME
+```
+
+With Docker:
+
+```bash
+docker compose exec web node recover-admin.mjs USERNAME
+```
+
+## Back up and restore
+
+With Docker or PostgreSQL, awflow can keep running while you back up. To restore on a new server, start only the database, load the backup, then start the rest.
+
+```bash
+docker compose exec -T db pg_dump -U awflow -Fc awflow > awflow.dump
+```
+
+```bash
+docker compose up -d --wait db
+```
+
+```bash
+docker compose exec -T db pg_restore -U awflow --no-owner -d awflow < awflow.dump
+```
+
+```bash
+docker compose up -d
+```
+
+With the built-in database, stop awflow first, then copy the folder. A copy taken while it runs may be damaged.
+
+```bash
+tar -czf awflow-data.tgz -C .data db
+```
+
+A backup holds password hashes and every synced document. Keep it as safe as the server.
 ## Documents
 
 **Documents** opens the Markdown files under `aidlc/` as a wiki: folders, links between pages, pages that link here, headings and search. It is read-only. The files on the developer's machine stay the originals. Everyone in the project can read them.
