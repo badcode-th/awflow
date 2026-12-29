@@ -19,6 +19,11 @@ const NAMES: Record<string, string> = {
   "incident-response": "แผนรับเหตุขัดข้อง", "performance-validation": "ทดสอบประสิทธิภาพ", "feedback-optimization": "ปรับจากผลตอบรับ",
 };
 export const stageName = (slug: string, fallback?: string) => NAMES[slug] ?? fallback ?? slug;
+/** ชื่อเรื่องที่รออนุมัติ แยกแผนและ Unit ออกจากตัวขั้น */
+/** ภาษาไทยติดกันได้ แต่ชื่ออังกฤษต้องเว้นวรรค */
+export const join = (lead: string, name: string) => (/^[A-Za-z]/.test(name) ? `${lead} ${name}` : lead + name);
+export const gateName = (g: { stage: string; kind: string; unit: string | null }) =>
+  g.kind === "plan" ? `${join("แผน", stageName(g.stage))}${g.unit ? ` ${g.unit}` : ""}` : g.kind === "unit" ? `Unit ${g.unit ?? ""} ทำเสร็จแล้ว` : stageName(g.stage);
 export const STAGE_SLUGS = Object.keys(NAMES).slice(3);
 
 /** ขั้นที่ผลงานหลักคือไฟล์โค้ด ซึ่งไม่ได้ส่งขึ้นเว็บ */

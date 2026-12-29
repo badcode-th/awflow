@@ -6,6 +6,7 @@ import { approvalState, canSatisfy, type DecisionRow, type GateRow } from "./cor
 import { sql } from "./db";
 import { HttpError } from "./http";
 import { WORK_OWNER_IDS_SQL } from "./ownership";
+import { questionItems } from "./questions";
 
 const ONLINE = "coalesce(m.last_seen_at > now() - interval '60 seconds' and m.revoked_at is null, false)";
 type WorkData = Omit<WorkSnapshot, "docs"> & { docs: DocRef[] };
@@ -34,7 +35,7 @@ function toItem(g: GateJoin, ds: DecisionRow[], user: User): GateItem {
   const fake: DecisionRow = { id: "mine", serial: Number.MAX_SAFE_INTEGER, gate_id: g.id, user_id: user.id, user_name: user.name, kind: "approve", roles: [...g.my_roles], note: null, digest: g.digest, version: g.version, voided_at: null, created_at: new Date() };
   const after = approvalState(g, [...local, fake], { ...options, lenient: false }).filter((x) => x.by).length;
   return {
-    id: g.id, workId: g.work_id, work: g.work, project: g.project, projectId: g.project_id, demo: g.demo, stage: g.stage, round: g.round, version: g.version,
+    id: g.id, workId: g.work_id, work: g.work, project: g.project, projectId: g.project_id, demo: g.demo, stage: g.stage, kind: g.kind ?? "stage", unit: g.unit ?? null, round: g.round, version: g.version,
     openedAt: iso(g.opened_at)!, closedAt: iso(g.closed_at), outcome: g.outcome, docCount: g.docs.length,
     approvals: approvals.map((a) => ({ roles: a.roles, by: a.by && { name: a.by.name, at: iso(a.by.at)! } })),
     canDecide: !g.closed_at && !live && matches,
@@ -61,13 +62,13 @@ export async function gateDetail(user: User, id: string): Promise<GateDetail> {
   const [w] = await sql<{ data: WorkData }>("select data from works where id=$1", [g.work_id]);
   // ฉบับก่อน: เอกสารที่คนตัดสินใจครั้งล่าสุดในขั้นเดียวกัน แต่เป็นคนละฉบับกับตอนนี้
   const [prev] = await sql<{ docs: GateRow["docs"] }>(
-    "select docs from gates where work_id=$1 and stage=$2 and id<>$3 and opened_at<$4 and digest<>$5 order by opened_at desc limit 1",
-    [g.work_id, g.stage, id, g.opened_at.toISOString(), g.digest]);
+    "select docs from gates where work_id=$1 and stage=$2 and kind=$3 and unit is not distinct from $4 and id<>$5 and opened_at<$6 and digest<>$7 order by opened_at desc limit 1",
+    [g.work_id, g.stage, g.kind ?? "stage", g.unit ?? null, id, g.opened_at.toISOString(), g.digest]);
   const refs = [...g.docs, ...(prev?.docs ?? [])];
   const bodies = await sql<{ path: string; sha: string; body: string }>("select path,sha,body from doc_versions where work_id=$1 and sha = any($2::text[])", [g.work_id, refs.map((r) => r.sha)]);
   const get = (r?: { path: string; sha: string }) => (r ? bodies.find((b) => b.path === r.path && b.sha === r.sha)?.body ?? null : null);
   return {
-    ...toItem(g, ds, user), digest: g.digest, owner: w.data.owner, myRoles: g.my_roles,
+    ...toItem(g, ds, user), digest: g.digest, owner: w.data.owner, myRoles: g.my_roles, context: g.context ?? null,
     // เอกสารหลักขึ้นก่อน คำถามและผลตรวจของ AI ไว้ท้าย
     docs: g.docs.toSorted((a, b) => rank(a.path) - rank(b.path)).map((d) => {
       const old = prev?.docs.find((x) => x.path === d.path);
@@ -82,7 +83,7 @@ function toWorkItem(r: { id: string; project_id: string; project: string; demo: 
   const g = gates.find((x) => x.workId === r.id) ?? null, d = r.data;
   return {
     id: r.id, projectId: r.project_id, project: r.project, demo: r.demo, label: d.label, lifecycle: d.lifecycle, completed: d.completed, planned: d.planned,
-    stage: d.currentStage?.slug ?? null, lastActivity: d.lastActivity, owner: d.owner, questions: d.openQuestions.length, gate: g, machine: r.machine, updatedAt: iso(r.updated_at)!,
+    stage: d.currentStage?.slug ?? null, lastActivity: d.lastActivity, owner: d.owner, questions: d.openQuestions.length, question: null, gate: g, machine: r.machine, updatedAt: iso(r.updated_at)!,
   };
 }
 const WORKS = `select w.id,w.project_id,p.name as project,p.demo,w.data,w.updated_at,m.name as machine from works w join projects p on p.id=w.project_id
@@ -92,7 +93,12 @@ export async function projects(user: User): Promise<ProjectItem[]> {
   const ps = await sql<{ id: string; name: string; demo: boolean; is_admin: boolean }>(
     "select p.id,p.name,p.demo,m.is_admin from projects p join members m on m.project_id=p.id and m.user_id=$1 order by p.created_at", [user.id]);
   const gates = await gateItems(user);
-  const works = (await sql(`${WORKS} order by w.last_activity desc nulls last`, [user.id])).map((w) => toWorkItem(w, gates));
+  const questions = await questionItems(user);
+  const works = (await sql(`${WORKS} order by w.last_activity desc nulls last`, [user.id])).map((w) => {
+    const item = toWorkItem(w, gates);
+    const open = questions.filter((x) => x.workId === item.id && !x.closedAt);
+    return { ...item, questions: open.length ? open.reduce((n, x) => n + Math.max(1, x.count), 0) : item.questions, question: open[0] ?? null };
+  });
   return ps.map((p) => ({ id: p.id, name: p.name, demo: p.demo, isAdmin: p.is_admin, works: works.filter((w) => w.projectId === p.id) }));
 }
 
@@ -121,8 +127,11 @@ export async function workDetail(user: User, id: string): Promise<WorkDetail> {
   const ds = await sql<DecisionRow & { stage: string; gate_version: number }>("select d.*, g.stage from decisions d join gates g on g.id=d.gate_id where g.work_id=$1 order by d.serial desc", [id]);
   const local = await sql<{ id: string; stage: string | null; kind: string; body: string; at: Date; machine: string | null }>(
     "select e.*, m.name as machine from connector_events e left join machines m on m.id=e.machine_id where e.work_id=$1 order by e.at desc limit 100", [id]);
+  const questions = (await questionItems(user)).filter((x) => x.workId === id && !x.closedAt);
+  const base = toWorkItem(r, gates.filter((g) => !g.closedAt));
   return {
-    ...toWorkItem(r, gates.filter((g) => !g.closedAt)), description: d.description, scope: d.scope, phases: d.phases, docs: d.docs, openQuestions: d.openQuestions, issues: d.issues,
+    ...base, questions: questions.length ? questions.reduce((n, x) => n + Math.max(1, x.count), 0) : base.questions, question: questions[0] ?? null,
+    description: d.description, scope: d.scope, phases: d.phases, docs: d.docs, openQuestions: d.openQuestions, issues: d.issues,
     decisions: ds.map((x) => ({ serial: x.serial, stage: x.stage, name: x.user_name, roles: x.roles, kind: x.kind, note: x.note, version: x.version, at: iso(x.created_at)! })),
     events: [
       ...d.events.map((e) => ({ id: e.id, at: iso(e.at), type: e.type, stage: e.stage, text: e.text, source: "aidlc" as const, machine: null })),

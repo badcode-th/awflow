@@ -1,0 +1,104 @@
+"use client";
+import Link from "next/link";
+import { use, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { BigButton, DemoTag, LinkButton, Load, Meta, PageHead, Panel } from "@/components/bits";
+import { Doc } from "@/components/markdown";
+import { Textarea } from "@/components/ui/textarea";
+import { api, post } from "@/lib/api";
+import { fmtAt } from "@/lib/format";
+import { questionLabel, questionName, toAnswer } from "@/lib/questions";
+import { join, stageName } from "@/lib/stages";
+import type { AnswerInput, QuestionDetail } from "@/lib/types";
+
+type Item = QuestionDetail["items"][number];
+const NEEDS_TEXT = /^request changes$/i;
+/** ปุ่มที่ AI-DLC บันทึกเป็นภาษาอังกฤษเสมอ แสดงคำไทยกำกับ */
+const THAI: Record<string, string> = { "Looks correct": "ถูกต้องแล้ว", "Request changes": "ขอแก้ไข", "Guide me": "ถามทีละข้อ", "I'll edit the file": "แก้ในไฟล์เอง", Chat: "คุยกันในแชต", Approve: "อนุมัติ" };
+
+export default function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const q = useQuery({ queryKey: ["question", id], queryFn: () => api<QuestionDetail>(`/questions/${id}`), refetchInterval: 3_000 });
+  return <Load q={q}>{(d) => <Ask key={d.id} latest={d} />}</Load>;
+}
+
+function Ask({ latest }: { latest: QuestionDetail }) {
+  // ค้างคำถามฉบับที่กำลังอ่านไว้ คำตอบจะได้ตรงกับสิ่งที่คนเห็น
+  const [read, setRead] = useState(latest);
+  const outdated = read.digest !== latest.digest;
+  const q = outdated ? read : latest;
+  const single = q.items.length === 1;
+  return (
+    <>
+      <PageHead back={{ href: "/inbox", label: "รออนุมัติ" }} title={<>{questionName(q.type)} {q.demo && <DemoTag />}</>}
+        sub={<Meta><Link className="text-foreground underline underline-offset-3" href={`/works/${q.workId}`}>{q.work}</Link>{q.stage && <span>{join("ขั้น", stageName(q.stage))}</span>}{q.unit && <span>Unit {q.unit}</span>}<span>ถามเมื่อ {fmtAt(q.askedAt)}</span></Meta>} />
+      <div className="grid max-w-3xl gap-8">
+        {q.context && (single
+          ? <Panel className="rounded-md border px-5 py-6 md:px-8"><h2 className="sr-only">ข้อความจาก agent</h2><Doc text={q.context} /></Panel>
+          : <details className="border-y"><summary className="min-h-11 cursor-pointer py-2.5">ข้อความจาก agent ตอนที่ถาม</summary><div className="pb-5"><Doc text={q.context} /></div></details>)}
+        {outdated ? <Note title="คำถามเปลี่ยนไปแล้ว">อ่านฉบับใหม่ก่อน แล้วจึงตอบ<BigButton className="mt-3" onClick={() => setRead(latest)}>ดูคำถามใหม่</BigButton></Note>
+          : toAnswer(q) ? <Form key={q.digest} q={q} /> : <Given q={q} />}
+      </div>
+    </>
+  );
+}
+
+function Form({ q }: { q: QuestionDetail }) {
+  const qc = useQueryClient();
+  const [answers, setAnswers] = useState<Record<string, AnswerInput>>(() => Object.fromEntries(q.items.map((i) => [i.key, { key: i.key, values: [], text: "" }])));
+  const send = useMutation({ mutationFn: () => post(`/questions/${q.id}/answer`, { digest: q.digest, answers: q.items.map((i) => answers[i.key]) }), onError: (e) => { toast.error(e.message); }, onSettled: () => qc.invalidateQueries() });
+  const missing = q.items.filter((i) => { const a = answers[i.key]; return (!a.values.length && !a.text.trim()) || (a.values.some((v) => NEEDS_TEXT.test(v)) && !a.text.trim()); }).length;
+  return (
+    <form className="grid gap-8" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
+      {q.items.map((i, n) => <Field key={i.key} item={i} number={q.items.length > 1 ? n + 1 : null} value={answers[i.key]} onChange={(a) => setAnswers((all) => ({ ...all, [i.key]: a }))} />)}
+      <div className="grid gap-2">
+        {!q.online && !q.demo && <p className="text-[15px] text-wait">เครื่องออฟไลน์อยู่ ตอบได้เลย agent จะทำต่อเมื่อเครื่องกลับมา</p>}
+        <div className="flex flex-wrap items-center gap-4"><BigButton type="submit" disabled={send.isPending || missing > 0}>ส่งคำตอบ</BigButton>{missing > 0 && q.items.length > 1 && <span className="text-muted-foreground">เหลืออีก {missing} ข้อ</span>}</div>
+      </div>
+    </form>
+  );
+}
+
+function Field({ item, number, value, onChange }: { item: Item; number: number | null; value: AnswerInput; onChange: (a: AnswerInput) => void }) {
+  const [other, setOther] = useState(!item.options.length);
+  const pick = (v: string, on: boolean) => { if (!item.multi) setOther(false); onChange({ ...value, values: item.multi ? (on ? [...value.values, v] : value.values.filter((x) => x !== v)) : [v], text: item.multi || NEEDS_TEXT.test(v) ? value.text : "" }); };
+  const wantsText = value.values.some((v) => NEEDS_TEXT.test(v)), kind = item.multi ? "checkbox" : "radio";
+  const row = "flex min-h-11 cursor-pointer items-start gap-3 border-b py-2.5 has-checked:font-medium";
+  const box = "mt-0.5 size-5 shrink-0 accent-foreground";
+  return (
+    <fieldset className="min-w-0">
+      <legend className="mb-1 text-lg font-semibold">{number && `${number}. `}{item.title}</legend>
+      {item.body && <div className="mb-2"><Doc text={item.body} /></div>}
+      {item.multi && <p className="text-muted-foreground">เลือกได้หลายข้อ</p>}
+      {item.options.length > 0 && <div className="border-t">
+        {item.options.map((o) => <label key={o.value} className={row}><input type={kind} name={item.key} className={box} checked={value.values.includes(o.value)} onChange={(e) => pick(o.value, e.target.checked)} /><span>{THAI[o.label] ? <>{THAI[o.label]} <span className="font-normal text-muted-foreground">{o.label}</span></> : o.label}</span></label>)}
+        <label className={row}><input type={kind} name={item.key} className={box} checked={other} onChange={(e) => { setOther(e.target.checked); onChange({ ...value, values: item.multi ? value.values : [], text: e.target.checked ? value.text : "" }); }} /><span>ตอบเอง</span></label>
+      </div>}
+      {(other || wantsText) && <div className="mt-3 grid gap-1"><label htmlFor={`t-${item.key}`} className="text-[15px] text-muted-foreground">{wantsText ? "อยากให้แก้อะไร" : "คำตอบ"}</label>
+        <Textarea id={`t-${item.key}`} maxLength={4000} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} className="min-h-24 text-base" /></div>}
+    </fieldset>
+  );
+}
+
+function Given({ q }: { q: QuestionDetail }) {
+  const qc = useQueryClient();
+  const retry = useMutation({ mutationFn: () => post(`/answers/${q.answer!.id}/retry`), onError: (e) => { toast.error(e.message); }, onSettled: () => qc.invalidateQueries() });
+  const label = questionLabel(q), a = q.answer;
+  return (
+    <>
+      <div aria-live="polite">
+        {a?.status === "failed" ? <Note title={label.text} bad>{a.error}<br />คำตอบยังอยู่ ลองส่งอีกครั้ง หรือให้เจ้าของงานตอบในแชต<BigButton className="mt-3" disabled={retry.isPending} onClick={() => retry.mutate()}>ส่งอีกครั้ง</BigButton></Note>
+          : a ? <Note title={label.text} ok={label.tone === "ok"}>{a.name} ตอบเมื่อ {fmtAt(a.at)}{q.demo && a.status === "queued" && <><br />นี่คือข้อมูลตัวอย่าง จึงไม่มีเครื่องมารับ</>}<LinkButton href="/inbox" variant="outline" className="mt-3 flex w-fit">ไปเรื่องถัดไป</LinkButton></Note>
+          : q.closedAt ? <Note title="คำถามนี้ปิดไปแล้ว">มีคนตอบในแชต หรือ agent ไม่ต้องใช้คำตอบแล้ว</Note>
+          : <Note title="รอคนในโปรเจกต์ตอบ">คุณอ่านได้ แต่ตอบไม่ได้ เพราะยังไม่มีบทบาทในโปรเจกต์นี้</Note>}
+      </div>
+      <dl className="grid gap-5">{q.items.map((i, n) => { const g = q.given?.find((x) => x.key === i.key); return (
+        <div key={i.key}><dt className="font-medium">{q.items.length > 1 && `${n + 1}. `}{i.title}</dt>
+          {g && <dd className="whitespace-pre-line">{[...g.values.map((v) => i.options.find((o) => o.value === v)?.label ?? v), g.text].filter(Boolean).join("\n")}</dd>}</div>); })}</dl>
+    </>
+  );
+}
+function Note({ title, children, ok, bad }: { title: string; children: React.ReactNode; ok?: boolean; bad?: boolean }) {
+  return <div><p className={`font-semibold ${ok ? "text-ok" : bad ? "text-bad" : ""}`}>{title}</p><div>{children}</div></div>;
+}

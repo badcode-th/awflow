@@ -30,6 +30,39 @@ export interface SnapshotGate {
   round: number;
   digest: string;
   docs: { path: string; name: string; sha: string }[];
+  /** stage คือ gate ปกติ, plan คือแผนเขียนโค้ด, unit คือ Unit ที่ทำเสร็จ */
+  kind: "stage" | "plan" | "unit";
+  unit: string | null;
+  /** ข้อความที่ agent แสดงตอนถาม เช่น ผลทดสอบของ Unit */
+  context: string | null;
+}
+/** คำถามที่ agent รอคำตอบ ระบุตัวด้วย Question Id ของ AI-DLC */
+export interface SnapshotQuestion {
+  key: string;
+  /** Question Type ของ AI-DLC เช่น stage-question, summary-confirmation, answer-mode หรือ "chat" เมื่อ agent หยุดรอโดยไม่มีคำถามในบันทึก */
+  type: string;
+  stage: string | null;
+  unit: string | null;
+  askedAt: string | null;
+  /** เปลี่ยนเมื่อสิ่งที่คนต้องอ่านก่อนตอบเปลี่ยน */
+  digest: string;
+  /** ข้อความล่าสุดของ agent ในแชตที่ถาม เป็น Markdown */
+  context: string | null;
+  items: SnapshotQuestionItem[];
+}
+export interface SnapshotQuestionItem {
+  /** Q1, Q2 หรือ "answer" เมื่อมีข้อเดียว */
+  key: string;
+  title: string;
+  body: string;
+  options: { value: string; label: string }[];
+  multi: boolean;
+}
+/** เรื่องที่ปิดไปแล้วตามบันทึกของ AI-DLC */
+export interface SnapshotClosed {
+  key: string;
+  outcome: "approved" | "changed" | "answered" | "closed";
+  at: string | null;
 }
 export interface WorkSnapshot {
   space: string;
@@ -50,10 +83,14 @@ export interface WorkSnapshot {
   events: SnapshotEvent[];
   docs: SnapshotDoc[];
   gates: SnapshotGate[];
+  questions: SnapshotQuestion[];
+  /** ปิดใน 200 เหตุการณ์ล่าสุด ทั้ง gate และคำถาม */
+  closed: SnapshotClosed[];
 }
 export interface DeliveryJob {
   id: string;
-  kind: "approve" | "change";
+  /** answer ใช้ gateKey เป็น key ของคำถาม และ stage เป็น "" ได้ */
+  kind: "approve" | "change" | "answer";
   space: string;
   dir: string;
   stage: string;

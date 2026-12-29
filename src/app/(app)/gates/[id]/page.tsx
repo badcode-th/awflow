@@ -7,7 +7,7 @@ import { ApprovalBox } from "@/components/approval-box";
 import { DemoTag, Load, Meta, PageHead, Panel } from "@/components/bits";
 import { Doc, DocDiff } from "@/components/markdown";
 import { api } from "@/lib/api";
-import { CODE_STAGES, stageName } from "@/lib/stages";
+import { CODE_STAGES, gateName } from "@/lib/stages";
 import type { GateDetail } from "@/lib/types";
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
@@ -26,7 +26,7 @@ function Review({ latest }: { latest: GateDetail }) {
   const changed = doc?.previous !== null && doc?.previous !== undefined;
   return (
     <>
-      <PageHead back={{ href: "/inbox", label: "รออนุมัติ" }} title={<>{stageName(latest.stage)} {latest.demo && <DemoTag />}</>}
+      <PageHead back={{ href: "/inbox", label: "รออนุมัติ" }} title={<>{gateName(latest)} {latest.demo && <DemoTag />}</>}
         sub={<Meta><Link className="text-foreground underline underline-offset-3" href={`/works/${latest.workId}`}>{latest.work}</Link>{latest.owner && <span>เจ้าของงาน {latest.owner}</span>}{latest.round > 1 && <span>แก้มาแล้ว {latest.round - 1} รอบ</span>}</Meta>} />
       <div className="grid items-start gap-5 lg:grid-cols-[180px_minmax(0,1fr)] xl:grid-cols-[180px_minmax(0,1fr)_240px]">
         <nav aria-label="เอกสารในขั้นนี้">
@@ -38,7 +38,8 @@ function Review({ latest }: { latest: GateDetail }) {
           ))}</ul>
         </nav>
         <Panel className="rounded-md border px-5 py-6 md:px-8 md:py-7">
-          {CODE_STAGES.has(latest.stage) && <p className="mb-6 text-wait">ที่นี่มีแค่เอกสารสรุป ดูโค้ดใน merge request ก่อนอนุมัติ</p>}
+          {latest.context && <details className="mb-6 border-y"><summary className="min-h-11 cursor-pointer py-2.5">ข้อความจาก agent ตอนที่ถาม</summary><div className="pb-5"><Doc text={latest.context} /></div></details>}
+          {latest.kind !== "plan" && CODE_STAGES.has(latest.stage) && <p className="mb-6 text-wait">ที่นี่มีแค่เอกสารสรุป ดูโค้ดใน merge request ก่อนอนุมัติ</p>}
           {!doc && <p className="text-muted-foreground">ขั้นนี้ไม่มีเอกสารให้อ่าน ถามเจ้าของงานก่อนอนุมัติ</p>}
           {changed && doc.previous && <button type="button" className="mb-4 min-h-11 text-[15px] text-muted-foreground underline underline-offset-3" onClick={() => setPlain(!plain)}>{plain ? "แสดงส่วนที่เปลี่ยน" : "ซ่อนส่วนที่เปลี่ยน"}</button>}
           {doc && (changed && doc.previous && !plain ? <DocDiff before={doc.previous} after={doc.text} /> : <Doc text={doc.text} />)}

@@ -34,9 +34,9 @@ function snapshot(o: { dir?: string; stage?: string; key?: string; digest?: stri
   return {
     space: "default", dir: o.dir ?? "w1", label: "งาน", description: null, scope: null, lifecycle: "in-flight", completed: 1, planned: 2,
     currentStage: { slug: stage, name: stage }, lastActivity: o.at ?? "2026-12-29T01:00:00.000Z", hasSession: o.session ?? true,
-    owner: o.owner ?? null, openQuestions: [], issues: [], phases: [], events: [],
+    owner: o.owner ?? null, openQuestions: [], issues: [], questions: [], closed: [], phases: [], events: [],
     docs: [{ path, name: "a.md", stage, sha: digest, text: digest }],
-    gates: [{ key: o.key ?? "g1", stage, openedAt: "2026-12-29T01:00:00.000Z", round: 1, digest, docs: [{ path, name: "a.md", sha: digest }] }],
+    gates: [{ kind: "stage", unit: null, context: null, key: o.key ?? "g1", stage, openedAt: "2026-12-29T01:00:00.000Z", round: 1, digest, docs: [{ path, name: "a.md", sha: digest }] }],
   };
 }
 

@@ -1,3 +1,4 @@
+import { questionLabel } from "./questions";
 import type { GateItem, WorkItem } from "./types";
 export type Tone = "ok" | "wait" | "info" | "bad" | "plain";
 export interface Label { text: string; tone: Tone }
@@ -22,6 +23,7 @@ export function workLabel(w: WorkItem): Label {
   if (w.gate) return gateLabel(w.gate);
   if (w.lifecycle === "complete") return { text: "เสร็จแล้ว", tone: "ok" };
   if (w.lifecycle === "archived") return { text: "เก็บแล้ว", tone: "plain" };
+  if (w.question) return w.question.answer ? questionLabel(w.question) : { text: "agent มีคำถาม", tone: w.question.canAnswer ? "wait" : "plain" };
   if (w.questions) return { text: "agent มีคำถาม ตอบในแชต", tone: "wait" };
   if (w.lifecycle === "parked") return { text: "พักไว้", tone: "plain" };
   return { text: "ยังไม่ถึงจุดรออนุมัติ", tone: "plain" };

@@ -19,8 +19,12 @@ export async function revokeMachines(q: Sql, ids: string[]) {
       error=case when d.status='sent' then 'เครื่องถูกยกเลิกสิทธิ์ระหว่างส่ง ตรวจในแชตก่อนส่งซ้ำ' else 'เครื่องถูกยกเลิกสิทธิ์ จับคู่เครื่องใหม่ก่อน แล้วส่งอีกครั้ง' end
     from gates g join works w on w.id=g.work_id
     where d.gate_id=g.id and w.session_machine_id=any($1::text[]) and d.status in ('queued','sent') returning d.id`, [active]);
+  const answers = await q<{ id: string }>(`update answers a set status='failed',
+      error=case when a.status='sent' then 'เครื่องถูกยกเลิกสิทธิ์ระหว่างส่ง ตรวจในแชตก่อนส่งซ้ำ' else 'เครื่องถูกยกเลิกสิทธิ์ จับคู่เครื่องใหม่ก่อน แล้วส่งอีกครั้ง' end
+    from questions qn join works w on w.id=qn.work_id
+    where a.question_id=qn.id and w.session_machine_id=any($1::text[]) and a.status in ('queued','sent') returning a.id`, [active]);
   await q("update machines set revoked_at=now() where id=any($1::text[])", [active]);
-  return { machines: rows.length, stopped: result.length, rows };
+  return { machines: rows.length, stopped: result.length + answers.length, rows };
 }
 
 type PendingGate = GateRow & { project_id: string; owner_can_approve: boolean; one_many_roles: boolean };
@@ -53,7 +57,10 @@ async function pendingInfos(q: Sql, userId: string, projectId: string | null): P
 
 export async function pendingDeliveryCount(q: Sql, userId: string, projectId: string | null) {
   const infos = await pendingInfos(q, userId, projectId);
-  return infos.filter((x) => x.delivery && x.contributed && !x.afterComplete).length;
+  const deliveries = infos.filter((x) => x.delivery && x.contributed && !x.afterComplete).length;
+  const [answers] = await q<{ n: number }>(`select count(*)::int as n from answers a join questions qn on qn.id=a.question_id join works w on w.id=qn.work_id
+    where a.user_id=$1 and a.status in ('queued','failed') and ($2::text is null or w.project_id=$2)`, [userId, projectId]);
+  return deliveries + (answers?.n ?? 0);
 }
 
 export async function voidPending(q: Sql, userId: string, projectId: string | null) {
@@ -67,5 +74,9 @@ export async function voidPending(q: Sql, userId: string, projectId: string | nu
     const recreated = delivery.status === "queued" && afterComplete ? await deliverIfComplete(q, gate.id) : false;
     if (!recreated) stopped++;
   }
-  return stopped;
+  const answers = await q<{ id: string }>(`update answers a set status='stale',voided_at=now(),error='คนที่ตอบถูกนำออกแล้ว'
+    from questions qn join works w on w.id=qn.work_id
+    where a.question_id=qn.id and a.user_id=$1 and a.status in ('queued','failed')
+      and ($2::text is null or w.project_id=$2) returning a.id`, [userId, projectId]);
+  return stopped + answers.length;
 }

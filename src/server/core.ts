@@ -5,6 +5,7 @@ import { newId, type User } from "./auth";
 import { json, sql, tx, type Sql } from "./db";
 import { HttpError } from "./http";
 import { WORK_OWNER_IDS_SQL } from "./ownership";
+import { syncQuestions } from "./questions";
 
 const GATE_RESULTS: Record<string, "approved" | "changed"> = { GATE_APPROVED: "approved", GATE_REJECTED: "changed" };
 
@@ -27,29 +28,35 @@ export async function ingest(projectId: string, machineId: string | null, works:
         await q("insert into doc_versions (work_id,path,sha,body) values ($1,$2,$3,$4) on conflict do nothing", [id, d.path, d.sha, d.text]);
       }
       await syncGates(q, id, w, project.rules);
+      await syncQuestions(q, id, w);
     }
   });
 }
 
 async function syncGates(q: Sql, workId: string, w: WorkSnapshot, rules: Rule[]) {
   for (const g of w.gates) {
-    const [row] = await q<{ id: string; digest: string }>("select id,digest from gates where work_id=$1 and stage=$2 and gate_key=$3", [workId, g.stage, g.key]);
+    const kind = g.kind ?? "stage", unit = g.unit ?? null, context = g.context ?? null;
+    const [row] = await q<{ id: string; digest: string }>("select id,digest from gates where work_id=$1 and stage=$2 and kind=$3 and unit is not distinct from $4 and gate_key=$5", [workId, g.stage, kind, unit, g.key]);
     if (!row) {
-      const [{ v }] = await q<{ v: number }>("select coalesce(max(version),0)::int as v from gates where work_id=$1 and stage=$2", [workId, g.stage]);
-      await q(`insert into gates (id,work_id,stage,gate_key,round,version,digest,docs,requirements,opened_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [newId(), workId, g.stage, g.key, g.round, v + 1, g.digest, json(g.docs), json(requirementsFor(g.stage, rules)), g.openedAt ?? new Date().toISOString()]);
+      const [{ v }] = await q<{ v: number }>("select coalesce(max(version),0)::int as v from gates where work_id=$1 and stage=$2 and kind=$3 and unit is not distinct from $4", [workId, g.stage, kind, unit]);
+      await q(`insert into gates (id,work_id,stage,gate_key,kind,unit,context,round,version,digest,docs,requirements,opened_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+        [newId(), workId, g.stage, g.key, kind, unit, context, g.round, v + 1, g.digest, json(g.docs), json(requirementsFor(g.stage, rules)), g.openedAt ?? new Date().toISOString()]);
     } else if (row.digest !== g.digest) {
-      await q("update gates set digest=$2, docs=$3, version=version+1 where id=$1", [row.id, g.digest, json(g.docs)]);
+      await q("update gates set digest=$2, docs=$3, context=$4, version=version+1 where id=$1", [row.id, g.digest, json(g.docs), context]);
       await q("update deliveries set status='stale', error='เอกสารเปลี่ยนหลังอนุมัติ' where gate_id=$1 and status in ('queued','failed')", [row.id]);
+    } else {
+      await q("update gates set context=$2 where id=$1 and context is distinct from $2", [row.id, context]);
     }
   }
-  const open = await q<{ id: string; stage: string; gate_key: string; opened_at: Date }>(
-    "select id,stage,gate_key,opened_at from gates where work_id=$1 and closed_at is null", [workId]);
+  const open = await q<{ id: string; stage: string; gate_key: string; kind: string; unit: string | null; opened_at: Date }>(
+    "select id,stage,gate_key,kind,unit,opened_at from gates where work_id=$1 and closed_at is null", [workId]);
   for (const g of open) {
-    if (w.gates.some((x) => x.stage === g.stage && x.key === g.gate_key)) continue;
-    const result = w.events.find((e) => e.stage === g.stage && e.type in GATE_RESULTS && e.at && new Date(e.at) >= g.opened_at);
-    const outcome = result ? GATE_RESULTS[result.type] : "closed";
-    await q("update gates set closed_at=$2, outcome=$3 where id=$1", [g.id, result?.at ?? new Date().toISOString(), outcome]);
+    if (w.gates.some((x) => x.stage === g.stage && (x.kind ?? "stage") === g.kind && (x.unit ?? null) === g.unit && x.key === g.gate_key)) continue;
+    // แผนและ Unit ใช้ผลที่ผูกกับตัวคำถาม เพราะขั้นเดียวกันมีผลของเรื่องอื่นปนอยู่
+    const result = g.kind === "stage" ? w.events.find((e) => e.stage === g.stage && e.type in GATE_RESULTS && e.at && new Date(e.at) >= g.opened_at) : undefined;
+    const ended = g.kind === "stage" ? undefined : w.closed?.find((x) => x.key === g.gate_key);
+    const outcome = ended?.outcome ?? (result ? GATE_RESULTS[result.type] : "closed"), at = ended?.at ?? result?.at ?? new Date().toISOString();
+    await q("update gates set closed_at=$2, outcome=$3 where id=$1", [g.id, at, outcome]);
     // ยืนยันเฉพาะเมื่อผลใน AI-DLC ตรงกับที่คนกด
     await q(`update deliveries set status = case when kind=$2 then 'confirmed' else 'stale' end,
         confirmed_at = case when kind=$2 then $3::timestamptz end,
@@ -60,7 +67,7 @@ async function syncGates(q: Sql, workId: string, w: WorkSnapshot, rules: Rule[])
 }
 
 export interface GateRow {
-  id: string; work_id: string; stage: string; round: number; version: number; digest: string;
+  id: string; work_id: string; stage: string; kind: "stage" | "plan" | "unit"; unit: string | null; context: string | null; round: number; version: number; digest: string;
   docs: { path: string; name: string; sha: string }[]; requirements: Requirement[];
   opened_at: Date; closed_at: Date | null; outcome: string | null; project_id: string;
 }
@@ -128,9 +135,9 @@ export async function deliverIfComplete(q: Sql, gateId: string) {
   const d = decisions.toSorted((a, b) => b.serial - a.serial).find((x) => x.kind === "approve" && x.digest === gate.digest && !x.voided_at);
   if (!d) return false;
   const who = state.map((r) => `${r.by!.name} (${r.roles.join("/")})`).join(", ");
-  const ref = `(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${who} อนุมัติขั้น ${gate.stage} ผ่านเว็บของทีม รายการ ${d.serial})`;
+  const ref = `(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${who} อนุมัติขั้น ${gate.stage}${gate.unit ? ` Unit ${gate.unit}` : ""} ผ่านเว็บของทีม รายการ ${d.serial})`;
   await q("insert into deliveries (id,gate_id,decision_id,kind,digest,message) values ($1,$2,$3,'approve',$4,$5)",
-    [newId(), gateId, d.id, gate.digest, `Approve\n\n${ref}`]);
+    [newId(), gateId, d.id, gate.digest, `${gate.kind === "plan" ? "Approve Plan" : "Approve"}\n\n${ref}`]);
   return true;
 }
 
@@ -170,7 +177,7 @@ export async function decide(gateId: string, user: User, input: { kind: "approve
     if (input.kind === "change") {
       const who = `${current.name} (${roles.join(", ")})`;
       // บอกให้ชัดว่าส่วนนี้ไว้อ้างอิง ไม่อย่างนั้น agent จะถามกลับว่าต้องทำอะไรกับมัน
-      const ref = (did: string) => `(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${who} ${did}ขั้น ${gate.stage} ผ่านเว็บของทีม รายการ ${d.serial})`;
+      const ref = (did: string) => `(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${who} ${did}ขั้น ${gate.stage}${gate.unit ? ` Unit ${gate.unit}` : ""} ผ่านเว็บของทีม รายการ ${d.serial})`;
       const message = `Request Changes: ${input.note}\n\n${ref("ขอแก้ไข")}`;
       await q("insert into deliveries (id,gate_id,decision_id,kind,digest,message) values ($1,$2,$3,$4,$5,$6)",
         [newId(), gateId, d.id, input.kind, gate.digest, message]);
@@ -184,20 +191,42 @@ export async function jobsFor(machineId: string) {
   // ตัวเชื่อมรอหนึ่งเทิร์นนานสุด 60 นาที เกินนั้นแปลว่ามันดับกลางทาง ให้คนตัดสินใจส่งใหม่เอง
   await sql(`update deliveries d set status='failed', error='ตัวเชื่อมไม่ได้รายงานผลกลับมา ตรวจในแชตก่อนส่งซ้ำ' from gates g, works w
     where g.id=d.gate_id and w.id=g.work_id and w.session_machine_id=$1 and d.status='sent' and d.sent_at < now() - interval '65 minutes'`, [machineId]);
+  await sql(`update answers a set status='failed', error='ตัวเชื่อมไม่ได้รายงานผลกลับมา ตรวจในแชตก่อนส่งซ้ำ' from questions q, works w
+    where q.id=a.question_id and w.id=q.work_id and w.session_machine_id=$1 and a.status='sent' and a.sent_at < now() - interval '65 minutes'`, [machineId]);
   return sql<DeliveryJob>(
-  `select d.id, d.kind, w.space, w.dir, g.stage, g.gate_key as "gateKey", d.digest, d.message
-   from deliveries d join gates g on g.id=d.gate_id join works w on w.id=g.work_id
-   where d.status='queued' and g.closed_at is null and w.session_machine_id=$1 order by d.created_at`, [machineId]);
+  `select id,kind,space,dir,stage,"gateKey",digest,message from (
+    select jobs.*,row_number() over (partition by work_id order by created_at,id) as n from (
+      select d.id,d.kind,w.space,w.dir,g.stage,g.gate_key as "gateKey",d.digest,d.message,d.created_at,w.id as work_id
+      from deliveries d join gates g on g.id=d.gate_id join works w on w.id=g.work_id
+      where d.status='queued' and g.closed_at is null and w.session_machine_id=$1
+      union all
+      select a.id,'answer' as kind,w.space,w.dir,coalesce(q.stage,'') as stage,q.question_key as "gateKey",a.digest,a.message,a.created_at,w.id as work_id
+      from answers a join questions q on q.id=a.question_id join works w on w.id=q.work_id
+      where a.status='queued' and q.closed_at is null and w.session_machine_id=$1
+    ) jobs
+  ) jobs where n=1 order by created_at`, [machineId]);
 }
 
 export async function reportDelivery(machineId: string, id: string, r: DeliveryReport) {
-  const [row] = await sql(`select d.id from deliveries d join gates g on g.id=d.gate_id join works w on w.id=g.work_id where d.id=$1 and w.session_machine_id=$2`, [id, machineId]);
+  const [row] = await sql<{ id: string; kind: string; question_type: string | null; question_closed: Date | null; question_outcome: string | null }>(`select d.id,d.kind,null::text as question_type,g.closed_at as question_closed,g.outcome as question_outcome from deliveries d join gates g on g.id=d.gate_id join works w on w.id=g.work_id where d.id=$1 and w.session_machine_id=$2
+    union all select a.id,'answer',q.type,q.closed_at,q.outcome from answers a join questions q on q.id=a.question_id join works w on w.id=q.work_id where a.id=$1 and w.session_machine_id=$2`, [id, machineId]);
   if (!row) throw new HttpError(404, "ไม่พบรายการนี้");
-  if (r.status === "sent") await sql("update deliveries set status='sent', attempts=attempts+1, sent_at=now(), error=null where id=$1 and status='queued'", [id]);
-  // agent จบเทิร์นแล้วแต่ gate เดิมยังเปิดอยู่ แปลว่า AI-DLC ไม่ได้รับผลนี้
-  else if (r.status === "finished") await sql(`update deliveries d set status='failed', error='agent จบการทำงานแล้ว แต่ AI-DLC ยังไม่บันทึกผลนี้'
-      from gates g where d.id=$1 and g.id=d.gate_id and d.status='sent' and g.closed_at is null`, [id]);
-  else await sql("update deliveries set status=$2, error=$3 where id=$1 and status in ('queued','sent')", [id, r.status, r.error.slice(0, 1000)]);
+  if (r.status === "sent") {
+    await sql("update deliveries set status='sent', attempts=attempts+1, sent_at=now(), error=null where id=$1 and status='queued'", [id]);
+    await sql("update answers set status='sent', attempts=attempts+1, sent_at=now(), error=null where id=$1 and status='queued'", [id]);
+  } else if (r.status === "finished") {
+    if (row.kind === "answer" && row.question_type === "chat") {
+      await sql("update answers set status='confirmed',confirmed_at=now(),error=null where id=$1 and status='sent'", [id]);
+    } else if (row.question_type !== null) {
+      await sql(`update answers set status='failed',error='agent จบการทำงานแล้ว แต่ AI-DLC ยังไม่บันทึกคำตอบนี้' where id=$1 and status='sent' and question_id in (select id from questions where closed_at is null)`, [id]);
+    } else {
+      await sql(`update deliveries d set status='failed', error='agent จบการทำงานแล้ว แต่ AI-DLC ยังไม่บันทึกผลนี้'
+        from gates g where d.id=$1 and g.id=d.gate_id and d.status='sent' and g.closed_at is null`, [id]);
+    }
+  } else {
+    await sql("update deliveries set status=$2, error=$3 where id=$1 and status in ('queued','sent')", [id, r.status, r.error.slice(0, 1000)]);
+    await sql("update answers set status=$2, error=$3 where id=$1 and status in ('queued','sent')", [id, r.status, r.error.slice(0, 1000)]);
+  }
 }
 
 export async function addEvents(projectId: string, machineId: string, events: ConnectorEvent[]) {

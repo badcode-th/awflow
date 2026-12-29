@@ -21,7 +21,15 @@ export const POST = handle(async () => {
     if (!stage || w.lifecycle !== "in-flight") continue;
     const docs = w.docs.filter((d) => d.stage === stage).map(({ path, name, sha }) => ({ path, name, sha }));
     w.openQuestions = [];
-    w.gates = [{ key: "demo", stage, openedAt: w.lastActivity, round: 1, digest: sha256(JSON.stringify(docs)), docs }];
+    const plan = stage === "code-generation";
+    w.gates = [{ key: "demo", stage, kind: plan ? "plan" : "stage", unit: null, context: null, openedAt: w.lastActivity, round: 1, digest: sha256(JSON.stringify(docs)), docs }];
+    if (!plan) w.questions = [{
+      key: "demo-question", type: "stage-question", stage, unit: null, askedAt: w.lastActivity, digest: sha256("demo-question"), context: null,
+      items: [
+        { key: "Q1", title: "ถ้าแก้โน้ตเดียวกันจากสองเครื่อง ให้เก็บฉบับไหน", body: "", multi: false, options: [{ value: "A", label: "ฉบับที่แก้ล่าสุด" }, { value: "B", label: "เก็บทั้งสองฉบับ แล้วให้ผู้ใช้เลือก" }] },
+        { key: "Q2", title: "รุ่นแรกต้องซิงก์อะไรบ้าง", body: "", multi: true, options: [{ value: "A", label: "ข้อความ" }, { value: "B", label: "รูปภาพ" }, { value: "C", label: "ไฟล์แนบ" }] },
+      ],
+    }];
   }
   const id = newId();
   await tx(async (q) => {

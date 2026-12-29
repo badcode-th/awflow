@@ -13,7 +13,8 @@ import {
 } from "@/components/ui/sidebar";
 import { api, post } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
-import type { GateItem, Me, ProjectItem, StatusView } from "@/lib/types";
+import { toAnswer } from "@/lib/questions";
+import type { GateItem, Me, ProjectItem, QuestionItem, StatusView } from "@/lib/types";
 
 const ProjectContext = createContext<{ project: string | null; keep: <T extends { projectId: string }>(xs: T[]) => T[] }>({ project: null, keep: (x) => x });
 export const useProject = () => useContext(ProjectContext);
@@ -56,8 +57,9 @@ export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
 function Menu({ settings, system }: { settings: string | null; system: boolean }) {
   const { keep } = useProject();
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => api<GateItem[]>("/inbox") });
+  const asked = useQuery({ queryKey: ["questions"], queryFn: () => api<QuestionItem[]>("/questions") });
   const status = useQuery({ queryKey: ["status"], queryFn: () => api<StatusView>("/status") });
-  const mine = keep(inbox.data ?? []).filter((g) => g.mine).length;
+  const mine = keep(inbox.data ?? []).filter((g) => g.mine).length + keep(asked.data ?? []).filter(toAnswer).length;
   return (
     <Sidebar>
       <SidebarHeader className="px-4 pt-4 pb-1"><Link href="/" className="flex min-h-11 items-center px-2"><Logo /></Link></SidebarHeader>
@@ -75,7 +77,7 @@ type Item = [href: string, text: string, icon: LucideIcon, count?: number];
 function Group({ label, items }: { label?: string; items: Item[] }) {
   const path = usePathname();
   const { setOpenMobile } = useSidebar();
-  const under: Record<string, string[]> = { "/inbox": ["/gates"], "/projects": ["/works"] };
+  const under: Record<string, string[]> = { "/inbox": ["/gates", "/questions"], "/projects": ["/works"] };
   return (
     <SidebarGroup className="px-3 py-1">
       {label && <SidebarGroupLabel className="mt-3 text-[13px]">{label}</SidebarGroupLabel>}
