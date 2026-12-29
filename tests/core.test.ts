@@ -3,19 +3,20 @@ import type { WorkSnapshot } from "../packages/connector/src/protocol";
 import type { Rule } from "@/lib/stages";
 import type { User } from "@/server/auth";
 import { approvalState, decide, ingest, jobsFor, reportDelivery } from "@/server/core";
-import { json, sql } from "@/server/db";
+import { voidPending } from "@/server/access";
+import { json, sql, tx } from "@/server/db";
 import { gateDetail, gateItems, history, workDoc } from "@/server/views";
 
 const T0 = "2026-12-29T01:00:00.000Z", T1 = "2026-12-29T02:00:00.000Z";
 const user = (id: string): User => ({ id, name: id, username: id, is_admin: false });
 const po = user("po"), tl = user("tl"), admin = user("admin"), outsider = user("outsider");
 
-function work(o: { digest?: string; key?: string; round?: number; stage?: string; at?: string; closed?: "GATE_APPROVED" | "GATE_REJECTED"; session?: boolean } = {}): WorkSnapshot {
+function work(o: { digest?: string; key?: string; round?: number; stage?: string; at?: string; closed?: "GATE_APPROVED" | "GATE_REJECTED"; session?: boolean; owner?: string | null } = {}): WorkSnapshot {
   const stage = o.stage ?? "functional-design", sha = o.digest ?? "d1";
   const doc = { path: "aidlc/a.md", name: "a.md", stage, sha, text: `body ${sha}` };
   return {
     space: "default", dir: "w1", label: "งาน", description: null, scope: null, lifecycle: "in-flight", completed: 1, planned: 3, currentStage: { slug: stage, name: stage },
-    lastActivity: o.at ?? T0, hasSession: o.session ?? true, owner: null, openQuestions: [], issues: [], phases: [],
+    lastActivity: o.at ?? T0, hasSession: o.session ?? true, owner: o.owner ?? null, openQuestions: [], issues: [], phases: [],
     events: o.closed ? [{ id: "e", type: o.closed, at: T1, stage, text: null }] : [], docs: [doc],
     gates: o.closed ? [] : [{ key: o.key ?? "1:t0", stage, openedAt: T0, round: o.round ?? 1, digest: sha, docs: [{ path: doc.path, name: doc.name, sha }] }],
   };
@@ -113,7 +114,89 @@ test("กดพร้อมกันสองครั้ง สร้างก�
   expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
   expect(await jobsFor("m1")).toHaveLength(1);
 });
-test("คนเดียวสองบทบาทผ่านได้ทั้งสองกลุ่ม", () => {
-  const s = approvalState({ requirements: [["PO"], ["Tech Lead"]], digest: "d" }, [{ kind: "approve", digest: "d", roles: ["PO", "Tech Lead"], user_name: "a", created_at: new Date() } as never]);
-  expect(s.every((x) => x.by)).toBe(true);
+test("คนเดียวสองบทบาทขึ้นกับ one_many_roles", () => {
+  const d = [{ kind: "approve", digest: "d", roles: ["PO", "Tech Lead"], user_id: "a", user_name: "a", created_at: new Date() } as never];
+  expect(approvalState({ requirements: [["PO"], ["Tech Lead"]], digest: "d" }, d).filter((x) => x.by)).toHaveLength(1);
+  expect(approvalState({ requirements: [["PO"], ["Tech Lead"]], digest: "d" }, d, { oneManyRoles: true }).every((x) => x.by)).toBe(true);
+});
+
+test("เจ้าของจากเครื่องและชื่อถูกบล็อก แต่ขอแก้ไขได้ และชื่อทำงานโดยไม่มี session machine", async () => {
+  await sql("update machines set owner_id='po' where id='m1'");
+  const machineOwned = await open();
+  await expect(approve(machineOwned.id, po)).rejects.toMatchObject({ status: 403, code: "owner" });
+  await expect(decide(machineOwned.id, po, { kind: "change", digest: "d1", note: "แก้" })).resolves.toMatchObject({ complete: false });
+  await sql("update deliveries set status='stale'");
+  const named = await ingest("p", "m1", [work({ key: "name", owner: " TL ", session: false, at: T1 })]);
+  expect(named).toBeUndefined();
+  await sql("update works set session_machine_id=null where project_id='p'");
+  const [g] = await gateItems(tl);
+  expect(g.blocked).toBe("owner");
+  await expect(approve(g.id, tl, "d1")).rejects.toMatchObject({ code: "owner" });
+});
+
+test("ชื่อเจ้าของเปิด opt-out ได้ และ delivery เดิมใช้ lenient view", async () => {
+  await sql("update machines set owner_id=null");
+  await sql("update projects set owner_can_approve=true,one_many_roles=true");
+  await sql("update members set roles=$1 where project_id='p' and user_id='po'", [json(["PO", "Tech Lead"])]);
+  await ingest("p", "m1", [work({ owner: " PO " })]);
+  const [g] = await gateItems(po);
+  await approve(g.id, po);
+  const [job] = await jobsFor("m1");
+  expect(job).toBeTruthy();
+  await sql("update projects set one_many_roles=false");
+  const view = (await gateItems(po))[0];
+  expect(view.approvals.every((x) => x.by)).toBe(true);
+  expect(JSON.stringify(view.delivery)).not.toContain("digest");
+});
+
+test("การจับคู่เลือก maximum matching ไม่ให้คนที่มีสองบทบาทแย่งกลุ่มผิด", () => {
+  const d = [
+    { kind: "approve", digest: "d", user_id: "a", roles: ["PO", "Tech Lead"], user_name: "A", serial: 1, created_at: new Date() },
+    { kind: "approve", digest: "d", user_id: "b", roles: ["PO"], user_name: "B", serial: 2, created_at: new Date() },
+  ] as never;
+  expect(approvalState({ requirements: [["PO"], ["Tech Lead"]], digest: "d" }, d).every((x) => x.by)).toBe(true);
+});
+
+test("void queued approval recreates without the removed person, while failed approval stays failed", async () => {
+  await sql("update projects set owner_can_approve=true");
+  await sql("update members set roles=$1 where user_id in ('po','tl')", [json(["PO", "Tech Lead"])]);
+  await ingest("p", "m1", [work()]);
+  const gate = (await gateItems(po))[0];
+  await approve(gate.id, po);
+  await approve(gate.id, tl);
+  await sql("update projects set one_many_roles=true");
+  const stopped = await tx((q) => voidPending(q, "po", "p"));
+  expect(stopped).toBe(0);
+  const deliveries = await sql<{ status: string; message: string }>("select status,message from deliveries order by created_at");
+  expect(deliveries[0].status).toBe("stale");
+  expect(deliveries[1].status).toBe("queued");
+  expect(deliveries[1].message).not.toContain("po");
+  await ingest("p", "m1", [work({ digest: "d2", key: "g2", at: T1 })]);
+  await sql("update projects set one_many_roles=false");
+  const second = (await gateItems(po)).at(-1)!;
+  await approve(second.id, po, "d2");
+  await approve(second.id, tl, "d2");
+  await sql("update projects set one_many_roles=true");
+  await sql("update deliveries set status='failed' where digest='d2'");
+  expect(await tx((q) => voidPending(q, "tl", "p"))).toBe(0);
+  expect((await sql<{ status: string }>("select status from deliveries where digest='d2'"))[0].status).toBe("failed");
+});
+
+test("an old non-stale delivery blocks a second delivery even when its digest differs", async () => {
+  await sql("update projects set owner_can_approve=true,one_many_roles=true");
+  await sql("update members set roles=$1 where user_id='po'", [json(["PO", "Tech Lead"])]);
+  await ingest("p", "m1", [work()]);
+  const gate = (await gateItems(po))[0];
+  await approve(gate.id, po);
+  await sql("update deliveries set digest='old-digest',status='sent'");
+  await sql("update projects set one_many_roles=false");
+  await expect(approve(gate.id, tl)).rejects.toMatchObject({ code: "decided" });
+  expect(await sql("select count(*)::int as n from deliveries")).toHaveLength(1);
+});
+test("นำคนที่อนุมัติไปแล้วบางส่วนออก แม้ยังไม่มีการส่ง ผลของเขาไม่นับต่อ", async () => {
+  const g = await open();
+  await approve(g.id, po);
+  expect(await tx((q) => voidPending(q, "po", "p"))).toBe(0);
+  expect((await gateDetail(tl, g.id)).approvals.every((a) => !a.by)).toBe(true);
+  expect((await approve(g.id, tl)).complete).toBe(false);
 });

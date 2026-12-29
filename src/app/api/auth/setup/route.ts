@@ -1,4 +1,5 @@
 import { hashPassword, newId, startSession } from "@/server/auth";
+import { audit } from "@/server/audit";
 import { tx } from "@/server/db";
 import { body, handle, HttpError, text } from "@/server/http";
 
@@ -12,8 +13,9 @@ export const POST = handle(async (req) => {
     await q("lock table users in exclusive mode");
     const [{ n }] = await q<{ n: number }>("select count(*)::int as n from users");
     if (n) throw new HttpError(409, "ตั้งค่าไปแล้ว กรุณาเข้าสู่ระบบ");
-    await q("insert into users (id,username,name,password_hash,is_admin) values ($1,$2,$3,$4,true)",
-      [id, text(b.username, "ชื่อผู้ใช้", 60).toLowerCase(), text(b.name, "ชื่อที่แสดง", 60), hash]);
+    const username = text(b.username, "ชื่อผู้ใช้", 60).toLowerCase(), name = text(b.name, "ชื่อที่แสดง", 60);
+    await q("insert into users (id,username,name,password_hash,is_admin) values ($1,$2,$3,$4,true)", [id, username, name, hash]);
+    await audit(q, { action: "account_created", topic: "account", actorId: id, actorName: name, target: name, detail: { username, isAdmin: true } });
   });
   await startSession(id);
 });

@@ -1,47 +1,88 @@
 import { ROLES, requirementsFor, STAGE_SLUGS, type Rule } from "@/lib/stages";
+import { revokeMachines, voidPending } from "@/server/access";
+import { audit } from "@/server/audit";
 import { requireProjectAdmin, requireUser } from "@/server/auth";
+import { deliverIfComplete } from "@/server/core";
 import { json, tx } from "@/server/db";
 import { body, handle, HttpError } from "@/server/http";
 import { projectAdmin } from "@/server/views";
 
 type Ctx = { params: Promise<{ id: string }> };
 const isRole = (r: unknown): r is string => (ROLES as readonly unknown[]).includes(r);
+const validRule = (rule: Rule) => STAGE_SLUGS.includes(rule.stage) && Array.isArray(rule.requirements) && rule.requirements.length > 0 && rule.requirements.every((r) => Array.isArray(r) && r.length > 0 && r.every(isRole));
 
 export const GET = handle(async (_req, { params }: Ctx) => projectAdmin(await requireUser(), (await params).id));
 
-/** แก้ทีละเรื่อง: กฎของหนึ่งขั้น หรือสิทธิ์ของหนึ่งคน */
+/** แก้กฎ สมาชิก และนโยบายใน transaction เดียวเพื่อไม่ให้สิทธิ์ค้างครึ่งทาง */
 export const PATCH = handle(async (req, { params }: Ctx) => {
   const u = await requireUser(), id = (await params).id;
   await requireProjectAdmin(id, u);
-  const b = await body<{ rule?: Rule; member?: { userId: string; isAdmin: boolean; roles: string[]; remove?: boolean } }>(req);
-  if (b.rule) {
-    const { stage, requirements } = b.rule;
-    if (!STAGE_SLUGS.includes(stage) || !Array.isArray(requirements) || !requirements.length || !requirements.every((r) => Array.isArray(r) && r.length && r.every(isRole))) {
-      throw new HttpError(400, "ทุกขั้นต้องมีผู้อนุมัติอย่างน้อยหนึ่งบทบาท");
+  const b = await body<{ rule?: Rule; policy?: { ownerCanApprove: boolean; oneManyRoles: boolean }; member?: { userId: string; isAdmin: boolean; roles: string[]; remove?: boolean } }>(req);
+  if (b.rule && !validRule(b.rule)) throw new HttpError(400, "ทุกขั้นต้องมีผู้อนุมัติอย่างน้อยหนึ่งบทบาท");
+  if (b.policy && (typeof b.policy.ownerCanApprove !== "boolean" || typeof b.policy.oneManyRoles !== "boolean")) throw new HttpError(400, "นโยบายไม่ถูกต้อง");
+  if (b.member && (!Array.isArray(b.member.roles) || !b.member.roles.every(isRole) || typeof b.member.isAdmin !== "boolean")) throw new HttpError(400, "บทบาทไม่ถูกต้อง");
+  return tx(async (q) => {
+    const [p] = await q<{ id: string; name: string; rules: Rule[]; owner_can_approve: boolean; one_many_roles: boolean }>("select id,name,rules,owner_can_approve,one_many_roles from projects where id=$1 for update", [id]);
+    if (!p) throw new HttpError(404, "ไม่พบโปรเจกต์นี้");
+    if (b.member) await q("select id from users where id=any($1::text[]) order by id for update", [[u.id, b.member.userId]]);
+    const [actor] = await q<{ disabled_at: Date | null }>("select disabled_at from users where id=$1", [u.id]);
+    if (b.member) {
+      await q("select user_id from members where project_id=$1 and user_id=any($2::text[]) order by user_id for update", [id, [u.id, b.member.userId]]);
     }
-    await tx(async (q) => {
-      const [p] = await q<{ rules: Rule[] }>("select rules from projects where id=$1 for update", [id]);
-      const rules = [...p.rules.filter((r) => r.stage !== stage), { stage, requirements }];
-      await q("update projects set rules=$2 where id=$1", [id, json(rules)]);
-      // เรื่องที่ค้างอยู่ใช้กฎใหม่ทันที ยกเว้นเรื่องที่มีคนตัดสินใจฉบับนี้ไปแล้ว
-      await q(`update gates g set requirements=$3 from works w where w.id=g.work_id and w.project_id=$1 and g.stage=$2 and g.closed_at is null
-        and not exists (select 1 from decisions d where d.gate_id=g.id and d.digest=g.digest)`, [id, stage, json(requirementsFor(stage, rules))]);
-    });
-  }
-  if (b.member) {
-    const { userId, isAdmin, roles, remove } = b.member;
-    if (!Array.isArray(roles) || !roles.every(isRole)) throw new HttpError(400, "บทบาทไม่ถูกต้อง");
-    await tx(async (q) => {
-      await q("select 1 from projects where id=$1 for update", [id]);
-      if (remove) await q("delete from members where project_id=$1 and user_id=$2", [id, userId]);
-      else {
-        const [exists] = await q("select 1 from users where id=$1", [userId]);
-        if (!exists) throw new HttpError(404, "ไม่พบคนนี้");
-        await q(`insert into members (project_id,user_id,is_admin,roles) values ($1,$2,$3,$4)
-          on conflict (project_id,user_id) do update set is_admin=$3, roles=$4`, [id, userId, Boolean(isAdmin), json(roles)]);
+    const [actorMember] = await q<{ is_admin: boolean }>("select is_admin from members where project_id=$1 and user_id=$2", [id, u.id]);
+    if (!actor || actor.disabled_at || !actorMember?.is_admin) throw new HttpError(403, "เฉพาะผู้ดูแลโปรเจกต์เท่านั้น");
+    let changed = false;
+    if (b.rule) {
+      const rules = [...p.rules.filter((r) => r.stage !== b.rule!.stage), b.rule];
+      const beforeRequirements = requirementsFor(b.rule.stage, p.rules), afterRequirements = requirementsFor(b.rule.stage, rules);
+      if (JSON.stringify(beforeRequirements) !== JSON.stringify(afterRequirements)) {
+        await q("update projects set rules=$2 where id=$1", [id, json(rules)]);
+        await q(`update gates g set requirements=$3 from works w where w.id=g.work_id and w.project_id=$1 and g.stage=$2 and g.closed_at is null
+          and not exists (select 1 from decisions d where d.gate_id=g.id and d.digest=g.digest and d.voided_at is null)`, [id, b.rule.stage, json(requirementsFor(b.rule.stage, rules))]);
+        await audit(q, { action: "rule_updated", topic: "rule", actorId: u.id, actorName: u.name, target: b.rule.stage, projectId: id, projectName: p.name, detail: { before: beforeRequirements, after: afterRequirements } });
+        changed = true;
       }
-      const [{ n }] = await q<{ n: number }>("select count(*)::int as n from members where project_id=$1 and is_admin", [id]);
-      if (!n) throw new HttpError(409, "ต้องมีผู้ดูแลเหลืออย่างน้อยหนึ่งคน");
-    });
-  }
+    }
+    if (b.policy && (b.policy.ownerCanApprove !== p.owner_can_approve || b.policy.oneManyRoles !== p.one_many_roles)) {
+      await q("update projects set owner_can_approve=$2,one_many_roles=$3 where id=$1", [id, b.policy.ownerCanApprove, b.policy.oneManyRoles]);
+      await audit(q, { action: "policy_updated", topic: "rule", actorId: u.id, actorName: u.name, target: null, projectId: id, projectName: p.name, detail: { before: { ownerCanApprove: p.owner_can_approve, oneManyRoles: p.one_many_roles }, after: b.policy } });
+      changed = true;
+    }
+    if (b.member) {
+      const m = b.member;
+      const [person] = await q<{ id: string; name: string; username: string; disabled_at: Date | null }>("select id,name,username,disabled_at from users where id=$1 for update", [m.userId]);
+      if (!person) throw new HttpError(404, "ไม่พบคนนี้");
+      const [old] = await q<{ is_admin: boolean; roles: string[] }>("select is_admin,roles from members where project_id=$1 and user_id=$2 for update", [id, m.userId]);
+      if (m.remove) {
+        if (!old) throw new HttpError(404, "ไม่พบสมาชิกนี้");
+        const [remain] = await q<{ n: number }>(`select count(*)::int as n from members mm join users uu on uu.id=mm.user_id
+          where mm.project_id=$1 and mm.is_admin and uu.disabled_at is null and mm.user_id<>$2`, [id, m.userId]);
+        if (!remain || remain.n < 1) throw new HttpError(409, "ต้องมีผู้ดูแลโปรเจกต์ที่เปิดใช้งานเหลืออย่างน้อยหนึ่งคน");
+        const stopped = await voidPending(q, m.userId, id);
+        const machines = await q<{ id: string }>("select id from machines where project_id=$1 and owner_id=$2 and revoked_at is null for update", [id, m.userId]);
+        const revoked = await revokeMachines(q, machines.map((x) => x.id));
+        for (const machine of revoked.rows) {
+          const [owner] = await q<{ name: string }>("select name from users where id=$1", [machine.owner_id]);
+          await audit(q, { action: "machine_revoked", topic: "machine", actorId: u.id, actorName: u.name, target: machine.name, projectId: id, projectName: p.name, detail: { owner: owner?.name ?? null, reason: "member_removed" } });
+        }
+        await q("delete from pair_codes where project_id=$1 and used_at is null and (created_by=$2 or owner_id=$2)", [id, m.userId]);
+        await q("delete from members where project_id=$1 and user_id=$2", [id, m.userId]);
+        await audit(q, { action: "member_removed", topic: "member", actorId: u.id, actorName: u.name, target: person.name, projectId: id, projectName: p.name, detail: { machines: revoked.machines, stopped: stopped + revoked.stopped } });
+      } else {
+        if (person.disabled_at) throw new HttpError(400, "เพิ่มบัญชีที่ปิดใช้งานไม่ได้");
+        const [admins] = await q<{ n: number }>(`select count(*)::int as n from members mm join users uu on uu.id=mm.user_id
+          where mm.project_id=$1 and mm.is_admin and uu.disabled_at is null and mm.user_id<>$2`, [id, m.userId]);
+        if (old?.is_admin && !m.isAdmin && (!admins || admins.n < 1)) throw new HttpError(409, "ต้องมีผู้ดูแลโปรเจกต์ที่เปิดใช้งานเหลืออย่างน้อยหนึ่งคน");
+        await q(`insert into members (project_id,user_id,is_admin,roles) values ($1,$2,$3,$4)
+          on conflict (project_id,user_id) do update set is_admin=$3,roles=$4`, [id, m.userId, m.isAdmin, json(m.roles)]);
+        if (!old) await audit(q, { action: "member_added", topic: "member", actorId: u.id, actorName: u.name, target: person.name, projectId: id, projectName: p.name, detail: { roles: m.roles, isAdmin: m.isAdmin } });
+        else if (old.is_admin !== m.isAdmin || JSON.stringify(old.roles) !== JSON.stringify(m.roles)) await audit(q, { action: "member_updated", topic: "member", actorId: u.id, actorName: u.name, target: person.name, projectId: id, projectName: p.name, detail: { before: { roles: old.roles, isAdmin: old.is_admin }, after: { roles: m.roles, isAdmin: m.isAdmin } } });
+      }
+    }
+    if (changed) {
+      const gates = await q<{ id: string }>("select g.id from gates g join works w on w.id=g.work_id where w.project_id=$1 and g.closed_at is null", [id]);
+      for (const gate of gates) await deliverIfComplete(q, gate.id);
+    }
+    return { ok: true };
+  });
 });

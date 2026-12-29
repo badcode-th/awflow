@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, FolderOpen, History, House, ChevronDown, LogOut, ShieldCheck, SquareCheckBig, type LucideIcon } from "lucide-react";
+import { Activity, FolderOpen, KeyRound, ScrollText, Users, History, House, ChevronDown, LogOut, ShieldCheck, SquareCheckBig, type LucideIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Logo } from "@/components/logo";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -27,7 +27,7 @@ export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
   return (
     <ProjectContext value={{ project, keep: (xs) => (project ? xs.filter((x) => x.projectId === project) : xs) }}>
       <SidebarProvider>
-        <Menu settings={(adminOf.find((p) => p.id === project) ?? adminOf[0])?.id ?? null} />
+        <Menu system={me.isAdmin} settings={(adminOf.find((p) => p.id === project) ?? adminOf[0])?.id ?? null} />
         <SidebarInset className="min-w-0">
           <header className="flex items-center gap-3 border-b px-3 py-1 md:px-6">
             <SidebarTrigger className="size-11 md:hidden" aria-label="เปิดเมนู" />
@@ -41,6 +41,7 @@ export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
                 <span className="max-w-32 truncate">{me.name}</span><ChevronDown className="size-4 text-muted-foreground" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-44">
+                <DropdownMenuItem className="min-h-10 text-base" render={<Link href="/account" />}><KeyRound />เปลี่ยนรหัสผ่าน</DropdownMenuItem>
                 <DropdownMenuItem className="min-h-10 text-base" onClick={async () => { await post("/auth/logout"); router.replace("/login"); router.refresh(); }}><LogOut />ออกจากระบบ</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -52,7 +53,7 @@ export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
   );
 }
 
-function Menu({ settings }: { settings: string | null }) {
+function Menu({ settings, system }: { settings: string | null; system: boolean }) {
   const { keep } = useProject();
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => api<GateItem[]>("/inbox") });
   const status = useQuery({ queryKey: ["status"], queryFn: () => api<StatusView>("/status") });
@@ -62,12 +63,16 @@ function Menu({ settings }: { settings: string | null }) {
       <SidebarHeader className="px-4 pt-4 pb-1"><Link href="/" className="flex min-h-11 items-center px-2"><Logo /></Link></SidebarHeader>
       <SidebarContent>
         <Group items={[["/", "ภาพรวม", House], ["/inbox", "รออนุมัติ", SquareCheckBig, mine], ["/projects", "โปรเจกต์", FolderOpen], ["/history", "ประวัติการอนุมัติ", History]]} />
-        {settings && <Group label="ผู้ดูแล" items={[["/status", "สถานะระบบ", Activity, status.data?.stuck.length], [`/settings/${settings}`, "สิทธิ์และเครื่อง", ShieldCheck]]} />}
+        {(settings || system) && <Group label="ผู้ดูแล" items={[
+          ...(settings ? [["/status", "สถานะระบบ", Activity, status.data?.stuck.length], [`/settings/${settings}`, "สิทธิ์และเครื่อง", ShieldCheck]] satisfies Item[] : []),
+          ...(system ? [["/people", "บัญชีผู้ใช้", Users], ["/audit", "บันทึกตรวจสอบ", ScrollText]] satisfies Item[] : []),
+        ]} />}
       </SidebarContent>
     </Sidebar>
   );
 }
-function Group({ label, items }: { label?: string; items: [href: string, text: string, icon: LucideIcon, count?: number][] }) {
+type Item = [href: string, text: string, icon: LucideIcon, count?: number];
+function Group({ label, items }: { label?: string; items: Item[] }) {
   const path = usePathname();
   const { setOpenMobile } = useSidebar();
   const under: Record<string, string[]> = { "/inbox": ["/gates"], "/projects": ["/works"] };

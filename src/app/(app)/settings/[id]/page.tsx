@@ -2,17 +2,16 @@
 import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, DemoTag, Load, Meta, PageHead, Panel, Pill, Two } from "@/components/bits";
+import { BigButton, Check, Choose, DemoTag, Head, Line, LinkButton, Load, Meta, PageHead, Panel, Pill, TextButton, Two } from "@/components/bits";
 import { useMe } from "@/components/first-run";
-import { Field } from "@/components/login-form";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, post } from "@/lib/api";
 import { fmtAt } from "@/lib/format";
 import { requirementsFor, ROLES, STAGE_SLUGS, stageName, type Requirement } from "@/lib/stages";
-import type { ProjectAdmin } from "@/lib/types";
+import type { ApprovalPolicy, ProjectAdmin } from "@/lib/types";
 
 type Member = ProjectAdmin["members"][number];
-type Open = { kind: "rule"; stage: string; groups: Requirement[] } | { kind: "member"; m: Member; isNew?: boolean } | { kind: "pair"; code: string } | { kind: "user" } | { kind: "revoke"; id: string; name: string };
+type Open = { kind: "rule"; stage: string; groups: Requirement[] } | { kind: "member"; m: Member; isNew?: boolean } | { kind: "pair"; code: string } | { kind: "whose" } | { kind: "remove"; m: Member } | { kind: "revoke"; id: string; name: string };
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -21,28 +20,36 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const [open, setOpen] = useState<Open | null>(null);
   const act = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onError: (e) => { toast.error(e.message); }, onSettled: () => qc.invalidateQueries() });
   const save = (fn: () => Promise<unknown>) => act.mutate(fn, { onSuccess: () => { setOpen(null); toast.success("บันทึกแล้ว"); } });
+  const setPolicy = (policy: ApprovalPolicy) => save(() => patch({ policy }));
   const patch = (body: unknown) => api(`/projects/${id}`, { method: "PATCH", body });
-  const pair = () => act.mutate(async () => setOpen({ kind: "pair", code: (await post<{ code: string }>(`/projects/${id}/pair`)).code }));
+  const pair = (userId: string) => act.mutate(async () => setOpen({ kind: "pair", code: (await post<{ code: string }>(`/projects/${id}/pair`, { userId })).code }));
   return (
     <Load q={q}>{(p) => <>
       <PageHead title="สิทธิ์และเครื่อง" sub={<Meta><span>{p.name}</span>{p.demo && <DemoTag />}</Meta>} />
-      <Panel><Head title="เครื่อง" action={!p.demo && <BigButton onClick={pair} disabled={act.isPending}>เพิ่มเครื่อง</BigButton>} />
+      <Panel><Head title="เครื่อง" action={!p.demo && <BigButton onClick={() => setOpen({ kind: "whose" })}>เพิ่มเครื่อง</BigButton>} />
         {!p.machines.length && <p className="py-2 text-muted-foreground">{p.demo ? "โปรเจกต์ตัวอย่างไม่ใช้เครื่องจริง" : "ยังไม่มีเครื่อง"}</p>}
-        {p.machines.map((m) => <Line key={m.id} main={<Two top={m.name} sub={`AI-DLC ${m.aidlcVersion ?? "ไม่ทราบรุ่น"}, ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`} />}><Pill text={m.online ? "ออนไลน์" : "ออฟไลน์"} tone={m.online ? "ok" : "plain"} /><BigButton variant="ghost" className="px-3 underline underline-offset-3" onClick={() => setOpen({ kind: "revoke", id: m.id, name: m.name })}>ยกเลิก</BigButton></Line>)}
+        {p.machines.map((m) => <Line key={m.id} main={<Two top={m.name} sub={`${m.owner ? `ของ ${m.owner}, ` : ""}AI-DLC ${m.aidlcVersion ?? "ไม่ทราบรุ่น"}, ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`} />}><Pill text={m.online ? "ออนไลน์" : "ออฟไลน์"} tone={m.online ? "ok" : "plain"} /><TextButton onClick={() => setOpen({ kind: "revoke", id: m.id, name: m.name })}>ยกเลิก</TextButton></Line>)}
       </Panel>
-      <Panel><Head title="คนในโปรเจกต์" action={me.data?.isAdmin && <BigButton variant="outline" onClick={() => setOpen({ kind: "user" })}>สร้างบัญชีใหม่</BigButton>} />
-        {p.members.map((m) => <Line key={m.id} main={<Two top={m.name} sub={`${m.username}${m.isAdmin ? " (ผู้ดูแล)" : ""}`} />}><span>{m.roles.join(", ") || "ดูได้อย่างเดียว"}</span><BigButton variant="ghost" className="px-3 underline underline-offset-3" onClick={() => setOpen({ kind: "member", m })}>แก้</BigButton></Line>)}
-        {p.others.map((u) => <Line key={u.id} main={<Two top={u.name} sub={`${u.username} ยังไม่อยู่ในโปรเจกต์นี้`} />}><BigButton variant="ghost" className="px-3 underline underline-offset-3" onClick={() => setOpen({ kind: "member", isNew: true, m: { ...u, isAdmin: false, roles: [] } })}>เพิ่มเข้าโปรเจกต์</BigButton></Line>)}
+      <Panel><Head title="คนในโปรเจกต์" action={me.data?.isAdmin && <LinkButton variant="outline" href="/people">จัดการบัญชี</LinkButton>} />
+        {p.members.map((m) => <Line key={m.id} main={<Two top={m.name} sub={`${m.username}${m.isAdmin ? " (ผู้ดูแล)" : ""}${m.disabled ? " ปิดบัญชีแล้ว" : ""}`} />}><span>{m.roles.join(", ") || "ดูได้อย่างเดียว"}</span><TextButton onClick={() => setOpen({ kind: "member", m })}>แก้</TextButton></Line>)}
+        {p.others.map((u) => <Line key={u.id} main={<Two top={u.name} sub={`${u.username} ยังไม่อยู่ในโปรเจกต์นี้`} />}><TextButton onClick={() => setOpen({ kind: "member", isNew: true, m: { ...u, isAdmin: false, roles: [], disabled: false, machines: 0 } })}>เพิ่มเข้าโปรเจกต์</TextButton></Line>)}
+      </Panel>
+      <Panel><Head title="กันอนุมัติกันเอง" />
+        <Check label="เจ้าของงานอนุมัติงานตัวเองไม่ได้" sub="เจ้าของงานคือคนที่ agent ทำงานอยู่บนเครื่องของเขา ยังขอแก้ไขได้" checked={!p.policy.ownerCanApprove} disabled={act.isPending} onChange={(on) => setPolicy({ ...p.policy, ownerCanApprove: !on })} />
+        <Check label="หนึ่งคนนับได้บทบาทเดียวต่อเรื่อง" sub="ถ้าต้องผ่านสองฝ่าย ต้องเป็นคนละคน" checked={!p.policy.oneManyRoles} disabled={act.isPending} onChange={(on) => setPolicy({ ...p.policy, oneManyRoles: !on })} />
+        {p.members.filter((m) => !m.disabled && m.roles.length).length < 2 && !(p.policy.ownerCanApprove && p.policy.oneManyRoles) && <p className="mt-1 text-wait">มีคนที่อนุมัติได้ไม่ถึงสองคน บางเรื่องจะผ่านไม่ได้ เพิ่มคน หรือปิดสองข้อนี้ถ้าทำงานคนเดียว</p>}
       </Panel>
       <Panel><Head title="ใครอนุมัติขั้นไหน" sub="“หรือ” คือใครคนหนึ่งก็พอ “และ” คือต้องครบทุกฝ่าย" />
-        {STAGE_SLUGS.map((s) => { const groups = requirementsFor(s, p.rules); return <Line key={s} main={<Two top={stageName(s)} sub={groups.map((g) => g.join(" หรือ ")).join(" และ ")} />}><BigButton variant="ghost" className="px-3 underline underline-offset-3" aria-label={`แก้ผู้อนุมัติขั้น ${stageName(s)}`} onClick={() => setOpen({ kind: "rule", stage: s, groups })}>แก้</BigButton></Line>; })}
+        {STAGE_SLUGS.map((s) => { const groups = requirementsFor(s, p.rules); return <Line key={s} main={<Two top={stageName(s)} sub={groups.map((g) => g.join(" หรือ ")).join(" และ ")} />}><TextButton aria-label={`แก้ผู้อนุมัติขั้น ${stageName(s)}`} onClick={() => setOpen({ kind: "rule", stage: s, groups })}>แก้</TextButton></Line>; })}
       </Panel>
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           {open?.kind === "rule" && <RuleForm key={open.stage} {...open} busy={act.isPending} onSave={(requirements) => save(() => patch({ rule: { stage: open.stage, requirements } }))} />}
-          {open?.kind === "member" && <MemberForm key={open.m.id} m={open.m} isNew={open.isNew} busy={act.isPending} onSave={(x) => save(() => patch({ member: { userId: open.m.id, ...x } }))} />}
-          {open?.kind === "user" && <><DialogHeader><DialogTitle>สร้างบัญชีใหม่</DialogTitle><DialogDescription className="text-base">ส่งชื่อผู้ใช้และรหัสผ่านให้เจ้าตัวเอง แล้วเพิ่มเข้าโปรเจกต์</DialogDescription></DialogHeader>
-            <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); const b = Object.fromEntries(new FormData(e.currentTarget)); save(() => post("/users", b)); }}><Field name="name" label="ชื่อที่แสดง" /><Field name="username" label="ชื่อผู้ใช้" autoComplete="off" /><Field name="password" label="รหัสผ่าน อย่างน้อย 10 ตัว" type="password" minLength={10} autoComplete="new-password" /><BigButton type="submit" disabled={act.isPending}>สร้างบัญชี</BigButton></form></>}
+          {open?.kind === "member" && <MemberForm key={open.m.id} m={open.m} isNew={open.isNew} busy={act.isPending} onRemove={() => setOpen({ kind: "remove", m: open.m })} onSave={(x) => save(() => patch({ member: { userId: open.m.id, ...x } }))} />}
+          {open?.kind === "whose" && <Whose members={p.members.filter((m) => !m.disabled)} me={me.data?.id} busy={act.isPending} onNext={pair} />}
+          {open?.kind === "remove" && <><DialogHeader><DialogTitle>นำ {open.m.name} ออกจากโปรเจกต์?</DialogTitle><DialogDescription className="text-base">จะมีผลทันที เพิ่มกลับได้ แต่เครื่องต้องจับคู่ใหม่</DialogDescription></DialogHeader>
+            <ul className="list-disc pl-5"><li>ดูโปรเจกต์นี้ไม่ได้อีก</li><li>{open.m.machines ? `ตัดเครื่องของเขา ${open.m.machines} เครื่อง` : "ไม่มีเครื่องที่ต้องตัด"}</li><li>ผลที่เขากดแต่ agent ยังไม่ได้รับ จะไม่ถูกส่ง</li></ul>
+            <BigButton disabled={act.isPending} onClick={() => save(() => patch({ member: { userId: open.m.id, roles: [], isAdmin: false, remove: true } }))}>นำออก</BigButton></>}
           {open?.kind === "revoke" && <><DialogHeader><DialogTitle>ยกเลิกเครื่อง {open.name}?</DialogTitle><DialogDescription className="text-base">เครื่องนี้จะส่งข้อมูลและรับผลอนุมัติไม่ได้อีก ถ้าจะใช้ใหม่ต้องจับคู่อีกครั้ง</DialogDescription></DialogHeader><BigButton disabled={act.isPending} onClick={() => save(() => api(`/machines/${open.id}`, { method: "DELETE" }))}>ยกเลิกเครื่องนี้</BigButton></>}
           {open?.kind === "pair" && <Pairing code={open.code} />}
         </DialogContent>
@@ -50,17 +57,8 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
     </>}</Load>
   );
 }
-function Head({ title, sub, action }: { title: string; sub?: string; action?: React.ReactNode }) {
-  return <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-2"><div><h2 className="text-lg font-semibold">{title}</h2>{sub && <p className="text-muted-foreground">{sub}</p>}</div>{action}</div>;
-}
-function Line({ main, children }: { main: React.ReactNode; children: React.ReactNode }) {
-  return <div className="flex flex-wrap items-center gap-4 border-b py-2"><div className="min-w-52 flex-1">{main}</div>{children}</div>;
-}
 function Checks({ value, onChange, legend }: { value: string[]; onChange: (v: string[]) => void; legend: string }) {
   return <fieldset><legend className="mb-1 font-medium">{legend}</legend><div className="flex flex-wrap gap-x-5">{ROLES.map((r) => <Check key={r} label={r} checked={value.includes(r)} onChange={(on) => onChange(on ? [...value, r] : value.filter((x) => x !== r))} />)}</div></fieldset>;
-}
-function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
-  return <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5 accent-foreground" checked={checked} onChange={(e) => onChange(e.target.checked)} />{label}</label>;
 }
 function RuleForm({ stage, groups, busy, onSave }: { stage: string; groups: Requirement[]; busy: boolean; onSave: (g: Requirement[]) => void }) {
   const [gs, setGs] = useState(groups);
@@ -69,11 +67,16 @@ function RuleForm({ stage, groups, busy, onSave }: { stage: string; groups: Requ
     {gs.length < 3 && <BigButton variant="outline" onClick={() => setGs([...gs, []])}>เพิ่มกลุ่มที่ต้องผ่านด้วย</BigButton>}
     <BigButton disabled={busy || !gs.some((g) => g.length)} onClick={() => onSave(gs.filter((g) => g.length))}>บันทึก</BigButton></>;
 }
-function MemberForm({ m, isNew, busy, onSave }: { m: Member; isNew?: boolean; busy: boolean; onSave: (x: { roles: string[]; isAdmin: boolean; remove?: boolean }) => void }) {
+function MemberForm({ m, isNew, busy, onSave, onRemove }: { m: Member; isNew?: boolean; busy: boolean; onSave: (x: { roles: string[]; isAdmin: boolean }) => void; onRemove: () => void }) {
   const [roles, setRoles] = useState(m.roles), [isAdmin, setAdmin] = useState(m.isAdmin);
   return <><DialogHeader><DialogTitle>{m.name}</DialogTitle><DialogDescription className="text-base">ผู้ดูแลที่ไม่มีบทบาทจะแก้สิทธิ์ได้ แต่อนุมัติแทนไม่ได้</DialogDescription></DialogHeader>
     <Checks legend="บทบาท" value={roles} onChange={setRoles} /><Check label="เป็นผู้ดูแลโปรเจกต์" checked={isAdmin} onChange={setAdmin} />
-    <BigButton disabled={busy} onClick={() => onSave({ roles, isAdmin })}>บันทึก</BigButton>{!isNew && <BigButton variant="outline" disabled={busy} onClick={() => onSave({ roles: [], isAdmin: false, remove: true })}>นำออกจากโปรเจกต์</BigButton>}</>;
+    <BigButton disabled={busy} onClick={() => onSave({ roles, isAdmin })}>บันทึก</BigButton>{!isNew && <BigButton variant="outline" disabled={busy} onClick={onRemove}>นำออกจากโปรเจกต์</BigButton>}</>;
+}
+function Whose({ members, me, busy, onNext }: { members: Member[]; me?: string; busy: boolean; onNext: (id: string) => void }) {
+  const [id, setId] = useState(members.find((m) => m.id === me)?.id ?? members[0]?.id ?? "");
+  return <><DialogHeader><DialogTitle>เครื่องนี้ของใคร</DialogTitle><DialogDescription className="text-base">ใช้บอกว่าใครเป็นเจ้าของงาน และตัดเครื่องให้เองเมื่อเขาออกจากทีม</DialogDescription></DialogHeader>
+    <Choose label="เจ้าของเครื่อง" value={id} options={members.map((m) => [m.id, m.name] as const)} onChange={setId} /><BigButton disabled={busy || !id} onClick={() => onNext(id)}>ขอรหัสจับคู่</BigButton></>;
 }
 function Pairing({ code }: { code: string }) {
   const url = window.location.origin;

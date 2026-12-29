@@ -1,0 +1,71 @@
+import "server-only";
+import { approvalAssignment, approvalState, deliverIfComplete, type DecisionRow, type GateRow } from "./core";
+import { type Sql } from "./db";
+import { WORK_OWNER_IDS_SQL } from "./ownership";
+
+const ownerIds = async (q: Sql, gateId: string) => {
+  const [r] = await q<{ ids: string[] }>(`select ${WORK_OWNER_IDS_SQL} as ids from gates g join works w on w.id=g.work_id where g.id=$1`, [gateId]);
+  return r?.ids ?? [];
+};
+
+export async function revokeMachines(q: Sql, ids: string[]) {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return { machines: 0, stopped: 0, rows: [] as { id: string; owner_id: string | null; name: string; project_id: string }[] };
+  const rows = await q<{ id: string; owner_id: string | null; name: string; project_id: string }>(
+    "select id,owner_id,name,project_id from machines where id=any($1::text[]) and revoked_at is null for update", [unique]);
+  const active = rows.map((r) => r.id);
+  if (!active.length) return { machines: 0, stopped: 0, rows };
+  const result = await q<{ id: string }>(`update deliveries d set status='failed',
+      error=case when d.status='sent' then 'เครื่องถูกยกเลิกสิทธิ์ระหว่างส่ง ตรวจในแชตก่อนส่งซ้ำ' else 'เครื่องถูกยกเลิกสิทธิ์ จับคู่เครื่องใหม่ก่อน แล้วส่งอีกครั้ง' end
+    from gates g join works w on w.id=g.work_id
+    where d.gate_id=g.id and w.session_machine_id=any($1::text[]) and d.status in ('queued','sent') returning d.id`, [active]);
+  await q("update machines set revoked_at=now() where id=any($1::text[])", [active]);
+  return { machines: rows.length, stopped: result.length, rows };
+}
+
+type PendingGate = GateRow & { project_id: string; owner_can_approve: boolean; one_many_roles: boolean };
+type PendingInfo = { gate: PendingGate; delivery: { id: string; decision_id: string; kind: "approve" | "change"; status: "queued" | "failed" } | null; decisions: DecisionRow[]; ids: string[]; contributed: boolean; afterComplete: boolean };
+async function pendingInfos(q: Sql, userId: string, projectId: string | null): Promise<PendingInfo[]> {
+  const gates = await q<PendingGate>(`select g.*,w.project_id,p.owner_can_approve,p.one_many_roles from gates g
+    join works w on w.id=g.work_id join projects p on p.id=w.project_id
+    where g.closed_at is null and not exists (select 1 from deliveries sd where sd.gate_id=g.id and sd.status in ('sent','confirmed'))
+      and ($1::text is null or w.project_id=$1) order by w.project_id,g.id for update of g`, [projectId]);
+  const infos: PendingInfo[] = [];
+  for (const gate of gates) {
+    const [delivery = null] = await q<NonNullable<PendingInfo["delivery"]>>(
+      "select id,decision_id,kind,status from deliveries where gate_id=$1 and status in ('queued','failed') order by created_at desc limit 1", [gate.id]);
+    const decisions = await q<DecisionRow>("select * from decisions where gate_id=$1 order by serial", [gate.id]);
+    const mine = decisions.filter((d) => d.user_id === userId && d.digest === gate.digest && !d.voided_at);
+    if (!mine.length) continue;
+    const ids = mine.map((d) => d.id);
+    const owner = await ownerIds(q, gate.id);
+    const options = { oneManyRoles: gate.one_many_roles, ownerCanApprove: gate.owner_can_approve, ownerIds: owner };
+    const beforeAssignment = approvalAssignment(gate, decisions, options);
+    const afterDecisions = decisions.map((d) => ids.includes(d.id) ? { ...d, voided_at: new Date() } : d);
+    const afterComplete = approvalState(gate, afterDecisions, options).every((x) => x.by);
+    const contributed = delivery?.kind === "change"
+      ? mine.some((d) => d.id === delivery.decision_id)
+      : beforeAssignment.some((d) => d?.user_id === userId);
+    infos.push({ gate, delivery, decisions, ids, contributed, afterComplete });
+  }
+  return infos;
+}
+
+export async function pendingDeliveryCount(q: Sql, userId: string, projectId: string | null) {
+  const infos = await pendingInfos(q, userId, projectId);
+  return infos.filter((x) => x.delivery && x.contributed && !x.afterComplete).length;
+}
+
+export async function voidPending(q: Sql, userId: string, projectId: string | null) {
+  let stopped = 0;
+  for (const { gate, delivery, ids, contributed, afterComplete } of await pendingInfos(q, userId, projectId)) {
+    await q("update decisions set voided_at=now() where id=any($1::text[])", [ids]);
+    if (!delivery || !contributed) continue;
+    // queued approve ต้องเปลี่ยนข้อความใหม่เสมอถ้าคนอื่นทำให้ครบได้ ส่วน failed ห้ามส่งซ้ำอัตโนมัติ
+    if (delivery.status === "failed" && afterComplete) continue;
+    await q("update deliveries set status='stale',error='คนที่กดถูกนำออกแล้ว' where id=$1 and status in ('queued','failed')", [delivery.id]);
+    const recreated = delivery.status === "queued" && afterComplete ? await deliverIfComplete(q, gate.id) : false;
+    if (!recreated) stopped++;
+  }
+  return stopped;
+}

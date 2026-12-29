@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { cn } from "cn";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Label, Tone } from "@/lib/status";
 
@@ -65,3 +66,26 @@ export function Load<T>({ q, children }: { q: { data: T | undefined; error: Erro
   if (q.error) return <Empty title={q.error.message}><BigButton variant="outline" className="mt-3" onClick={() => q.refetch()}>ลองอีกครั้ง</BigButton></Empty>;
   return <div className="space-y-6" aria-busy="true" aria-label="กำลังโหลด"><Skeleton className="h-9 w-64" /><Skeleton className="h-40 w-full" /></div>;
 }
+
+export function Head({ title, sub, action }: { title: string; sub?: string; action?: React.ReactNode }) {
+  return <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-2"><div><h2 className="text-lg font-semibold">{title}</h2>{sub && <p className="text-muted-foreground">{sub}</p>}</div>{action}</div>;
+}
+export function Line({ main, children }: { main: React.ReactNode; children?: React.ReactNode }) {
+  return <div className="flex flex-wrap items-center gap-4 border-b py-2"><div className="min-w-52 flex-1">{main}</div>{children}</div>;
+}
+export function Check({ label, sub, checked, disabled, onChange }: { label: string; sub?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+  return <label className="flex min-h-11 items-start gap-2 py-2"><input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-foreground" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /><span>{label}{sub && <span className="block text-[15px] text-muted-foreground">{sub}</span>}</span></label>;
+}
+/** ตัวเลือกสั้นๆ พร้อมป้ายกำกับ options เรียงตามลำดับที่ให้มา */
+export function Choose({ label, value, options, onChange, className }: { label: string; value: string; options: readonly (readonly [string, string])[]; onChange: (v: string) => void; className?: string }) {
+  return (
+    <div className={cn("grid gap-1", className)}>
+      <span aria-hidden className="text-[15px] text-muted-foreground">{label}</span>
+      <Select value={value} onValueChange={(v) => onChange(v as string)} items={Object.fromEntries(options)}>
+        <SelectTrigger aria-label={label} className="h-11! w-full min-w-40 text-base md:h-10!"><SelectValue /></SelectTrigger>
+        <SelectContent>{options.map(([v, t]) => <SelectItem key={v} value={v} className="min-h-10 text-base">{t}</SelectItem>)}</SelectContent>
+      </Select>
+    </div>
+  );
+}
+export const TextButton = ({ className, ...p }: React.ComponentProps<typeof Button>) => <BigButton variant="ghost" {...p} className={cn("px-3 underline underline-offset-3", className as string)} />;

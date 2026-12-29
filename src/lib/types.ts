@@ -8,6 +8,8 @@ export interface GateItem {
   openedAt: string; closedAt: string | null; outcome: string | null; docCount: number;
   approvals: { roles: Requirement; by: { name: string; at: string } | null }[];
   canDecide: boolean; mine: boolean;
+  /** ทำไมคนที่มีบทบาทตรงถึงกดอนุมัติไม่ได้: เป็นเจ้าของงาน หรือใช้สิทธิ์ของตัวเองกับฉบับนี้ไปแล้ว */
+  blocked: "owner" | "used" | null;
   delivery: { id: string; kind: "approve" | "change"; status: "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; sent_at: string | null; confirmed_at: string | null } | null;
   machine: string | null; online: boolean; lastSeenAt: string | null;
 }
@@ -32,10 +34,42 @@ export interface HistoryItem {
   serial: number; name: string; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; code: string; at: string;
   gateId: string; stage: string; workId: string; work: string; project: string; demo: boolean; delivery: string | null; confirmedAt: string | null;
 }
-export interface MachineItem { id: string; name: string; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean }
+export interface MachineItem { id: string; name: string; owner: string | null; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean }
 export interface StatusView { stuck: GateItem[]; machines: MachineItem[] }
 export interface ProjectAdmin {
-  id: string; name: string; demo: boolean; rules: Rule[];
-  members: { id: string; name: string; username: string; isAdmin: boolean; roles: string[] }[];
+  id: string; name: string; demo: boolean; rules: Rule[]; policy: ApprovalPolicy;
+  members: { id: string; name: string; username: string; isAdmin: boolean; roles: string[]; disabled: boolean; machines: number }[];
   others: { id: string; name: string; username: string }[]; machines: MachineItem[];
 }
+
+/** ค่าเริ่มต้นเป็น false ทั้งคู่ เปิดเมื่อทีมมีคนไม่พอแบ่งหน้าที่เท่านั้น */
+export interface ApprovalPolicy { ownerCanApprove: boolean; oneManyRoles: boolean }
+
+export interface AccountItem {
+  id: string; name: string; username: string; isAdmin: boolean; disabledAt: string | null; lastSeenAt: string | null; createdAt: string;
+  projects: { id: string; name: string; isAdmin: boolean; roles: string[] }[];
+}
+export interface AccountDetail extends AccountItem {
+  sessions: number; machines: { id: string; name: string; project: string; online: boolean }[];
+  /** จำนวนคำอนุมัติหรือคำขอแก้ไขของคนนี้ที่ยังส่งไม่ถึง agent */
+  waiting: number;
+  /** โปรเจกต์ที่คนนี้เป็นผู้ดูแลที่ยังใช้งานได้เพียงคนเดียว ถ้าปิดบัญชี คนที่กดปิดจะเป็นผู้ดูแลแทน */
+  soleAdminOf: { id: string; name: string }[];
+}
+export interface DisableResult { sessions: number; machines: number; stopped: number; tookOver: string[] }
+
+export type AuditTopic = "login" | "account" | "member" | "rule" | "machine";
+export type AuditAction =
+  | "login" | "login_failed" | "logout"
+  | "account_created" | "account_updated" | "account_disabled" | "account_enabled" | "password_changed" | "password_reset"
+  | "project_created" | "member_added" | "member_updated" | "member_removed"
+  | "rule_updated" | "policy_updated"
+  | "machine_paired" | "machine_revoked";
+export interface AuditItem {
+  id: number; at: string; actorId: string | null; actor: string; topic: AuditTopic; action: AuditAction;
+  /** ชื่อคน เครื่อง หรือรหัสขั้น (slug) ที่ถูกกระทำ เก็บเป็นข้อความเพื่อให้อ่านได้แม้ของจริงเปลี่ยนชื่อไปแล้ว */
+  target: string | null; projectId: string | null; project: string | null;
+  /** ค่าก่อนและหลังของช่องที่เปลี่ยน ไม่มีรหัสผ่านหรือกุญแจ */
+  detail: Record<string, unknown>;
+}
+export interface AuditPage { items: AuditItem[]; next: number | null; actors: { id: string; name: string }[] }

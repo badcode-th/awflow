@@ -25,3 +25,6 @@ export function waited(iso: string) {
   if (min < 48 * 60) return `${Math.floor(min / 60)} ชม.`;
   return `${Math.floor(min / 1440)} วัน`;
 }
+
+/** เวลาเริ่มวันตามเวลาไทย เลื่อนไปกี่วันจากวันนี้ */
+export const bangkokDay = (shift = 0) => new Date(new Date(`${dayKey(new Date())}T00:00:00+07:00`).getTime() + shift * 864e5).toISOString();

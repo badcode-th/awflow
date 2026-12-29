@@ -4,6 +4,7 @@ import { requirementsFor, type Requirement, type Rule } from "@/lib/stages";
 import { newId, type User } from "./auth";
 import { json, sql, tx, type Sql } from "./db";
 import { HttpError } from "./http";
+import { WORK_OWNER_IDS_SQL } from "./ownership";
 
 const GATE_RESULTS: Record<string, "approved" | "changed"> = { GATE_APPROVED: "approved", GATE_REJECTED: "changed" };
 
@@ -65,48 +66,115 @@ export interface GateRow {
 }
 export interface DecisionRow {
   id: string; serial: number; gate_id: string; user_id: string; user_name: string; kind: "approve" | "change";
-  roles: string[]; note: string | null; digest: string; version: number; created_at: Date;
+  roles: string[]; note: string | null; digest: string; version: number; voided_at: Date | null; created_at: Date;
 }
 export const canSatisfy = (req: Requirement, roles: string[]) => req.some((r) => roles.includes(r));
 
+export interface ApprovalOptions {
+  oneManyRoles?: boolean;
+  ownerCanApprove?: boolean;
+  ownerIds?: string[];
+  lenient?: boolean;
+}
+
 /** สถานะของแต่ละกลุ่มผู้อนุมัติ นับเฉพาะการกดกับเอกสารฉบับปัจจุบัน */
-export function approvalState(gate: Pick<GateRow, "requirements" | "digest">, decisions: DecisionRow[]) {
-  const valid = decisions.filter((d) => d.kind === "approve" && d.digest === gate.digest);
-  return gate.requirements.map((roles) => {
-    const by = valid.find((d) => canSatisfy(roles, d.roles));
-    return { roles, by: by ? { name: by.user_name, at: by.created_at } : null };
-  });
+export function approvalAssignment(gate: Pick<GateRow, "requirements" | "digest">, decisions: DecisionRow[], options: ApprovalOptions = {}) {
+  const lenient = options.lenient === true;
+  const valid = decisions.filter((d) => d.kind === "approve" && d.digest === gate.digest && !d.voided_at)
+    .filter((d) => lenient || options.ownerCanApprove !== false || !options.ownerIds?.includes(d.user_id))
+    .toSorted((a, b) => a.serial - b.serial);
+  const byUser = [...new Map(valid.map((d) => [d.user_id, d])).values()];
+  if (lenient || options.oneManyRoles === true) {
+    return gate.requirements.map((roles) => byUser.find((x) => canSatisfy(roles, x.roles)) ?? null);
+  }
+  const matched: number[] = Array(byUser.length).fill(-1);
+  const assign = (group: number, seen: Set<number>): boolean => {
+    for (let i = 0; i < byUser.length; i++) {
+      if (seen.has(i) || !canSatisfy(gate.requirements[group], byUser[i].roles)) continue;
+      seen.add(i);
+      if (matched[i] < 0 || assign(matched[i], seen)) { matched[i] = group; return true; }
+    }
+    return false;
+  };
+  for (let group = 0; group < gate.requirements.length; group++) assign(group, new Set());
+  const assigned = new Map<number, DecisionRow>();
+  matched.forEach((group, i) => { if (group >= 0) assigned.set(group, byUser[i]); });
+  return gate.requirements.map((_, i) => assigned.get(i) ?? null);
+}
+
+export function approvalState(gate: Pick<GateRow, "requirements" | "digest">, decisions: DecisionRow[], options: ApprovalOptions = {}) {
+  return approvalAssignment(gate, decisions, options).map((d, i) => ({
+    roles: gate.requirements[i], by: d ? { name: d.user_name, at: d.created_at } : null,
+  }));
+}
+
+type DeliveryGate = GateRow & { project_name: string; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[] };
+async function deliveryGate(q: Sql, gateId: string) {
+  const [g] = await q<DeliveryGate>(`select g.*,w.project_id,p.name as project_name,p.owner_can_approve,p.one_many_roles,
+      ${WORK_OWNER_IDS_SQL} as owner_ids
+    from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id where g.id=$1`, [gateId]);
+  return g;
+}
+
+/** สร้างการส่งเมื่อกฎปัจจุบันทำให้ gate ครบ ใช้ร่วมกับการตัดสินใจและการเปลี่ยนนโยบาย */
+export async function deliverIfComplete(q: Sql, gateId: string) {
+  const gate = await deliveryGate(q, gateId);
+  if (!gate || gate.closed_at) return false;
+  const [existing] = await q("select 1 from deliveries where gate_id=$1 and status<>'stale'", [gateId]);
+  if (existing) return false;
+  const decisions = await q<DecisionRow>("select * from decisions where gate_id=$1 order by serial", [gateId]);
+  const state = approvalState(gate, decisions, { oneManyRoles: gate.one_many_roles, ownerCanApprove: gate.owner_can_approve, ownerIds: gate.owner_ids });
+  if (!state.every((x) => x.by)) return false;
+  const d = decisions.toSorted((a, b) => b.serial - a.serial).find((x) => x.kind === "approve" && x.digest === gate.digest && !x.voided_at);
+  if (!d) return false;
+  const who = state.map((r) => `${r.by!.name} (${r.roles.join("/")})`).join(", ");
+  const ref = `(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${who} อนุมัติขั้น ${gate.stage} ผ่านเว็บของทีม รายการ ${d.serial})`;
+  await q("insert into deliveries (id,gate_id,decision_id,kind,digest,message) values ($1,$2,$3,'approve',$4,$5)",
+    [newId(), gateId, d.id, gate.digest, `Approve\n\n${ref}`]);
+  return true;
 }
 
 export async function decide(gateId: string, user: User, input: { kind: "approve" | "change"; digest: string; note: string | null }) {
   return tx(async (q) => {
-    const [gate] = await q<GateRow>("select g.*, w.project_id from gates g join works w on w.id=g.work_id where g.id=$1 for update of g", [gateId]);
-    const [m] = gate ? await q<{ roles: string[] }>("select roles from members where project_id=$1 and user_id=$2", [gate.project_id, user.id]) : [];
-    if (!gate || !m) throw new HttpError(404, "ไม่พบเรื่องนี้ หรือคุณไม่มีสิทธิ์ดู");
+    const [ref] = await q<{ project_id: string }>("select w.project_id from gates g join works w on w.id=g.work_id where g.id=$1", [gateId]);
+    if (!ref) throw new HttpError(404, "ไม่พบเรื่องนี้ หรือคุณไม่มีสิทธิ์ดู");
+    await q("select 1 from projects where id=$1 for update", [ref.project_id]);
+    const [current] = await q<User & { disabled_at: Date | null }>("select id,username,name,is_admin,disabled_at from users where id=$1 for update", [user.id]);
+    const [m] = await q<{ roles: string[] }>("select roles from members where project_id=$1 and user_id=$2 for update", [ref.project_id, user.id]);
+    const [gate] = await q<GateRow & { owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[] }>(
+      `select g.*,w.project_id,p.owner_can_approve,p.one_many_roles,
+        ${WORK_OWNER_IDS_SQL} as owner_ids
+       from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id where g.id=$1 for update of g`, [gateId]);
+    if (!gate || !m || !current || current.disabled_at) throw new HttpError(404, "ไม่พบเรื่องนี้ หรือคุณไม่มีสิทธิ์ดู");
     if (gate.closed_at) throw new HttpError(409, "ขั้นนี้ปิดไปแล้ว", "closed");
     const roles = [...new Set(gate.requirements.filter((r) => canSatisfy(r, m.roles)).flat())].filter((r) => m.roles.includes(r));
     if (!roles.length) throw new HttpError(403, "บทบาทของคุณอนุมัติขั้นนี้ไม่ได้", "role");
     if (gate.digest !== input.digest) throw new HttpError(409, "มีฉบับใหม่กว่าที่คุณอ่าน อ่านส่วนที่เปลี่ยนก่อน", "changed");
     const [live] = await q("select 1 from deliveries where gate_id=$1 and status in ('queued','sent','failed')", [gateId]);
     if (live) throw new HttpError(409, "มีคนตัดสินใจขั้นนี้แล้ว กำลังส่งให้ agent", "decided");
-    const before = await q<DecisionRow>("select * from decisions where gate_id=$1", [gateId]);
-    if (input.kind === "approve" && before.some((d) => d.user_id === user.id && d.kind === "approve" && d.digest === gate.digest)) {
+    const before = await q<DecisionRow>("select * from decisions where gate_id=$1 order by serial", [gateId]);
+    const owner = gate.owner_ids?.includes(user.id);
+    if (input.kind === "approve" && !gate.owner_can_approve && owner) throw new HttpError(403, "เจ้าของงานอนุมัติไม่ได้", "owner");
+    if (input.kind === "approve" && before.some((d) => d.user_id === user.id && d.kind === "approve" && d.digest === gate.digest && !d.voided_at)) {
       throw new HttpError(409, "คุณอนุมัติฉบับนี้ไปแล้ว", "decided");
     }
+    const options = { oneManyRoles: gate.one_many_roles, ownerCanApprove: gate.owner_can_approve, ownerIds: gate.owner_ids };
+    const prior = approvalState(gate, before, options).filter((x) => x.by).length;
     const [d] = await q<DecisionRow>(
       `insert into decisions (id,gate_id,user_id,user_name,kind,roles,note,digest,version) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
-      [newId(), gateId, user.id, user.name, input.kind, json(roles), input.note, gate.digest, gate.version]);
+      [newId(), gateId, user.id, current.name, input.kind, json(roles), input.note, gate.digest, gate.version]);
     const all = [...before, d];
-    const complete = approvalState(gate, all).every((r) => r.by);
-    if (input.kind === "change" || complete) {
-      const who = input.kind === "change" ? `${user.name} (${roles.join(", ")})`
-        : approvalState(gate, all).map((r) => `${r.by!.name} (${r.roles.join("/")})`).join(", ");
+    const state = approvalState(gate, all, options);
+    const complete = state.every((r) => r.by);
+    if (input.kind === "approve" && state.filter((x) => x.by).length <= prior) throw new HttpError(409, "คุณตัดสินใจส่วนนี้ไปแล้ว", "decided");
+    if (input.kind === "change") {
+      const who = `${current.name} (${roles.join(", ")})`;
       // บอกให้ชัดว่าส่วนนี้ไว้อ้างอิง ไม่อย่างนั้น agent จะถามกลับว่าต้องทำอะไรกับมัน
       const ref = (did: string) => `(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${who} ${did}ขั้น ${gate.stage} ผ่านเว็บของทีม รายการ ${d.serial})`;
-      const message = input.kind === "approve" ? `Approve\n\n${ref("อนุมัติ")}` : `Request Changes: ${input.note}\n\n${ref("ขอแก้ไข")}`;
+      const message = `Request Changes: ${input.note}\n\n${ref("ขอแก้ไข")}`;
       await q("insert into deliveries (id,gate_id,decision_id,kind,digest,message) values ($1,$2,$3,$4,$5,$6)",
         [newId(), gateId, d.id, input.kind, gate.digest, message]);
-    }
+    } else if (complete) await deliverIfComplete(q, gateId);
     return { serial: d.serial, complete };
   });
 }

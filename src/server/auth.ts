@@ -2,8 +2,10 @@ import "server-only";
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { cookies } from "next/headers";
-import { sql } from "./db";
+import { sql, type Sql } from "./db";
 import { HttpError } from "./http";
+import { tx } from "./db";
+import { audit } from "./audit";
 
 const scryptAsync = promisify(scrypt) as (p: string, s: Buffer, n: number) => Promise<Buffer>;
 const COOKIE = "awflow_session";
@@ -24,28 +26,41 @@ export async function checkPassword(password: string, stored: string) {
   return timingSafeEqual(await scryptAsync(password, Buffer.from(salt, "hex"), 64), Buffer.from(hash, "hex"));
 }
 
-export async function startSession(userId: string) {
+export async function createSession(q: Sql, userId: string) {
   const token = newToken();
   const expires = new Date(Date.now() + DAYS * 864e5);
-  await sql("delete from sessions where expires_at < now()");
-  await sql("insert into sessions (token_hash, user_id, expires_at) values ($1,$2,$3)", [sha256(token), userId, expires.toISOString()]);
-  (await cookies()).set(COOKIE, token, {
-    httpOnly: true, sameSite: "lax", path: "/", expires,
+  await q("delete from sessions where expires_at < now()");
+  await q("insert into sessions (token_hash, user_id, expires_at) values ($1,$2,$3)", [sha256(token), userId, expires.toISOString()]);
+  return { token, expires };
+}
+export async function setSessionCookie(session: { token: string; expires: Date }) {
+  (await cookies()).set(COOKIE, session.token, {
+    httpOnly: true, sameSite: "lax", path: "/", expires: session.expires,
     secure: process.env.AWFLOW_INSECURE_COOKIE !== "1" && process.env.NODE_ENV === "production",
   });
+}
+export async function startSession(userId: string) {
+  const session = await createSession(sql, userId);
+  await setSessionCookie(session);
+  return session;
 }
 export async function endSession() {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
-  if (token) await sql("delete from sessions where token_hash=$1", [sha256(token)]);
+  if (token) await tx(async (q) => {
+    const [u] = await q<User>("select u.id,u.name,u.username,u.is_admin from sessions s join users u on u.id=s.user_id where s.token_hash=$1", [sha256(token)]);
+    await q("delete from sessions where token_hash=$1", [sha256(token)]);
+    if (u) await audit(q, { action: "logout", topic: "login", actorId: u.id, actorName: u.name, target: u.username });
+  });
   jar.delete(COOKIE);
 }
 export async function currentUser(): Promise<User | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   const [u] = await sql<User>(
-    "select u.id,u.username,u.name,u.is_admin from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at>now()",
+    "select u.id,u.username,u.name,u.is_admin from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at>now() and u.disabled_at is null",
     [sha256(token)]);
+  if (u) await sql("update users set last_seen_at=now() where id=$1 and (last_seen_at is null or last_seen_at < now() - interval '1 minute')", [u.id]);
   return u ?? null;
 }
 export async function requireUser() {

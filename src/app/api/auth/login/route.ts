@@ -1,5 +1,6 @@
-import { checkPassword, hashPassword, startSession } from "@/server/auth";
-import { sql } from "@/server/db";
+import { checkPassword, createSession, hashPassword, setSessionCookie } from "@/server/auth";
+import { sql, tx } from "@/server/db";
+import { audit } from "@/server/audit";
 import { body, handle, HttpError, text } from "@/server/http";
 
 const fails = new Map<string, { n: number; until: number }>();
@@ -10,14 +11,32 @@ export const POST = handle(async (req) => {
   const username = text(b.username, "ชื่อผู้ใช้", 60).toLowerCase();
   const f = fails.get(username);
   if (f && f.n >= 5 && f.until > Date.now()) throw new HttpError(429, "ลองผิดหลายครั้ง รอ 5 นาทีแล้วลองใหม่");
-  const [u] = await sql<{ id: string; password_hash: string }>("select id,password_hash from users where username=$1", [username]);
+  const [u] = await sql<{ id: string; name: string; password_hash: string; disabled_at: Date | null }>("select id,name,password_hash,disabled_at from users where username=$1", [username]);
   // ตรวจกับค่าหลอกเมื่อไม่มีชื่อนี้ เพื่อให้ใช้เวลาเท่ากัน
   const ok = await checkPassword(text(b.password, "รหัสผ่าน"), u?.password_hash ?? (await (dummy ??= hashPassword("-"))));
   if (!u || !ok) {
+    await tx(async (q) => audit(q, { action: "login_failed", topic: "login", actorId: u?.id ?? null, actorName: u?.name ?? "ไม่รู้จัก", target: u ? username : null }));
     if (fails.size > 1000) fails.clear();
     fails.set(username, { n: (f && f.until > Date.now() ? f.n : 0) + 1, until: Date.now() + 300_000 });
     throw new HttpError(401, "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
   }
   fails.delete(username);
-  await startSession(u.id);
+  if (u.disabled_at) {
+    await tx(async (q) => audit(q, { action: "login_failed", topic: "login", actorId: u.id, actorName: u.name, target: username, detail: { reason: "disabled" } }));
+    throw new HttpError(403, "บัญชีนี้ถูกปิด ติดต่อผู้ดูแลระบบ");
+  }
+  const session = await tx(async (q) => {
+    const [current] = await q<{ id: string; name: string; username: string; password_hash: string; disabled_at: Date | null }>("select id,name,username,password_hash,disabled_at from users where id=$1 for update", [u.id]);
+    if (!current) throw new HttpError(401, "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
+    if (current.disabled_at) {
+      await audit(q, { action: "login_failed", topic: "login", actorId: u.id, actorName: current.name, target: current.username, detail: { reason: "disabled" } });
+      return { disabled: true as const };
+    }
+    if (current.password_hash !== u.password_hash) throw new HttpError(401, "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
+    const result = await createSession(q, u.id);
+    await audit(q, { action: "login", topic: "login", actorId: u.id, actorName: current.name, target: current.username });
+    return result;
+  });
+  if ("disabled" in session) throw new HttpError(403, "บัญชีนี้ถูกปิด ติดต่อผู้ดูแลระบบ");
+  await setSessionCookie(session);
 });

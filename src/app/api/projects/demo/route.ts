@@ -5,6 +5,8 @@ import { newId, requireUser, sha256 } from "@/server/auth";
 import { ingest } from "@/server/core";
 import { json, sql } from "@/server/db";
 import { handle, HttpError } from "@/server/http";
+import { audit } from "@/server/audit";
+import { tx } from "@/server/db";
 
 /** โปรเจกต์ตัวอย่างจากข้อมูลสังเคราะห์ของ aidlc-ui ไม่มีเครื่องจริงมารับผลอนุมัติ */
 export const POST = handle(async () => {
@@ -22,8 +24,11 @@ export const POST = handle(async () => {
     w.gates = [{ key: "demo", stage, openedAt: w.lastActivity, round: 1, digest: sha256(JSON.stringify(docs)), docs }];
   }
   const id = newId();
-  await sql("insert into projects (id,name,demo) values ($1,'Lumen Notes',true)", [id]);
-  await sql("insert into members (project_id,user_id,is_admin,roles) values ($1,$2,true,$3)", [id, u.id, json(ROLES)]);
+  await tx(async (q) => {
+    await q("insert into projects (id,name,demo,owner_can_approve,one_many_roles) values ($1,'Lumen Notes',true,true,true)", [id]);
+    await q("insert into members (project_id,user_id,is_admin,roles) values ($1,$2,true,$3)", [id, u.id, json(ROLES)]);
+    await audit(q, { action: "project_created", topic: "member", actorId: u.id, actorName: u.name, target: "Lumen Notes", projectId: id, projectName: "Lumen Notes", detail: {} });
+  });
   await ingest(id, null, works);
   return { id };
 });

@@ -46,9 +46,10 @@ export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: {
         <BigButton type="button" variant="outline" onClick={() => setAsking(false)}>กลับ</BigButton>
       </form>
     );
+    const waiting = ` ${g.approvals.filter((a) => !a.by).map((a) => a.roles.join(" หรือ ")).join(" และ ")}`;
     return (
       <div className="grid gap-3">
-        {!g.mine && <p className="text-ok">คุณอนุมัติแล้ว รอบทบาทอื่น</p>}
+        {g.blocked === "owner" ? <p>นี่คืองานของคุณ ต้องให้คนอื่นอนุมัติ คุณขอแก้ไขได้</p> : g.blocked === "used" ? <p className="text-ok">คุณอนุมัติแล้ว รอ{waiting}</p> : !g.mine && <p>บทบาทของคุณผ่านแล้ว รอ{waiting}</p>}
         {g.mine && !g.online && !g.demo && <p className="text-[15px] text-wait">เครื่องออฟไลน์อยู่ กดได้เลย agent จะทำต่อเมื่อเครื่องกลับมา</p>}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-1">
           {g.mine && <BigButton className="bg-ok hover:bg-ok/90" disabled={decide.isPending} onClick={() => decide.mutate("approve")}>Approve</BigButton>}
