@@ -9,7 +9,9 @@ import { audit } from "./audit";
 
 const scryptAsync = promisify(scrypt) as (p: string, s: Buffer, n: number) => Promise<Buffer>;
 const COOKIE = "awflow_session";
+const DEVICE_COOKIE = "awflow_device";
 const DAYS = 7;
+const DEVICE_DAYS = 180;
 
 export interface User { id: string; username: string; name: string; is_admin: boolean }
 
@@ -26,6 +28,60 @@ export async function checkPassword(password: string, stored: string) {
   return timingSafeEqual(await scryptAsync(password, Buffer.from(salt, "hex"), 64), Buffer.from(hash, "hex"));
 }
 
+const secureCookie = () => process.env.AWFLOW_INSECURE_COOKIE !== "1" && process.env.NODE_ENV === "production";
+const deviceTokens = (value: string | undefined) => value?.split(".").filter(Boolean).slice(0, 5) ?? [];
+
+export async function knownDevice(userId: string, q: Sql = sql) {
+  const jar = await cookies();
+  const tokens = deviceTokens(jar.get(DEVICE_COOKIE)?.value);
+  await q("delete from known_devices where last_used_at < now() - interval '180 days'");
+  if (!tokens.length) return null;
+  const hashes = tokens.map(sha256);
+  const rows = await q<{ token_hash: string }>("select token_hash from known_devices where user_id=$1 and token_hash=any($2::text[])", [userId, hashes]);
+  const row = rows.find((x) => hashes.includes(x.token_hash));
+  if (!row) return null;
+  const token = tokens[hashes.indexOf(row.token_hash)];
+  await q("update known_devices set last_used_at=now() where token_hash=$1", [row.token_hash]);
+  return { token, tokenHash: row.token_hash };
+}
+
+export async function registerKnownDevice(userId: string) {
+  const jar = await cookies();
+  const tokens = deviceTokens(jar.get(DEVICE_COOKIE)?.value);
+  await sql("delete from known_devices where last_used_at < now() - interval '180 days'");
+  const hashes = tokens.map(sha256);
+  const rows = hashes.length ? await sql<{ token_hash: string; user_id: string }>("select token_hash,user_id from known_devices where token_hash=any($1::text[])", [hashes]) : [];
+  const own = rows.find((x) => x.user_id === userId);
+  if (own) {
+    await sql("update known_devices set last_used_at=now() where token_hash=$1", [own.token_hash]);
+    return tokens[hashes.indexOf(own.token_hash)];
+  }
+  const token = newToken(), tokenHash = sha256(token);
+  await sql("insert into known_devices (token_hash,user_id) values ($1,$2)", [tokenHash, userId]);
+  const valid = tokens.filter((_, i) => rows.some((x) => x.token_hash === hashes[i]));
+  const expires = new Date(Date.now() + DEVICE_DAYS * 864e5);
+  jar.set(DEVICE_COOKIE, [token, ...valid].slice(0, 5).join("."), {
+    httpOnly: true, sameSite: "lax", path: "/api", expires, secure: secureCookie(),
+  });
+  return token;
+}
+
+export async function reserveLoginAttempt(bucket: string) {
+  return tx(async (q) => {
+    await q("delete from login_attempts where until <= now()");
+    const [row] = await q<{ n: number }>(`insert into login_attempts (bucket,n,until) values ($1,1,now()+interval '5 minutes')
+      on conflict (bucket) do update set
+        n=login_attempts.n+1
+      where login_attempts.until > now() and login_attempts.n < 5
+      returning n`, [bucket]);
+    return row !== undefined;
+  });
+}
+
+export async function clearLoginAttempt(q: Sql, bucket: string) {
+  await q("delete from login_attempts where bucket=$1", [bucket]);
+}
+
 export async function createSession(q: Sql, userId: string) {
   const token = newToken();
   const expires = new Date(Date.now() + DAYS * 864e5);
@@ -36,7 +92,7 @@ export async function createSession(q: Sql, userId: string) {
 export async function setSessionCookie(session: { token: string; expires: Date }) {
   (await cookies()).set(COOKIE, session.token, {
     httpOnly: true, sameSite: "lax", path: "/", expires: session.expires,
-    secure: process.env.AWFLOW_INSECURE_COOKIE !== "1" && process.env.NODE_ENV === "production",
+    secure: secureCookie(),
   });
 }
 export async function startSession(userId: string) {

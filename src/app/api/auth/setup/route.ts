@@ -1,4 +1,4 @@
-import { hashPassword, newId, startSession } from "@/server/auth";
+import { hashPassword, newId, registerKnownDevice, startSession } from "@/server/auth";
 import { audit } from "@/server/audit";
 import { tx } from "@/server/db";
 import { body, handle, HttpError, text } from "@/server/http";
@@ -18,4 +18,5 @@ export const POST = handle(async (req) => {
     await audit(q, { action: "account_created", topic: "account", actorId: id, actorName: name, target: name, detail: { username, isAdmin: true } });
   });
   await startSession(id);
+  await registerKnownDevice(id);
 });

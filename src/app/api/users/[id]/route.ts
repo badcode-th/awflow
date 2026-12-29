@@ -64,11 +64,13 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
     }
     if (password !== undefined) {
       const sessions = await q<{ token_hash: string }>("delete from sessions where user_id=$1 returning token_hash", [id]);
+      await q("delete from known_devices where user_id=$1", [id]);
       await q("update users set password_hash=$2 where id=$1", [id, await hashPassword(password)]);
       await audit(q, { action: "password_reset", topic: "account", actorId: actor.id, actorName: actor.name, target: after.name, detail: { ended: sessions.length } });
     }
     if (wantsDisable) {
       const sessions = await q<{ token_hash: string }>("delete from sessions where user_id=$1 returning token_hash", [id]);
+      await q("delete from known_devices where user_id=$1", [id]);
       const stopped = await voidPending(q, id, null);
       const machines = await q<{ id: string }>("select id from machines where owner_id=$1 and revoked_at is null for update", [id]);
       const revoked = await revokeMachines(q, machines.map((m) => m.id));

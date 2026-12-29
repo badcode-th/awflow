@@ -1,4 +1,6 @@
 import "server-only";
+import { AsyncLocalStorage } from "node:async_hooks";
+import net from "node:net";
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly code?: string) {
@@ -6,9 +8,33 @@ export class HttpError extends Error {
   }
 }
 
+export const requestIp = new AsyncLocalStorage<string | null>();
+
+const address = (value: string) => {
+  let v = value.trim();
+  if (v.startsWith("[")) {
+    const end = v.indexOf("]");
+    if (end < 0) return null;
+    v = v.slice(1, end);
+  } else if (net.isIP(v) === 0) {
+    const port = v.match(/^(.*):(\d+)$/);
+    if (port && net.isIP(port[1]) !== 0) v = port[1];
+  }
+  if (v.startsWith("::ffff:")) v = v.slice(7);
+  return net.isIP(v) === 0 ? null : v;
+};
+
+export function forwardedIp(req: Request) {
+  const trusted = Number(process.env.AWFLOW_TRUST_PROXY ?? 0);
+  if (!Number.isInteger(trusted) || trusted <= 0) return null;
+  const addresses = req.headers.get("x-forwarded-for")?.split(",") ?? [];
+  const selected = addresses[addresses.length - trusted];
+  return selected === undefined ? null : address(selected);
+}
+
 /** ครอบ route handler: แปลง error เป็น JSON และกันคำขอเขียนข้ามเว็บ */
 export function handle<C>(fn: (req: Request, ctx: C) => Promise<unknown>) {
-  return async (req: Request, ctx: C) => {
+  return (req: Request, ctx: C) => requestIp.run(forwardedIp(req), async () => {
     try {
       const origin = req.headers.get("origin");
       if (req.method !== "GET" && origin && new URL(origin).host !== req.headers.get("host")) {
@@ -20,7 +46,7 @@ export function handle<C>(fn: (req: Request, ctx: C) => Promise<unknown>) {
       console.error(e);
       return Response.json({ error: "ระบบขัดข้อง ลองใหม่อีกครั้ง" }, { status: 500 });
     }
-  };
+  });
 }
 
 export async function body<T>(req: Request): Promise<T> {

@@ -32,7 +32,7 @@ export const GET = handle(async (req): Promise<AuditPage> => {
   if (to) add("at<", to);
   if (before) add("id<", Number(before));
   params.push(limit);
-  const rows = await sql<AuditItem>(`select id,at,actor_id as "actorId",actor_name as actor,topic,action,target,project_id as "projectId",project_name as project,detail
+  const rows = await sql<AuditItem>(`select id,at,actor_id as "actorId",actor_name as actor,topic,action,target,project_id as "projectId",project_name as project,ip,detail
     from audit_log ${where.length ? `where ${where.join(" and ")}` : ""} order by id desc limit $${params.length}`, params);
   const actors = await sql<{ id: string; name: string }>(`select distinct on (actor_id) actor_id as id,actor_name as name from audit_log where actor_id is not null order by actor_id,id desc`);
   return { items: rows, next: rows.length === limit ? rows[rows.length - 1].id : null, actors: actors.toSorted((a, b) => a.name.localeCompare(b.name, "th")) };

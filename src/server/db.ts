@@ -12,6 +12,11 @@ const SCHEMA = [
   `create table if not exists sessions (
     token_hash text primary key, user_id text not null references users(id) on delete cascade,
     expires_at timestamptz not null)`,
+  `create table if not exists known_devices (
+    token_hash text primary key, user_id text not null references users(id) on delete cascade,
+    created_at timestamptz not null default now(), last_used_at timestamptz not null default now())`,
+  `create table if not exists login_attempts (
+    bucket text primary key, n int not null, until timestamptz not null)`,
   `create table if not exists projects (
     id text primary key, name text not null, demo boolean not null default false,
     rules jsonb not null default '[]', owner_can_approve boolean not null default false,
@@ -62,7 +67,7 @@ const SCHEMA = [
   `create table if not exists audit_log (
     id int generated always as identity primary key, at timestamptz not null default now(),
     actor_id text, actor_name text not null, topic text not null, action text not null, target text,
-    project_id text, project_name text, detail jsonb not null default '{}'::jsonb)`,
+    project_id text, project_name text, ip text, detail jsonb not null default '{}'::jsonb)`,
   `alter table users add column if not exists disabled_at timestamptz`,
   `alter table users add column if not exists last_seen_at timestamptz`,
   `alter table machines add column if not exists owner_id text references users(id)`,
@@ -72,6 +77,7 @@ const SCHEMA = [
   `alter table projects add column if not exists owner_can_approve boolean not null default false`,
   `alter table projects add column if not exists one_many_roles boolean not null default false`,
   `alter table decisions add column if not exists voided_at timestamptz`,
+  `alter table audit_log add column if not exists ip text`,
   `create index if not exists audit_log_newest on audit_log (id desc)`,
   `create or replace function reject_audit_log_mutation() returns trigger language plpgsql as $$ begin raise exception 'audit_log is append-only'; end $$`,
   `drop trigger if exists audit_log_immutable on audit_log`,

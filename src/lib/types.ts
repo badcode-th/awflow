@@ -71,5 +71,7 @@ export interface AuditItem {
   target: string | null; projectId: string | null; project: string | null;
   /** ค่าก่อนและหลังของช่องที่เปลี่ยน ไม่มีรหัสผ่านหรือกุญแจ */
   detail: Record<string, unknown>;
+  /** มีค่าเมื่อตั้ง AWFLOW_TRUST_PROXY ไว้เท่านั้น */
+  ip: string | null;
 }
 export interface AuditPage { items: AuditItem[]; next: number | null; actors: { id: string; name: string }[] }
