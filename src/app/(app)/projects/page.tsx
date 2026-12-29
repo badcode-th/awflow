@@ -31,7 +31,8 @@ export default function Page() {
               <Panel key={p.id}>
                 <div className="flex flex-wrap items-center gap-3">
                   <h2 className="text-lg font-semibold">{p.name}</h2>{p.demo && <DemoTag />}
-                  {p.isAdmin && <Link href={`/settings/${p.id}`} className="ml-auto text-[15px] underline underline-offset-3">{t("สิทธิ์และเครื่อง", "Access and machines")}</Link>}
+                  <Link href={`/docs/${p.id}`} className="ml-auto text-[15px] underline underline-offset-3">{t("เอกสาร", "Documents")}</Link>
+                  {p.isAdmin && <Link href={`/settings/${p.id}`} className="text-[15px] underline underline-offset-3">{t("สิทธิ์และเครื่อง", "Access and machines")}</Link>}
                 </div>
                 {!p.works.length && <p className="mt-2 text-muted-foreground">{t("ยังไม่มีงาน เพิ่มเครื่องที่มีโฟลเดอร์ aidlc ก่อน", "No work yet. Add a machine that has an aidlc folder first")}</p>}
                 {p.shown.length > 0 && <ul className="mt-1 divide-y border-y">{p.shown.map((w) => (

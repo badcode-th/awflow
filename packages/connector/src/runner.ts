@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ConnectorEvent, DeliveryJob, DeliveryReport, SyncRequest, SyncResponse } from "./protocol";
 import { fileTurnStore, redact, snapshot, type Scan, type TurnStore } from "./snapshot";
+import { scanWiki, wikiBatch, type WikiCache } from "./wiki";
 import type { AgentResult } from "./agent";
 import { say } from "./say";
 
@@ -20,6 +21,9 @@ export class Runner {
   /** งานละหนึ่งเทิร์นเท่านั้น และคำสั่งเดียวกันไม่ส่งสองครั้ง */
   private running = new Map<string, Promise<void>>();
   private sent = new Set<string>();
+  private wikiCache: WikiCache = new Map();
+  private wikiManifest = "";
+  private wikiNeed = new Set<string>();
   private turns: TurnStore;
   constructor(private d: Deps) { this.turns = d.turns ?? fileTurnStore(); }
 
@@ -38,12 +42,18 @@ export class Runner {
 
   private async push(): Promise<{ scan: Scan; jobs: DeliveryJob[] }> {
     const scan = await snapshot(this.d.root, { turns: this.turns });
+    const wiki = await scanWiki(this.d.root, this.wikiCache).catch(() => null); // อ่านเอกสารไม่ได้ ต้องไม่หยุดการส่งผลอนุมัติ
     const hash = createHash("sha256").update(JSON.stringify(scan.works)).digest("hex");
     const events = this.events;
     this.events = [];
+    const manifest = wiki ? JSON.stringify({ files: wiki.files, skipped: wiki.skipped }) : this.wikiManifest;
+    const sendWiki = !!wiki && (manifest !== this.wikiManifest || this.wikiNeed.size > 0);
     try {
-      const res = await this.d.sync({ aidlcVersion: scan.aidlcVersion, works: hash === this.lastHash ? null : scan.works, events });
+      const wikiPayload = sendWiki && wiki ? wikiBatch(wiki, this.wikiNeed) : undefined;
+      const res = await this.d.sync({ aidlcVersion: scan.aidlcVersion, works: hash === this.lastHash ? null : scan.works, events, ...(wikiPayload ? { wiki: wikiPayload } : {}) });
       this.lastHash = hash;
+      if (sendWiki) this.wikiManifest = manifest;
+      if (sendWiki) this.wikiNeed = new Set(res.wikiNeed ?? []);
       return { scan, jobs: res.jobs };
     } catch (e) {
       this.events = [...events, ...this.events];

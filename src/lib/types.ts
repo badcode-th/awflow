@@ -91,6 +91,20 @@ export interface ProjectAdmin {
   others: { id: string; name: string; username: string }[]; machines: MachineItem[];
 }
 
+export interface WikiItem { path: string; title: string; updatedAt: string; workId: string | null; work: string | null }
+export interface WikiIndex { docs: WikiItem[]; skipped: number }
+export interface WikiDoc extends WikiItem {
+  text: string;
+  machine: string | null;
+  backlinks: { path: string; title: string; text: string }[];
+}
+export interface WikiHit {
+  path: string;
+  title: string;
+  inTitle: boolean;
+  lines: { text: string; at: number }[];
+}
+
 /** ค่าเริ่มต้นเป็น false ทั้งคู่ เปิดเมื่อทีมมีคนไม่พอแบ่งหน้าที่เท่านั้น */
 export interface ApprovalPolicy { ownerCanApprove: boolean; oneManyRoles: boolean }
 

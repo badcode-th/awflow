@@ -74,6 +74,10 @@ For questions asked in a chat, the connector also sends the agent's last message
 
 To let other people in, put awflow behind a reverse proxy with HTTPS.
 
+## Documents
+
+**Documents** opens the Markdown files under `aidlc/` as a wiki: folders, links between pages, pages that link here, headings and search. It is read-only. The files on the developer's machine stay the originals. Everyone in the project can read them.
+
 ## Limits
 
 - Works with Claude Code only. Tested with AI-DLC 2.12.0.

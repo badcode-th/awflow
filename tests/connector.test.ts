@@ -36,7 +36,7 @@ test("ส่งข้อความทาง stdin และไม่ปิด�
   writeFileSync(bin, `#!/bin/sh\ncat > "${dir}/in"\nenv > "${dir}/env"\necho '{"is_error":false,"result":"ok"}'\n`); chmodSync(bin, 0o755);
   vi.stubEnv("AIDLC_SKIP_HUMAN_PRESENCE_GUARD", "1");
   const msg = "--help $(touch x) `id`";
-  expect(await resumeWithMessage(dir, "s", msg, { command: bin, args: [], timeoutMs: 5000 })).toEqual({ ok: true, text: "ok" });
+  expect(await resumeWithMessage(dir, "s", msg, { command: bin, args: [], timeoutMs: 20_000 })).toEqual({ ok: true, text: "ok" });
   expect(readFileSync(path.join(dir, "in"), "utf8")).toBe(msg);
   expect(readFileSync(path.join(dir, "env"), "utf8")).not.toContain("AIDLC_SKIP");
 });

@@ -1,8 +1,8 @@
 import { t } from "@/lib/i18n";
-import path from "node:path";
 import { snapshot } from "../../../../../packages/connector/src/snapshot";
 import { newId, requireUser, sha256 } from "@/server/auth";
 import { ingest } from "@/server/core";
+import { DEMO_ROOT, loadDemoWiki } from "@/server/wiki";
 import { json, sql } from "@/server/db";
 import { handle, HttpError } from "@/server/http";
 import { audit } from "@/server/audit";
@@ -15,7 +15,7 @@ export const POST = handle(async () => {
   if (!u.is_admin) throw new HttpError(403, "เฉพาะผู้ดูแลระบบเพิ่มโปรเจกต์ได้");
   const [old] = await sql("select id from projects where demo");
   if (old) throw new HttpError(409, "มีโปรเจกต์ตัวอย่างอยู่แล้ว");
-  const { works } = await snapshot(path.join(process.cwd(), "packages", "reader", "demo", "workspace"));
+  const { works } = await snapshot(DEMO_ROOT);
   // ชุดตัวอย่างหยุดอยู่ที่คำถาม จึงเติมจุดรออนุมัติสมมติให้ลองกดได้
   for (const w of works) {
     const stage = w.currentStage?.slug;
@@ -40,5 +40,6 @@ export const POST = handle(async () => {
     await audit(q, { action: "project_created", topic: "member", actorId: u.id, actorName: u.name, target: "Lumen Notes", projectId: id, projectName: "Lumen Notes", detail: {} });
   });
   await ingest(id, null, works);
+  await loadDemoWiki(id);
   return { id };
 });

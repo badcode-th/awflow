@@ -17,7 +17,7 @@ The connector runs Claude Code on the developer's machine with text that came fr
 
 ## What leaves a machine
 
-Documents and records from `aidlc/`, and the last message the agent wrote when it asked a question. Values that look like passwords, tokens or keys are removed first. That removal is a safety net, not a guarantee: do not put secrets in documents.
+Every Markdown file under `aidlc/` except hidden folders, records of the work, and the last message the agent wrote when it asked a question. Values that look like passwords, tokens or keys are removed first. That removal is a safety net, not a guarantee: do not put secrets in documents.
 
 ## Running it for a team
 

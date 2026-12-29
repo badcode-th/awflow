@@ -106,6 +106,14 @@ const SCHEMA = [
   `create table if not exists connector_events (
     id text primary key, work_id text not null references works(id) on delete cascade,
     machine_id text references machines(id), stage text, kind text not null, body text not null, at timestamptz not null)`,
+  `create table if not exists wiki_docs (
+    project_id text not null references projects(id) on delete cascade, machine_id text not null,
+    path text not null, sha text not null, title text not null, body text, mtime timestamptz not null,
+    updated_at timestamptz not null default now(), primary key (project_id,machine_id,path))`,
+  `create table if not exists wiki_manifests (
+    project_id text not null references projects(id) on delete cascade, machine_id text not null,
+    skipped int not null default 0, updated_at timestamptz not null default now(),
+    primary key (project_id,machine_id))`,
   `create table if not exists audit_log (
     id int generated always as identity primary key, at timestamptz not null default now(),
     actor_id text, actor_name text not null, topic text not null, action text not null, target text,

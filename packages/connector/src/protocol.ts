@@ -120,14 +120,31 @@ export interface ConnectorEvent {
   text: string;
   at: string;
 }
+export interface WikiFile {
+  path: string;
+  sha: string;
+  mtime: string;
+}
+export interface WikiText {
+  path: string;
+  sha: string;
+  text: string;
+}
+export interface WikiSync {
+  files: WikiFile[];
+  skipped: number;
+  texts: WikiText[];
+}
 export interface SyncRequest {
   aidlcVersion: string | null;
   works: WorkSnapshot[] | null;
   events: ConnectorEvent[];
+  wiki?: WikiSync;
 }
 export interface SyncResponse {
   project: string;
   jobs: DeliveryJob[];
+  wikiNeed?: string[];
 }
 export type DeliveryReport =
   | { status: "sent" }
