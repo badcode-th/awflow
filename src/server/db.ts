@@ -168,7 +168,7 @@ export interface Sql {
 interface Db {
   sql: Sql;
   tx<T>(fn: (sql: Sql) => Promise<T>): Promise<T>;
-  migrate?: () => Promise<void>;
+  run?: (statements: readonly string[]) => Promise<void>;
 }
 
 async function open(): Promise<Db> {
@@ -191,11 +191,11 @@ async function open(): Promise<Db> {
           c.release();
         }
       },
-      async migrate() {
+      async run(statements) {
         const c = await pool.connect();
         try {
           await c.query("select pg_advisory_lock($1)", [738421]);
-          for (const statement of SCHEMA) await c.query(statement);
+          for (const statement of statements) await c.query(statement);
         } finally {
           try { await c.query("select pg_advisory_unlock($1)", [738421]); } finally { c.release(); }
         }
@@ -209,24 +209,25 @@ async function open(): Promise<Db> {
   return {
     sql: async (text, params) => (await lite.query(text, params)).rows as never,
     tx: (fn) => lite.transaction((t) => fn(async (text, params) => (await t.query(text, params)).rows as never)) as never,
-    async migrate() {
-      for (const statement of SCHEMA) await lite.query(statement);
+    async run(statements) {
+      for (const statement of statements) await lite.query(statement);
     },
   };
 }
 
 // dev server โหลดโมดูลซ้ำเมื่อแก้โค้ด จึงใช้ connection เดิมและ migrate เมื่อข้อความ schema เปลี่ยน
+// ต้องส่ง SCHEMA เข้าไปทุกครั้ง เพราะ connection เดิมจำโค้ดชุดเก่าไว้
 const g = globalThis as {
   __awflowDb?: Promise<Db>;
-  __awflowSchema?: string;
+  __awflowSchemaDone?: string;
   __awflowMigration?: Promise<void>;
 };
 async function getDb() {
   const database = (g.__awflowDb ??= open().catch((e) => { g.__awflowDb = undefined; throw e; }));
   const db = await database;
-  if (g.__awflowSchema !== SCHEMA_TEXT) {
-    g.__awflowMigration ??= (db.migrate ? db.migrate() : (async () => { for (const statement of SCHEMA) await db.sql(statement); })())
-      .then(() => { g.__awflowSchema = SCHEMA_TEXT; }).finally(() => { g.__awflowMigration = undefined; });
+  if (g.__awflowSchemaDone !== SCHEMA_TEXT) {
+    g.__awflowMigration ??= (db.run ? db.run(SCHEMA) : (async () => { for (const statement of SCHEMA) await db.sql(statement); })())
+      .then(() => { g.__awflowSchemaDone = SCHEMA_TEXT; }).finally(() => { g.__awflowMigration = undefined; });
     await g.__awflowMigration;
   }
   return db;
