@@ -35,7 +35,7 @@ export function WorkStages({ w }: { w: WorkDetail }) {
         </Panel>
         <Panel><h2 className="mb-1 text-lg font-semibold">ใครตัดสินใจอะไร</h2>
           {!w.decisions.length && <p className="text-muted-foreground">ยังไม่มี</p>}
-          <ul>{w.decisions.map((d) => <li key={d.serial} className="py-2"><p className="font-medium">{d.name} ({d.roles.join(", ")}) {d.kind === "approve" ? "อนุมัติ" : "ขอแก้ไข"}</p><p className="text-[15px] text-muted-foreground">{stageName(d.stage)} ฉบับ {d.version} เมื่อ {fmtAt(d.at)}{d.note && <span className="block text-foreground">{d.note}</span>}</p></li>)}</ul>
+          <ul>{w.decisions.map((d) => <li key={d.serial} className="py-2"><p className="font-medium">{d.name}{d.behalf && ` แทน ${d.behalf}`} ({d.roles.join(", ")}) {d.kind === "approve" ? "อนุมัติ" : "ขอแก้ไข"}</p><p className="text-[15px] text-muted-foreground">{stageName(d.stage)} ฉบับ {d.version} เมื่อ {fmtAt(d.at)}{d.note && <span className="block text-foreground">{d.note}</span>}</p></li>)}</ul>
         </Panel>
       </div>
       <Sheet open={!!open} onOpenChange={(o) => !o && setOpen(null)}>

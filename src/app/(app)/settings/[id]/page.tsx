@@ -3,6 +3,8 @@ import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BigButton, Check, Choose, DemoTag, Head, Line, LinkButton, Load, Meta, PageHead, Panel, Pill, TextButton, Two } from "@/components/bits";
+import { Webhooks } from "@/components/webhooks";
+import { Checks, RuleForm } from "@/components/rule-form";
 import { useMe } from "@/components/first-run";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, post } from "@/lib/api";
@@ -35,13 +37,15 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
         {p.others.map((u) => <Line key={u.id} main={<Two top={u.name} sub={`${u.username} ยังไม่อยู่ในโปรเจกต์นี้`} />}><TextButton onClick={() => setOpen({ kind: "member", isNew: true, m: { ...u, isAdmin: false, roles: [], disabled: false, machines: 0 } })}>เพิ่มเข้าโปรเจกต์</TextButton></Line>)}
       </Panel>
       <Panel><Head title="กันอนุมัติกันเอง" />
-        <Check label="เจ้าของงานอนุมัติงานตัวเองไม่ได้" sub="เจ้าของงานคือคนที่ agent ทำงานอยู่บนเครื่องของเขา ยังขอแก้ไขได้" checked={!p.policy.ownerCanApprove} disabled={act.isPending} onChange={(on) => setPolicy({ ...p.policy, ownerCanApprove: !on })} />
-        <Check label="หนึ่งคนนับได้บทบาทเดียวต่อเรื่อง" sub="ถ้าต้องผ่านสองฝ่าย ต้องเป็นคนละคน" checked={!p.policy.oneManyRoles} disabled={act.isPending} onChange={(on) => setPolicy({ ...p.policy, oneManyRoles: !on })} />
+        <Check label="เจ้าของงานอนุมัติงานตัวเองไม่ได้" sub="เจ้าของงานคือคนที่ agent ทำงานอยู่บนเครื่องของเขา ยังขอแก้ไขได้" checked={!p.policy.ownerCanApprove || p.org.lockOwner} disabled={act.isPending || p.org.lockOwner} onChange={(on) => setPolicy({ ...p.policy, ownerCanApprove: !on })} />
+        <Check label="หนึ่งคนนับได้บทบาทเดียวต่อเรื่อง" sub="ถ้าต้องผ่านสองฝ่าย ต้องเป็นคนละคน" checked={!p.policy.oneManyRoles || p.org.lockRoles} disabled={act.isPending || p.org.lockRoles} onChange={(on) => setPolicy({ ...p.policy, oneManyRoles: !on })} />
+        {(p.org.lockOwner || p.org.lockRoles) && <p className="text-muted-foreground">ข้อที่กดไม่ได้มาจากกฎกลาง</p>}
         {p.members.filter((m) => !m.disabled && m.roles.length).length < 2 && !(p.policy.ownerCanApprove && p.policy.oneManyRoles) && <p className="mt-1 text-wait">มีคนที่อนุมัติได้ไม่ถึงสองคน บางเรื่องจะผ่านไม่ได้ เพิ่มคน หรือปิดสองข้อนี้ถ้าทำงานคนเดียว</p>}
       </Panel>
       <Panel><Head title="ใครอนุมัติขั้นไหน" sub="“หรือ” คือใครคนหนึ่งก็พอ “และ” คือต้องครบทุกฝ่าย" />
-        {STAGE_SLUGS.map((s) => { const groups = requirementsFor(s, p.rules); return <Line key={s} main={<Two top={stageName(s)} sub={groups.map((g) => g.join(" หรือ ")).join(" และ ")} />}><TextButton aria-label={`แก้ผู้อนุมัติขั้น ${stageName(s)}`} onClick={() => setOpen({ kind: "rule", stage: s, groups })}>แก้</TextButton></Line>; })}
+        {STAGE_SLUGS.map((s) => { const groups = requirementsFor(s, p.rules), org = p.org.rules.find((r) => r.stage === s); return <Line key={s} main={<Two top={stageName(s)} sub={<>{groups.map((g) => g.join(" หรือ ")).join(" และ ")}{org && <span className="block">กฎกลางต้องมี {org.requirements.map((g) => g.join(" หรือ ")).join(" และ ")}</span>}</>} />}><TextButton aria-label={`แก้ผู้อนุมัติขั้น ${stageName(s)}`} onClick={() => setOpen({ kind: "rule", stage: s, groups })}>แก้</TextButton></Line>; })}
       </Panel>
+      {!p.demo && <Webhooks projectId={id} items={p.webhooks} />}
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           {open?.kind === "rule" && <RuleForm key={open.stage} {...open} busy={act.isPending} onSave={(requirements) => save(() => patch({ rule: { stage: open.stage, requirements } }))} />}
@@ -56,16 +60,6 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
       </Dialog>
     </>}</Load>
   );
-}
-function Checks({ value, onChange, legend }: { value: string[]; onChange: (v: string[]) => void; legend: string }) {
-  return <fieldset><legend className="mb-1 font-medium">{legend}</legend><div className="flex flex-wrap gap-x-5">{ROLES.map((r) => <Check key={r} label={r} checked={value.includes(r)} onChange={(on) => onChange(on ? [...value, r] : value.filter((x) => x !== r))} />)}</div></fieldset>;
-}
-function RuleForm({ stage, groups, busy, onSave }: { stage: string; groups: Requirement[]; busy: boolean; onSave: (g: Requirement[]) => void }) {
-  const [gs, setGs] = useState(groups);
-  return <><DialogHeader><DialogTitle>ผู้อนุมัติขั้น {stageName(stage)}</DialogTitle><DialogDescription className="text-base">เรื่องที่รออยู่และยังไม่มีใครกดจะใช้กฎใหม่ทันที</DialogDescription></DialogHeader>
-    {gs.map((g, i) => <Checks key={i} legend={gs.length > 1 ? `กลุ่มที่ ${i + 1}` : "ใครอนุมัติได้"} value={g} onChange={(v) => setGs(gs.map((x, j) => (j === i ? v : x)))} />)}
-    {gs.length < 3 && <BigButton variant="outline" onClick={() => setGs([...gs, []])}>เพิ่มกลุ่มที่ต้องผ่านด้วย</BigButton>}
-    <BigButton disabled={busy || !gs.some((g) => g.length)} onClick={() => onSave(gs.filter((g) => g.length))}>บันทึก</BigButton></>;
 }
 function MemberForm({ m, isNew, busy, onSave, onRemove }: { m: Member; isNew?: boolean; busy: boolean; onSave: (x: { roles: string[]; isAdmin: boolean }) => void; onRemove: () => void }) {
   const [roles, setRoles] = useState(m.roles), [isAdmin, setAdmin] = useState(m.isAdmin);

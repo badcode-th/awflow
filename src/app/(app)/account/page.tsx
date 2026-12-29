@@ -1,8 +1,10 @@
 "use client";
 import { useState } from "react";
 import { toast } from "sonner";
-import { BigButton, PageHead } from "@/components/bits";
+import { BigButton, Head, PageHead, Panel } from "@/components/bits";
+import { Delegations } from "@/components/delegations";
 import { Field } from "@/components/login-form";
+import { MyMachines } from "@/components/my-machines";
 import { post } from "@/lib/api";
 
 export default function Page() {
@@ -19,14 +21,17 @@ export default function Page() {
   }
   return (
     <>
-      <PageHead title="เปลี่ยนรหัสผ่าน" />
-      <form onSubmit={submit} className="grid max-w-sm gap-4">
+      <PageHead title="บัญชีของฉัน" />
+      <MyMachines />
+      <Delegations />
+      <Panel><Head title="เปลี่ยนรหัสผ่าน" />
+      <form onSubmit={submit} className="mt-4 grid max-w-sm gap-4">
         <Field name="current" label="รหัสผ่านปัจจุบัน" type="password" autoComplete="current-password" />
         <Field name="next" label="รหัสผ่านใหม่ อย่างน้อย 10 ตัว" type="password" minLength={10} autoComplete="new-password" />
         <Field name="again" label="รหัสผ่านใหม่อีกครั้ง" type="password" autoComplete="new-password" />
         {error && <p role="alert" className="text-bad">{error}</p>}
         <BigButton type="submit" className="justify-self-start" disabled={busy}>เปลี่ยนรหัสผ่าน</BigButton>
-      </form>
+      </form></Panel>
     </>
   );
 }

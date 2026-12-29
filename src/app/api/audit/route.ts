@@ -3,7 +3,7 @@ import { requireUser } from "@/server/auth";
 import { sql } from "@/server/db";
 import { handle, HttpError } from "@/server/http";
 
-const topics = new Set<AuditTopic>(["login", "account", "member", "rule", "machine"]);
+const topics = new Set<AuditTopic>(["login", "account", "member", "rule", "machine", "role", "webhook"]);
 const iso = (v: string | null) => {
   if (v === null) return null;
   const d = new Date(v);

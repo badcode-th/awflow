@@ -3,6 +3,8 @@ import { sql, tx } from "@/server/db";
 import { audit } from "@/server/audit";
 import { revokeMachines } from "@/server/access";
 import { handle, HttpError } from "@/server/http";
+import { changeMachineAccepts } from "@/server/machines";
+import { body } from "@/server/http";
 
 export const DELETE = handle(async (_req, { params }: { params: Promise<{ id: string }> }) => {
   const u = await requireUser(), id = (await params).id;
@@ -19,4 +21,9 @@ export const DELETE = handle(async (_req, { params }: { params: Promise<{ id: st
     const [machine] = await q<{ name: string; owner: string | null }>("select m.name,u.name as owner from machines m left join users u on u.id=m.owner_id where m.id=$1", [id]);
     if (result.machines && machine) await audit(q, { action: "machine_revoked", topic: "machine", actorId: u.id, actorName: u.name, target: machine.name, projectId: m.project_id, projectName: project?.name, detail: { owner: machine.owner, reason: "manual" } });
   });
+});
+
+export const PATCH = handle(async (req, { params }: { params: Promise<{ id: string }> }) => {
+  const u = await requireUser(), b = await body<Record<string, unknown>>(req);
+  return changeMachineAccepts((await params).id, u, b.accepts as never);
 });

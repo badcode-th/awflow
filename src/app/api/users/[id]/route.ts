@@ -4,6 +4,7 @@ import { audit } from "@/server/audit";
 import { hashPassword, requireUser } from "@/server/auth";
 import { tx } from "@/server/db";
 import { body, handle, HttpError, text } from "@/server/http";
+import { endDelegationsFor } from "@/server/roles";
 
 type Ctx = { params: Promise<{ id: string }> };
 const adminOnly = async () => {
@@ -72,6 +73,7 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
       const sessions = await q<{ token_hash: string }>("delete from sessions where user_id=$1 returning token_hash", [id]);
       await q("delete from known_devices where user_id=$1", [id]);
       const stopped = await voidPending(q, id, null);
+      await endDelegationsFor(q, id, null);
       const machines = await q<{ id: string }>("select id from machines where owner_id=$1 and revoked_at is null for update", [id]);
       const revoked = await revokeMachines(q, machines.map((m) => m.id));
       for (const machine of revoked.rows) {

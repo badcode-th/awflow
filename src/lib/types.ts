@@ -12,13 +12,15 @@ export interface GateItem {
   canDecide: boolean; mine: boolean;
   /** ทำไมคนที่มีบทบาทตรงถึงกดอนุมัติไม่ได้: เป็นเจ้าของงาน หรือใช้สิทธิ์ของตัวเองกับฉบับนี้ไปแล้ว */
   blocked: "owner" | "used" | null;
-  delivery: { id: string; kind: "approve" | "change"; status: "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; sent_at: string | null; confirmed_at: string | null } | null;
+  /** ชื่อคนที่มอบบทบาทให้ ถ้าคนนี้กดได้เพราะรับมอบเท่านั้น */
+  onBehalfOf: string | null;
+  delivery: { id: string; kind: "approve" | "change"; status: "held" | "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; sent_at: string | null; confirmed_at: string | null } | null;
   machine: string | null; online: boolean; lastSeenAt: string | null;
 }
 export interface GateDetail extends GateItem {
   digest: string; owner: string | null; myRoles: string[]; hasPrevious: boolean; context: string | null;
   docs: { path: string; name: string; text: string; previous: string | null }[];
-  decisions: { serial: number; name: string; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; current: boolean; at: string }[];
+  decisions: { serial: number; name: string; behalf: string | null; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; current: boolean; at: string }[];
 }
 export interface QuestionItem {
   id: string; workId: string; work: string; project: string; projectId: string; demo: boolean;
@@ -26,7 +28,7 @@ export interface QuestionItem {
   askedAt: string; closedAt: string | null; outcome: string | null;
   /** คนที่มีบทบาทในโปรเจกต์ หรือเจ้าของงาน */
   canAnswer: boolean;
-  answer: { id: string; serial: number; name: string; at: string; status: "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null } | null;
+  answer: { id: string; serial: number; name: string; at: string; status: "held" | "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null } | null;
   machine: string | null; online: boolean; lastSeenAt: string | null;
 }
 export interface AnswerInput { key: string; values: string[]; text: string }
@@ -42,19 +44,41 @@ export interface WorkItem {
 export interface WorkEvent extends Omit<SnapshotEvent, "at"> { at: string | null; source: "aidlc" | "connector"; machine: string | null }
 export interface WorkDetail extends WorkItem {
   description: string | null; scope: string | null; phases: WorkSnapshot["phases"]; docs: DocRef[]; openQuestions: string[]; issues: string[];
-  decisions: { serial: number; stage: string; name: string; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; at: string }[];
+  decisions: { serial: number; stage: string; name: string; behalf: string | null; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; at: string }[];
   events: WorkEvent[];
 }
 export interface ProjectItem { id: string; name: string; demo: boolean; isAdmin: boolean; works: WorkItem[] }
 export interface Overview { gates: GateItem[]; works: WorkItem[]; chart: { day: string; approve: number; change: number }[] }
 export interface HistoryItem {
-  serial: number; name: string; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; code: string; at: string;
+  serial: number; name: string; behalf: string | null; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; code: string; at: string;
   gateId: string; stage: string; workId: string; work: string; project: string; demo: boolean; delivery: string | null; confirmedAt: string | null;
 }
+/** ใครส่งอะไรเข้า agent ในเครื่องนี้ได้ choices คือกดเลือกได้แต่ข้อความพิมพ์เองต้องให้เจ้าของเครื่องดูก่อน */
+export type Accepts = "all" | "choices" | "ask";
+export interface MyMachine { id: string; name: string; project: string; online: boolean; lastSeenAt: string | null; accepts: Accepts }
+/** ข้อความที่รอเจ้าของเครื่องกดยอมให้ส่ง */
+export interface HeldItem { id: string; type: "delivery" | "answer"; from: string; message: string; work: string; project: string; machine: string; at: string; href: string }
+export interface MyMachines { machines: MyMachine[]; held: HeldItem[] }
+export interface Delegation {
+  id: string; from: { id: string; name: string }; to: { id: string; name: string }; project: { id: string; name: string };
+  startsAt: string; endsAt: string; endedAt: string | null; state: "upcoming" | "active" | "ended";
+}
+export interface MyDelegations {
+  given: Delegation[]; received: Delegation[];
+  /** โปรเจกต์ที่ฉันมีบทบาท และคนที่มอบให้ได้ */
+  projects: { id: string; name: string; roles: string[]; people: { id: string; name: string }[] }[];
+}
+/** กฎกลาง: โปรเจกต์เพิ่มความเข้มได้ แต่ลดไม่ได้ */
+export interface OrgRules { rules: Rule[]; lockOwner: boolean; lockRoles: boolean }
+export interface Notice { id: string; kind: "gate" | "question" | "held" | "failed" | "changed" | "delegated"; body: string; href: string; at: string; readAt: string | null }
+export interface Notices { unread: number; items: Notice[] }
+export interface Webhook { id: string; url: string; events: WebhookEvent[]; enabled: boolean; lastAt: string | null; lastError: string | null }
+export type WebhookEvent = "gate.opened" | "gate.closed" | "question.opened" | "delivery.failed";
 export interface MachineItem { id: string; name: string; owner: string | null; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean }
 export interface StatusView { stuck: GateItem[]; machines: MachineItem[] }
 export interface ProjectAdmin {
   id: string; name: string; demo: boolean; rules: Rule[]; policy: ApprovalPolicy;
+  org: OrgRules; webhooks: Webhook[];
   members: { id: string; name: string; username: string; isAdmin: boolean; roles: string[]; disabled: boolean; machines: number }[];
   others: { id: string; name: string; username: string }[]; machines: MachineItem[];
 }
@@ -75,13 +99,14 @@ export interface AccountDetail extends AccountItem {
 }
 export interface DisableResult { sessions: number; machines: number; stopped: number; tookOver: string[] }
 
-export type AuditTopic = "login" | "account" | "member" | "rule" | "machine";
+export type AuditTopic = "login" | "account" | "member" | "rule" | "machine" | "role" | "webhook";
 export type AuditAction =
   | "login" | "login_failed" | "logout"
   | "account_created" | "account_updated" | "account_disabled" | "account_enabled" | "password_changed" | "password_reset"
   | "project_created" | "member_added" | "member_updated" | "member_removed"
-  | "rule_updated" | "policy_updated"
-  | "machine_paired" | "machine_revoked";
+  | "rule_updated" | "policy_updated" | "org_rules_updated"
+  | "machine_paired" | "machine_revoked" | "machine_accepts" | "message_released" | "message_declined"
+  | "delegation_created" | "delegation_ended" | "webhook_created" | "webhook_updated" | "webhook_deleted";
 export interface AuditItem {
   id: number; at: string; actorId: string | null; actor: string; topic: AuditTopic; action: AuditAction;
   /** ชื่อคน เครื่อง หรือรหัสขั้น (slug) ที่ถูกกระทำ เก็บเป็นข้อความเพื่อให้อ่านได้แม้ของจริงเปลี่ยนชื่อไปแล้ว */

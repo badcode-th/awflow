@@ -3,8 +3,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, FolderOpen, KeyRound, ScrollText, Users, History, House, ChevronDown, LogOut, ShieldCheck, SquareCheckBig, type LucideIcon } from "lucide-react";
+import { Activity, FolderOpen, KeyRound, ScrollText, Users, Scale, History, House, ChevronDown, LogOut, ShieldCheck, SquareCheckBig, type LucideIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Bell } from "@/components/bell";
 import { Logo } from "@/components/logo";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
@@ -37,12 +38,13 @@ export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
               <SelectContent>{Object.entries(names).map(([id, n]) => <SelectItem key={id} value={id} className="min-h-10 text-base">{n}</SelectItem>)}</SelectContent>
             </Select>
             <span className={`ml-auto text-sm max-md:sr-only ${projects.isError ? "text-bad" : "text-muted-foreground"}`}>{projects.isError ? "ติดต่อระบบไม่ได้ " : ""}{projects.dataUpdatedAt ? `ล่าสุด ${fmtTime(new Date(projects.dataUpdatedAt).toISOString())}` : ""}</span>
+            <Bell />
             <DropdownMenu>
               <DropdownMenuTrigger className=" flex min-h-11 items-center gap-1.5 rounded-md px-2 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
                 <span className="max-w-32 truncate">{me.name}</span><ChevronDown className="size-4 text-muted-foreground" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-44">
-                <DropdownMenuItem className="min-h-10 text-base" render={<Link href="/account" />}><KeyRound />เปลี่ยนรหัสผ่าน</DropdownMenuItem>
+                <DropdownMenuItem className="min-h-10 text-base" render={<Link href="/account" />}><KeyRound />บัญชีของฉัน</DropdownMenuItem>
                 <DropdownMenuItem className="min-h-10 text-base" onClick={async () => { await post("/auth/logout"); router.replace("/login"); router.refresh(); }}><LogOut />ออกจากระบบ</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -67,7 +69,7 @@ function Menu({ settings, system }: { settings: string | null; system: boolean }
         <Group items={[["/", "ภาพรวม", House], ["/inbox", "รออนุมัติ", SquareCheckBig, mine], ["/projects", "โปรเจกต์", FolderOpen], ["/history", "ประวัติการอนุมัติ", History]]} />
         {(settings || system) && <Group label="ผู้ดูแล" items={[
           ...(settings ? [["/status", "สถานะระบบ", Activity, status.data?.stuck.length], [`/settings/${settings}`, "สิทธิ์และเครื่อง", ShieldCheck]] satisfies Item[] : []),
-          ...(system ? [["/people", "บัญชีผู้ใช้", Users], ["/audit", "บันทึกตรวจสอบ", ScrollText]] satisfies Item[] : []),
+          ...(system ? [["/people", "บัญชีผู้ใช้", Users], ["/org", "กฎกลาง", Scale], ["/audit", "บันทึกตรวจสอบ", ScrollText]] satisfies Item[] : []),
         ]} />}
       </SidebarContent>
     </Sidebar>

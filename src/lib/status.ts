@@ -13,6 +13,7 @@ export function gateLabel(g: GateItem): Label {
   }
   const word = d?.kind === "change" ? "ขอแก้ไขแล้ว" : "อนุมัติแล้ว";
   if (d?.status === "failed") return { text: "agent ยังไม่ได้รับ", tone: "bad" };
+  if (d?.status === "held") return { text: `${word} รอเจ้าของเครื่อง`, tone: "plain" };
   if (d?.status === "sent") return { text: "ส่งแล้ว รอ agent", tone: "info" };
   if (d?.status === "queued") return { text: g.online ? `${word} กำลังส่ง` : `${word} รอเครื่องออนไลน์`, tone: g.online ? "info" : "plain" };
   if (g.mine) return { text: "รอคุณอนุมัติ", tone: "wait" };

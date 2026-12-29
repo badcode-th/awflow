@@ -5,6 +5,10 @@ import { newId, type User } from "./auth";
 import { json, sql, tx, type Sql } from "./db";
 import { HttpError } from "./http";
 import { WORK_OWNER_IDS_SQL } from "./ownership";
+import { shouldHold, TYPED } from "./machines";
+import { notify, readPrefix } from "./notifications";
+import { rolesFor, usedDelegation } from "./roles";
+import { enqueueWebhook } from "./webhooks";
 
 type QuestionRow = {
   id: string; work_id: string; project_id: string; project: string; demo: boolean; type: string;
@@ -40,7 +44,7 @@ const asQuestion = (r: QuestionRow, user: User): QuestionItem => ({
 
 export async function questionItems(user: User) {
   const rows = await sql<QuestionRow>(`${QUESTIONS} where q.closed_at is null order by q.asked_at,q.id`, [user.id]);
-  return rows.map((r) => asQuestion(r, user));
+  return Promise.all(rows.map(async (r) => { const roles = await rolesFor(sql, r.project_id, user.id); return asQuestion({ ...r, my_roles: roles.effective }, user); }));
 }
 
 export async function questionDetail(user: User, id: string): Promise<QuestionDetail> {
@@ -48,7 +52,7 @@ export async function questionDetail(user: User, id: string): Promise<QuestionDe
   if (!r) throw new HttpError(404, "ไม่พบคำถามนี้ หรือคุณไม่มีสิทธิ์ดู");
   const [given] = await sql<{ items: AnswerInput[] }>(
     "select items from answers where question_id=$1 and (digest=$2 or status='sent') order by created_at desc limit 1", [id, r.digest]);
-  const item = asQuestion(r, user);
+  const item = asQuestion({ ...r, my_roles: (await rolesFor(sql, r.project_id, user.id)).effective }, user);
   return {
     ...item, digest: r.digest, owner: (r.data as WorkSnapshot).owner, context: r.context, items: r.items,
     given: given?.items ?? null,
@@ -63,19 +67,36 @@ export async function syncQuestions(q: Sql, workId: string, w: WorkSnapshot) {
     const [old] = await q<{ id: string; digest: string; version: number; closed_at: Date | null }>(
       "select id,digest,version,closed_at from questions where work_id=$1 and question_key=$2 for update", [workId, item.key]);
     if (!old) {
+      const questionId = newId();
       await q(`insert into questions (id,work_id,question_key,type,stage,unit,digest,context,items,version,asked_at)
         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10)`, [
-        newId(), workId, item.key, item.type, item.stage, item.unit, item.digest, item.context, json(item.items), item.askedAt ?? new Date().toISOString(),
+        questionId, workId, item.key, item.type, item.stage, item.unit, item.digest, item.context, json(item.items), item.askedAt ?? new Date().toISOString(),
       ]);
+      await notifyQuestionWaiters(q, questionId);
+      const [work] = await q<{ project_id: string }>("select project_id from works where id=$1", [workId]);
+      await enqueueWebhook(q, work.project_id, "question.opened", { work: w.label, stage: item.stage, unit: item.unit, href: `/questions/${questionId}` });
       continue;
     }
     if (old.closed_at) {
-      await q("update answers set status='stale',error='คำถามฉบับเดิมปิดไปแล้ว' where question_id=$1 and status in ('queued','sent','failed','confirmed')", [old.id]);
+      const [workInfo] = await q<{ demo: boolean }>("select p.demo from works w join projects p on p.id=w.project_id where w.id=$1", [workId]);
+      if (!workInfo?.demo) {
+        const affected = await q<{ user_id: string }>("select user_id from answers where question_id=$1 and status in ('held','queued','failed')", [old.id]);
+        for (const person of affected) await notify(q, person.user_id, "changed", `${old.id}:${old.digest}`, w.label, `/questions/${old.id}`);
+      }
+      await q("update answers set status='stale',error='คำถามฉบับเดิมปิดไปแล้ว' where question_id=$1 and status in ('held','queued','sent','failed','confirmed')", [old.id]);
+      await readPrefix(q, "question", `${old.id}:`);
       await q(`update questions set type=$2,stage=$3,unit=$4,digest=$5,context=$6,items=$7,version=version+1,asked_at=$8,closed_at=null,outcome=null where id=$1`, [
         old.id, item.type, item.stage, item.unit, item.digest, item.context, json(item.items), item.askedAt ?? new Date().toISOString(),
       ]);
     } else if (old.digest !== item.digest) {
-      await q("update answers set status='stale',error='คำถามเปลี่ยนหลังจากตอบ' where question_id=$1 and status in ('queued','failed')", [old.id]);
+      const [workInfo] = await q<{ demo: boolean }>("select p.demo from works w join projects p on p.id=w.project_id where w.id=$1", [workId]);
+      if (!workInfo?.demo) {
+        const affected = await q<{ user_id: string }>("select user_id from answers where question_id=$1 and status in ('held','queued','failed')", [old.id]);
+        for (const person of affected) await notify(q, person.user_id, "changed", `${old.id}:${old.digest}`, w.label, `/questions/${old.id}`);
+      }
+      await q("update answers set status='stale',error='คำถามเปลี่ยนหลังจากตอบ' where question_id=$1 and status in ('held','queued','failed')", [old.id]);
+      await readPrefix(q, "question", `${old.id}:`);
+      await notifyQuestionWaiters(q, old.id);
       await q(`update questions set type=$2,stage=$3,unit=$4,digest=$5,context=$6,items=$7,version=version+1,asked_at=$8 where id=$1`, [
         old.id, item.type, item.stage, item.unit, item.digest, item.context, json(item.items), item.askedAt ?? new Date().toISOString(),
       ]);
@@ -94,7 +115,8 @@ export async function syncQuestions(q: Sql, workId: string, w: WorkSnapshot) {
     await q(`update answers set status=case when $2='answered' then 'confirmed' else 'stale' end,
         confirmed_at=case when $2='answered' then coalesce($3::timestamptz,now()) end,
         error=case when $2='answered' then null else 'คำถามปิดไปแล้วโดย agent' end
-      where question_id=$1 and status in ('queued','sent','failed','confirmed')`, [old.id, outcome, closed?.at ?? null]);
+      where question_id=$1 and status in ('held','queued','sent','failed','confirmed')`, [old.id, outcome, closed?.at ?? null]);
+    await readPrefix(q, "question", `${old.id}:`);
   }
 }
 
@@ -106,6 +128,18 @@ export function answerMessage(items: SnapshotQuestionItem[], answers: AnswerInpu
   });
   const ref = `(บันทึกอ้างอิง ไม่ต้องทำอะไรกับบรรทัดนี้: ${name} ตอบผ่านเว็บของทีม รายการ ${serial})`;
   return `${lines.join("\n")}\n\n${ref}`;
+}
+
+async function notifyQuestionWaiters(q: Sql, questionId: string) {
+  const [question] = await q<QuestionRow & { demo: boolean; answered: boolean }>(`select q.*,w.project_id,p.demo,w.data,w.data->>'label' as work,${WORK_OWNER_IDS_SQL} as owner_ids,
+      exists (select 1 from answers a where a.question_id=q.id and a.status in ('held','queued','sent','failed','confirmed')) as answered
+    from questions q join works w on w.id=q.work_id join projects p on p.id=w.project_id where q.id=$1`, [questionId]);
+  if (!question || question.demo || question.closed_at) return;
+  if (question.answered) return readPrefix(q, "question", `${questionId}:`);
+  const members = await q<{ user_id: string }>("select m.user_id from members m join users u on u.id=m.user_id where m.project_id=$1 and u.disabled_at is null", [question.project_id]);
+  for (const { user_id } of members) {
+    if (question.owner_ids.includes(user_id) || (await rolesFor(q, question.project_id, user_id)).effective.length) await notify(q, user_id, "question", `${questionId}:${question.version}`, question.work, `/questions/${questionId}`);
+  }
 }
 
 const isText = (x: unknown): x is string => typeof x === "string";
@@ -143,16 +177,22 @@ export async function answerQuestion(id: string, user: User, digest: string, raw
     const [question] = await q<QuestionRow & { owner_ids: string[] }>(`select q.*,w.project_id,w.data,w.data->>'label' as work,${WORK_OWNER_IDS_SQL} as owner_ids
       from questions q join works w on w.id=q.work_id where q.id=$1 for update of q`, [id]);
     if (!current || current.disabled_at || !member || !question) throw new HttpError(404, "ไม่พบคำถามนี้ หรือคุณไม่มีสิทธิ์ดู");
-    if (!member.roles.length && !question.owner_ids.includes(user.id)) throw new HttpError(403, "คุณตอบคำถามของโปรเจกต์นี้ไม่ได้");
+    const roleContext = await rolesFor(q, ref.project_id, user.id);
+    if (!roleContext.effective.length && !question.owner_ids.includes(user.id)) throw new HttpError(403, "คุณตอบคำถามของโปรเจกต์นี้ไม่ได้");
     if (question.closed_at) throw new HttpError(409, "คำถามปิดไปแล้ว", "closed");
     if (question.digest !== digest) throw new HttpError(409, "คำถามเปลี่ยนไปแล้ว อ่านใหม่ก่อนตอบ", "changed");
-    const [live] = await q("select 1 from answers where question_id=$1 and status in ('queued','sent','failed','confirmed')", [id]);
+    const [live] = await q("select 1 from answers where question_id=$1 and status in ('held','queued','sent','failed','confirmed')", [id]);
     if (live) throw new HttpError(409, "มีคนตอบคำถามนี้แล้ว", "decided");
     const answers = validateAnswers(question.items, rawAnswers);
-    const answerId = newId();
-    const [row] = await q<{ serial: number }>(`insert into answers (id,question_id,user_id,user_name,digest,items,message)
-      values ($1,$2,$3,$4,$5,$6,'') returning serial`, [answerId, id, user.id, current.name, question.digest, json(answers)]);
-    await q("update answers set message=$2 where id=$1", [answerId, answerMessage(question.items, answers, current.name, row.serial)]);
+    const answerId = newId(), textJob = answers.some((a) => a.text.length > 0), delegation = usedDelegation(roleContext, roleContext.effective);
+    const [machine] = await q<{ owner_id: string | null; accepts: "all" | "choices" | "ask"; name: string | null }>("select m.owner_id,m.accepts,m.name from questions q join works w on w.id=q.work_id left join machines m on m.id=w.session_machine_id where q.id=$1", [id]);
+    const held = shouldHold(machine?.accepts ?? "all", machine?.owner_id ?? null, user.id, textJob);
+    const [row] = await q<{ serial: number }>(`insert into answers (id,question_id,user_id,user_name,digest,items,message,status,behalf_of,behalf_id)
+      values ($1,$2,$3,$4,$5,$6,'',$7,$8,$9) returning serial`, [answerId, id, user.id, current.name, question.digest, json(answers), held ? "held" : "queued", delegation?.name ?? null, delegation?.id ?? null]);
+    const answerText = answerMessage(question.items, answers, `${current.name}${delegation ? ` แทน ${delegation.name}` : ""}`, row.serial);
+    await q("update answers set message=$2 where id=$1", [answerId, answerText]);
+    if (held && machine?.owner_id && machine.owner_id !== user.id) await notify(q, machine.owner_id, "held", answerId, `${current.name}, ${question.work}`, "/account#held");
+    await notifyQuestionWaiters(q, id);
     return { serial: row.serial };
   });
 }
@@ -164,13 +204,16 @@ export async function retryAnswer(id: string, user: User) {
     await q("select id from projects where id=$1 for update", [ref.project_id]);
     await q("select id from users where id=$1 for update", [user.id]);
     const [member] = await q<{ roles: string[] }>("select roles from members where project_id=$1 and user_id=$2 for update", [ref.project_id, user.id]);
-    const [answer] = await q<{ id: string; status: string; closed_at: Date | null; session_machine_id: string | null; owner_ids: string[] }>(`select a.id,a.status,q.closed_at,w.session_machine_id,${WORK_OWNER_IDS_SQL} as owner_ids
-      from answers a join questions q on q.id=a.question_id join works w on w.id=q.work_id where a.id=$1 for update of a`, [id]);
+    const [answer] = await q<{ id: string; status: string; closed_at: Date | null; session_machine_id: string | null; owner_ids: string[]; machine_owner_id: string | null; machine_accepts: "all" | "choices" | "ask" | null; user_id: string; user_name: string; work: string; typed: boolean; allowed_by: string | null }>(`select a.id,a.status,a.user_id,a.user_name,a.allowed_by,w.data->>'label' as work,${TYPED} as typed,q.closed_at,w.session_machine_id,${WORK_OWNER_IDS_SQL} as owner_ids,m.owner_id as machine_owner_id,m.accepts as machine_accepts
+      from answers a join questions q on q.id=a.question_id join works w on w.id=q.work_id left join machines m on m.id=w.session_machine_id where a.id=$1 for update of a`, [id]);
     if (!member) throw new HttpError(404, "ไม่พบรายการนี้");
-    if (!member.roles.length && !answer?.owner_ids.includes(user.id)) throw new HttpError(409, "ส่งซ้ำไม่ได้ รายการนี้ไม่ได้ค้างอยู่แล้ว หรือคุณไม่มีสิทธิ์");
+    if (!(await rolesFor(q, ref.project_id, user.id)).effective.length && !answer?.owner_ids.includes(user.id)) throw new HttpError(409, "ส่งซ้ำไม่ได้ รายการนี้ไม่ได้ค้างอยู่แล้ว หรือคุณไม่มีสิทธิ์");
     if (!answer || answer.closed_at || answer.status !== "failed") throw new HttpError(409, "ส่งซ้ำไม่ได้ รายการนี้ไม่ได้ค้างอยู่แล้ว หรือคุณไม่มีสิทธิ์");
     const [revoked] = answer.session_machine_id ? await q("select 1 from machines where id=$1 and revoked_at is not null", [answer.session_machine_id]) : [];
     if (revoked) throw new HttpError(409, "เครื่องเดิมถูกยกเลิกแล้ว จับคู่เครื่องใหม่ก่อน");
-    await q("update answers set status='queued',error=null where id=$1", [id]);
+    // เจ้าของเครื่องกดส่งใหม่เองก็คือยอมให้ส่ง
+    const held = user.id !== answer.machine_owner_id && shouldHold(answer.machine_accepts ?? "all", answer.machine_owner_id, answer.user_id, answer.typed, answer.allowed_by);
+    await q("update answers set status=$2,error=null,allowed_by=case when $3 then $4 else allowed_by end where id=$1", [id, held ? "held" : "queued", user.id === answer.machine_owner_id, user.id]);
+    if (held) await notify(q, answer.machine_owner_id!, "held", id, `${answer.user_name}, ${answer.work}`, "/account#held");
   });
 }

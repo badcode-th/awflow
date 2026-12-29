@@ -1,11 +1,12 @@
-import { ROLES, requirementsFor, STAGE_SLUGS, type Rule } from "@/lib/stages";
+import { effectiveRequirements, ROLES, STAGE_SLUGS, type Rule } from "@/lib/stages";
 import { revokeMachines, voidPending } from "@/server/access";
 import { audit } from "@/server/audit";
 import { requireProjectAdmin, requireUser } from "@/server/auth";
-import { deliverIfComplete } from "@/server/core";
+import { deliverIfComplete, notifyGateWaiters } from "@/server/core";
 import { json, tx } from "@/server/db";
 import { body, handle, HttpError } from "@/server/http";
 import { projectAdmin } from "@/server/views";
+import { endDelegationsFor } from "@/server/roles";
 
 type Ctx = { params: Promise<{ id: string }> };
 const isRole = (r: unknown): r is string => (ROLES as readonly unknown[]).includes(r);
@@ -22,7 +23,8 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
   if (b.policy && (typeof b.policy.ownerCanApprove !== "boolean" || typeof b.policy.oneManyRoles !== "boolean")) throw new HttpError(400, "นโยบายไม่ถูกต้อง");
   if (b.member && (!Array.isArray(b.member.roles) || !b.member.roles.every(isRole) || typeof b.member.isAdmin !== "boolean")) throw new HttpError(400, "บทบาทไม่ถูกต้อง");
   return tx(async (q) => {
-    const [p] = await q<{ id: string; name: string; rules: Rule[]; owner_can_approve: boolean; one_many_roles: boolean }>("select id,name,rules,owner_can_approve,one_many_roles from projects where id=$1 for update", [id]);
+    await q("select id from projects where id=$1 for update", [id]);
+    const [p] = await q<{ id: string; name: string; rules: Rule[]; owner_can_approve: boolean; one_many_roles: boolean; demo: boolean; org_rules: Rule[]; lock_owner: boolean; lock_roles: boolean }>("select p.id,p.name,p.rules,p.owner_can_approve,p.one_many_roles,p.demo,coalesce(os.rules,'[]') as org_rules,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles from projects p left join org_settings os on os.id=true where p.id=$1", [id]);
     if (!p) throw new HttpError(404, "ไม่พบโปรเจกต์นี้");
     if (b.member) await q("select id from users where id=any($1::text[]) order by id for update", [[u.id, b.member.userId]]);
     const [actor] = await q<{ disabled_at: Date | null }>("select disabled_at from users where id=$1", [u.id]);
@@ -31,14 +33,15 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
     }
     const [actorMember] = await q<{ is_admin: boolean }>("select is_admin from members where project_id=$1 and user_id=$2", [id, u.id]);
     if (!actor || actor.disabled_at || !actorMember?.is_admin) throw new HttpError(403, "เฉพาะผู้ดูแลโปรเจกต์เท่านั้น");
+    if (!p.demo && b.policy && (b.policy.ownerCanApprove && !p.owner_can_approve && p.lock_owner || b.policy.oneManyRoles && !p.one_many_roles && p.lock_roles)) throw new HttpError(403, "กฎกลางไม่ให้ปิดข้อนี้");
     let changed = false;
     if (b.rule) {
       const rules = [...p.rules.filter((r) => r.stage !== b.rule!.stage), b.rule];
-      const beforeRequirements = requirementsFor(b.rule.stage, p.rules), afterRequirements = requirementsFor(b.rule.stage, rules);
+      const beforeRequirements = effectiveRequirements(b.rule.stage, p.rules, p.org_rules, p.demo), afterRequirements = effectiveRequirements(b.rule.stage, rules, p.org_rules, p.demo);
       if (JSON.stringify(beforeRequirements) !== JSON.stringify(afterRequirements)) {
         await q("update projects set rules=$2 where id=$1", [id, json(rules)]);
         await q(`update gates g set requirements=$3 from works w where w.id=g.work_id and w.project_id=$1 and g.stage=$2 and g.closed_at is null
-          and not exists (select 1 from decisions d where d.gate_id=g.id and d.digest=g.digest and d.voided_at is null)`, [id, b.rule.stage, json(requirementsFor(b.rule.stage, rules))]);
+          and not exists (select 1 from decisions d where d.gate_id=g.id and d.digest=g.digest and d.voided_at is null)`, [id, b.rule.stage, json(afterRequirements)]);
         await audit(q, { action: "rule_updated", topic: "rule", actorId: u.id, actorName: u.name, target: b.rule.stage, projectId: id, projectName: p.name, detail: { before: beforeRequirements, after: afterRequirements } });
         changed = true;
       }
@@ -59,6 +62,7 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
           where mm.project_id=$1 and mm.is_admin and uu.disabled_at is null and mm.user_id<>$2`, [id, m.userId]);
         if (!remain || remain.n < 1) throw new HttpError(409, "ต้องมีผู้ดูแลโปรเจกต์ที่เปิดใช้งานเหลืออย่างน้อยหนึ่งคน");
         const stopped = await voidPending(q, m.userId, id);
+        await endDelegationsFor(q, m.userId, id);
         const machines = await q<{ id: string }>("select id from machines where project_id=$1 and owner_id=$2 and revoked_at is null for update", [id, m.userId]);
         const revoked = await revokeMachines(q, machines.map((x) => x.id));
         for (const machine of revoked.rows) {
@@ -81,7 +85,7 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
     }
     if (changed) {
       const gates = await q<{ id: string }>("select g.id from gates g join works w on w.id=g.work_id where w.project_id=$1 and g.closed_at is null", [id]);
-      for (const gate of gates) await deliverIfComplete(q, gate.id);
+      for (const gate of gates) { await deliverIfComplete(q, gate.id); await notifyGateWaiters(q, gate.id); }
     }
     return { ok: true };
   });

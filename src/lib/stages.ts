@@ -38,3 +38,20 @@ const DEFAULTS: Record<string, Requirement[]> = {
 export function requirementsFor(stage: string, rules: Rule[]): Requirement[] {
   return rules.find((r) => r.stage === stage)?.requirements ?? DEFAULTS[stage] ?? TL;
 }
+
+/** Apply the organisation floor to a project's groups. Demo projects opt out. */
+export function effectiveRequirements(stage: string, rules: Rule[], orgRules: Rule[] = [], demo = false): Requirement[] {
+  const project = requirementsFor(stage, rules).map((group) => [...new Set(group)]);
+  if (demo) return project;
+  const org = orgRules.find((r) => r.stage === stage)?.requirements ?? [];
+  const result = project.map((group) => [...group]);
+  for (const group of org) {
+    const orgSet = new Set(group);
+    const implied = result.some((candidate) => candidate.every((role) => orgSet.has(role)));
+    if (implied) continue;
+    const superset = result.findIndex((candidate) => orgSet.size < candidate.length && group.every((role) => candidate.includes(role)));
+    if (superset >= 0) result[superset] = [...group];
+    else if (!result.some((candidate) => candidate.length === group.length && candidate.every((role) => orgSet.has(role)))) result.push([...group]);
+  }
+  return result;
+}

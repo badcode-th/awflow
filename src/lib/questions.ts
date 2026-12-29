@@ -13,6 +13,7 @@ export function questionLabel(q: QuestionItem): Label {
   const s = q.answer?.status;
   if (q.closedAt) return q.outcome === "answered" ? { text: "agent รับคำตอบแล้ว", tone: "ok" } : { text: "คำถามปิดแล้ว", tone: "plain" };
   if (s === "failed") return { text: "agent ยังไม่ได้รับคำตอบ", tone: "bad" };
+  if (s === "held") return { text: "ตอบแล้ว รอเจ้าของเครื่อง", tone: "plain" };
   if (s === "sent") return { text: "ส่งแล้ว รอ agent", tone: "info" };
   if (s === "queued") return q.online ? { text: "ตอบแล้ว กำลังส่ง", tone: "info" } : { text: "ตอบแล้ว รอเครื่องออนไลน์", tone: "plain" };
   return { text: "รอคำตอบ", tone: q.canAnswer ? "wait" : "plain" };

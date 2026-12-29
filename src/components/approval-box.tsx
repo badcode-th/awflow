@@ -33,6 +33,7 @@ export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: {
       <Say title={d.kind === "approve" ? "agent ยังไม่ได้รับการอนุมัติ" : "agent ยังไม่ได้รับคำขอแก้ไข"} bad>{d.error}<br />ผลที่คุณกดยังอยู่ ลองส่งอีกครั้ง หรือให้เจ้าของงานพิมพ์ยืนยันในแชต
         <BigButton className="mt-3 w-full" disabled={retry.isPending} onClick={() => retry.mutate()}>ส่งอีกครั้ง</BigButton></Say>
     );
+    if (d?.status === "held") return <Say title={d.kind === "approve" ? "อนุมัติแล้ว รอเจ้าของเครื่อง" : "ขอแก้ไขแล้ว รอเจ้าของเครื่อง"}>เจ้าของเครื่อง {g.machine} ขอดูข้อความก่อนส่งให้ agent<Next /></Say>;
     if (d?.status === "sent") return <Say title="ส่งเข้าแชตแล้ว รอ agent">รอ AI-DLC บันทึกผล</Say>;
     if (d?.status === "queued") return g.online ? <Say title={d.kind === "approve" ? "อนุมัติแล้ว กำลังส่ง" : "ส่งความเห็นแล้ว"}>เครื่อง {g.machine} จะรับไปทำต่อ<Next /></Say>
       : <Say title={d.kind === "approve" ? "อนุมัติแล้ว รอเครื่องออนไลน์" : "ขอแก้ไขแล้ว รอเครื่องออนไลน์"}>{g.demo ? "นี่คือข้อมูลตัวอย่าง จึงไม่มีเครื่องมารับ" : `ติดต่อล่าสุด ${fmtAt(g.lastSeenAt)} เมื่อเปิดเครื่อง agent จะทำต่อเอง`}<Next /></Say>;
@@ -50,6 +51,7 @@ export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: {
     return (
       <div className="grid gap-3">
         {g.blocked === "owner" ? <p>นี่คืองานของคุณ ต้องให้คนอื่นอนุมัติ คุณขอแก้ไขได้</p> : g.blocked === "used" ? <p className="text-ok">คุณอนุมัติแล้ว รอ{waiting}</p> : !g.mine && <p>บทบาทของคุณผ่านแล้ว รอ{waiting}</p>}
+        {g.mine && g.onBehalfOf && <p>คุณกดแทน {g.onBehalfOf}</p>}
         {g.mine && !g.online && !g.demo && <p className="text-[15px] text-wait">เครื่องออฟไลน์อยู่ กดได้เลย agent จะทำต่อเมื่อเครื่องกลับมา</p>}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-1">
           {g.mine && <BigButton className="bg-ok hover:bg-ok/90" disabled={decide.isPending} onClick={() => decide.mutate("approve")}>Approve</BigButton>}
