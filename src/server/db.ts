@@ -171,6 +171,16 @@ const SCHEMA = [
   `alter table org_settings add column if not exists audit_chain_head_id int`,
   `alter table org_settings add column if not exists audit_chain_head_hash text`,
   `alter table org_settings add column if not exists expiry_checked_at timestamptz`,
+  `alter table org_settings add column if not exists require_totp boolean not null default false`,
+  `alter table org_settings add column if not exists allowed_networks jsonb not null default '[]'`,
+  `alter table org_settings add column if not exists audit_keep_days int`,
+  `alter table org_settings add column if not exists audit_retention_checked_at timestamptz`,
+  `alter table org_settings add column if not exists audit_chain_start_hash text`,
+  `alter table users add column if not exists totp_enabled boolean not null default false`,
+  `alter table users add column if not exists totp_secret text`,
+  `alter table users add column if not exists totp_pending_secret text`,
+  `alter table users add column if not exists totp_last_step bigint`,
+  `alter table users add column if not exists totp_recovery_codes jsonb not null default '[]'`,
   `create table if not exists question_forwards (
     id text primary key, question_id text not null references questions(id) on delete cascade,
     question_version int not null default 1, from_id text not null references users(id), from_name text not null,
@@ -185,9 +195,36 @@ const SCHEMA = [
     created_at timestamptz not null default now(), sent_at timestamptz, deleted_at timestamptz)`,
   `create index if not exists doc_comments_gate on doc_comments(gate_id,created_at)`,
   `create index if not exists audit_log_newest on audit_log (id desc)`,
-  `create or replace function reject_audit_log_mutation() returns trigger language plpgsql as $$ begin raise exception 'audit_log is append-only'; end $$`,
+  `create or replace function reject_audit_log_mutation() returns trigger language plpgsql as $$ begin if tg_op = 'DELETE' and current_setting('awflow.audit_retention', true) = 'on' then return old; end if; raise exception 'audit_log is append-only'; end $$`,
   `drop trigger if exists audit_log_immutable on audit_log`,
   `create trigger audit_log_immutable before update or delete on audit_log for each row execute function reject_audit_log_mutation()`,
+  `alter table users add column if not exists email text`,
+  `alter table users add column if not exists email_on boolean not null default true`,
+  `alter table users add column if not exists mail_test_at timestamptz`,
+  `create table if not exists mail_queue (
+    id text primary key, notification_id text unique references notifications(id) on delete cascade,
+    user_id text not null references users(id) on delete cascade, to_email text not null,
+    subject text not null, body text not null, status text not null default 'queued',
+    attempts int not null default 0, next_at timestamptz not null default now(),
+    last_error text, claimed_at timestamptz, created_at timestamptz not null default now())`,
+  `create index if not exists mail_queue_ready on mail_queue(status,next_at,created_at)`,
+  `create table if not exists project_files (
+    project_id text not null references projects(id) on delete cascade, path text not null,
+    sha text not null, type text not null, bytes bytea not null, created_at timestamptz not null default now(),
+    primary key (project_id,path))`,
+  `create index if not exists project_files_sha on project_files(project_id,sha)`,
+  `create table if not exists api_tokens (
+    id text primary key, name text not null, token_hash text not null unique,
+    created_by text not null references users(id), created_at timestamptz not null default now(),
+    last_used_at timestamptz, expires_on date, revoked_at timestamptz, project_ids jsonb)`,
+  `create index if not exists api_tokens_created_by on api_tokens(created_by)`,
+  `create table if not exists api_token_rate_limits (
+    token_id text primary key references api_tokens(id) on delete cascade,
+    window_start timestamptz not null, request_count int not null default 0)`,
+  `create table if not exists rule_sets (
+    id text primary key, name text not null, rules jsonb not null,
+    created_at timestamptz not null default now(), updated_at timestamptz not null default now())`,
+  `create unique index if not exists rule_sets_name_lower on rule_sets (lower(name))`,
 ] as const;
 const SCHEMA_TEXT = SCHEMA.join("\n");
 

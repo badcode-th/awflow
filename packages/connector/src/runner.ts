@@ -4,6 +4,7 @@ import { fileTurnStore, redact, snapshot, type Scan, type TurnStore } from "./sn
 import { scanWiki, wikiBatch, type WikiCache } from "./wiki";
 import type { AgentResult } from "./agent";
 import { say } from "./say";
+import { imageBatch, scanImages, type ImageCache } from "./images";
 
 export interface Deps {
   root: string;
@@ -24,6 +25,9 @@ export class Runner {
   private wikiCache: WikiCache = new Map();
   private wikiManifest = "";
   private wikiNeed = new Set<string>();
+  private imageCache: ImageCache = new Map();
+  private imageManifest = "";
+  private imageNeed = new Set<string>();
   private turns: TurnStore;
   constructor(private d: Deps) { this.turns = d.turns ?? fileTurnStore(); }
 
@@ -43,17 +47,23 @@ export class Runner {
   private async push(): Promise<{ scan: Scan; jobs: DeliveryJob[] }> {
     const scan = await snapshot(this.d.root, { turns: this.turns });
     const wiki = await scanWiki(this.d.root, this.wikiCache).catch(() => null); // อ่านเอกสารไม่ได้ ต้องไม่หยุดการส่งผลอนุมัติ
+    const images = await scanImages(this.d.root, this.imageCache).catch(() => null); // ไฟล์ภาพอ่านไม่ได้ ต้องไม่หยุดการส่งผลอนุมัติ
     const hash = createHash("sha256").update(JSON.stringify(scan.works)).digest("hex");
     const events = this.events;
     this.events = [];
     const manifest = wiki ? JSON.stringify({ files: wiki.files, skipped: wiki.skipped }) : this.wikiManifest;
     const sendWiki = !!wiki && (manifest !== this.wikiManifest || this.wikiNeed.size > 0);
+    const imageManifest = images ? JSON.stringify({ files: images.files, skipped: images.skipped }) : this.imageManifest;
+    const sendImages = !!images && (imageManifest !== this.imageManifest || this.imageNeed.size > 0);
     try {
       const wikiPayload = sendWiki && wiki ? wikiBatch(wiki, this.wikiNeed) : undefined;
-      const res = await this.d.sync({ aidlcVersion: scan.aidlcVersion, works: hash === this.lastHash ? null : scan.works, events, ...(wikiPayload ? { wiki: wikiPayload } : {}) });
+      const imagePayload = sendImages && images ? await imageBatch(this.d.root, images, this.imageNeed) : undefined;
+      const res = await this.d.sync({ aidlcVersion: scan.aidlcVersion, works: hash === this.lastHash ? null : scan.works, events, ...(wikiPayload ? { wiki: wikiPayload } : {}), ...(imagePayload ? { images: imagePayload } : {}) });
       this.lastHash = hash;
       if (sendWiki) this.wikiManifest = manifest;
       if (sendWiki) this.wikiNeed = new Set(res.wikiNeed ?? []);
+      if (sendImages) this.imageManifest = imageManifest;
+      if (sendImages) this.imageNeed = new Set(res.imageNeed ?? []);
       return { scan, jobs: res.jobs };
     } catch (e) {
       this.events = [...events, ...this.events];

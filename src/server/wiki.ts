@@ -2,12 +2,13 @@ import "server-only";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { headings, linksIn, resolveIn } from "@/lib/wiki";
-import type { WikiDoc, WikiHit, WikiIndex, WikiItem } from "@/lib/types";
+import type { WikiDoc, WikiGraph, WikiHit, WikiIndex, WikiItem } from "@/lib/types";
 import type { WikiSync } from "../../packages/connector/src/protocol";
 import { scanWiki } from "../../packages/connector/src/wiki";
 import { redact } from "../../packages/connector/src/redact";
 import { HttpError } from "./http";
 import { sql, tx } from "./db";
+import { imagePaths } from "./images";
 
 const MAX_FILE = 512 * 1024, MAX_FILES = 2000, MAX_TOTAL = 24 * 1024 * 1024;
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -145,10 +146,20 @@ export async function loadDemoWiki(projectId: string) { await syncWiki(projectId
 
 export async function wikiIndex(projectId: string): Promise<WikiIndex> {
   if ((await sql("select 1 from projects where id=$1 and demo and not exists (select 1 from wiki_manifests where project_id=$1)", [projectId])).length) await loadDemoWiki(projectId);
-  const [rows, works, skipped] = await Promise.all([
-    visible(projectId), workMap(projectId), sql<{ skipped: number }>("select coalesce(max(skipped),0)::int as skipped from wiki_manifests where project_id=$1", [projectId]),
+  const [rows, works, skipped, images] = await Promise.all([
+    visible(projectId), workMap(projectId), sql<{ skipped: number }>("select coalesce(max(skipped),0)::int as skipped from wiki_manifests where project_id=$1", [projectId]), imagePaths(projectId),
   ]);
-  return { docs: rows.map((row) => item(row, works)).toSorted((a, b) => a.path.localeCompare(b.path)), skipped: skipped[0]?.skipped ?? 0 };
+  return { docs: rows.map((row) => item(row, works)).toSorted((a, b) => a.path.localeCompare(b.path)), skipped: skipped[0]?.skipped ?? 0, images: images.map((row) => row.path) };
+}
+
+/** เส้นระหว่างเอกสาร คู่เดียวกันนับครั้งเดียว */
+export async function wikiGraph(projectId: string): Promise<WikiGraph> {
+  const seen = new Set<string>(), links: WikiGraph["links"] = [];
+  for (const [to, from] of await backlinksOf(projectId, await visible(projectId))) for (const b of from) {
+    const key = [b.path, to].sort().join("\0");
+    if (!seen.has(key)) { seen.add(key); links.push([b.path, to]); }
+  }
+  return { links };
 }
 
 export async function wikiDoc(projectId: string, path: string): Promise<WikiDoc> {

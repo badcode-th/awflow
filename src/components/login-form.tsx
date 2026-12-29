@@ -6,10 +6,10 @@ import { Logo } from "@/components/logo";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { lang, switchLang, t } from "@/lib/i18n";
-import { post } from "@/lib/api";
+import { ApiError, post } from "@/lib/api";
 
 export function LoginForm({ first }: { first: boolean }) {
-  const [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [error, setError] = useState(""), [busy, setBusy] = useState(false), [step, setStep] = useState(false);
   const router = useRouter();
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -18,7 +18,11 @@ export function LoginForm({ first }: { first: boolean }) {
     try {
       await post(first ? "/auth/setup" : "/auth/login", data);
       router.replace("/"); router.refresh();
-    } catch (err) { setError((err as Error).message); setBusy(false); }
+    } catch (err) {
+      const ask = err instanceof ApiError && err.code === "totp" && !step;
+      if (ask) setStep(true); else setError((err as Error).message);
+      setBusy(false);
+    }
   }
   return (
     <main className="mx-auto min-h-dvh w-full max-w-sm px-4 pt-[18vh] pb-10">
@@ -30,6 +34,7 @@ export function LoginForm({ first }: { first: boolean }) {
           {first && <Field name="name" label={t("ชื่อที่แสดง", "Display name")} autoComplete="name" />}
           <Field name="username" label={t("ชื่อผู้ใช้", "Username")} autoComplete="username" />
           <Field name="password" label={first ? t("รหัสผ่าน อย่างน้อย 10 ตัว", "Password, at least 10 characters") : t("รหัสผ่าน", "Password")} type="password" autoComplete={first ? "new-password" : "current-password"} />
+          {step && <Field name="code" label={t("รหัส 6 หลักจากแอปยืนยันตัวตน หรือรหัสสำรอง", "6-digit code from your authenticator app, or a recovery code")} autoComplete="one-time-code" autoFocus maxLength={40} />}
           {error && <p role="alert" className="text-bad">{error}</p>}
           <BigButton type="submit" disabled={busy}>{first ? t("สร้างบัญชี", "Create account") : t("เข้าสู่ระบบ", "Sign in")}</BigButton>
         </form>

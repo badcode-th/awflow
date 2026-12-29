@@ -1,9 +1,10 @@
 import type { AuditItem, AuditPage, AuditTopic } from "@/lib/types";
 import { requireUser } from "@/server/auth";
-import { sql } from "@/server/db";
+import { tx } from "@/server/db";
+import { retainAudit } from "@/server/audit";
 import { handle, HttpError } from "@/server/http";
 
-const topics = new Set<AuditTopic>(["login", "account", "member", "rule", "machine", "role", "webhook", "work"]);
+const topics = new Set<AuditTopic>(["login", "account", "member", "rule", "machine", "role", "webhook", "work", "token"]);
 const iso = (v: string | null) => {
   if (v === null) return null;
   const d = new Date(v);
@@ -32,8 +33,11 @@ export const GET = handle(async (req): Promise<AuditPage> => {
   if (to) add("at<", to);
   if (before) add("id<", Number(before));
   params.push(limit);
-  const rows = await sql<AuditItem>(`select id,at,actor_id as "actorId",actor_name as actor,topic,action,target,project_id as "projectId",project_name as project,ip,detail
-    from audit_log ${where.length ? `where ${where.join(" and ")}` : ""} order by id desc limit $${params.length}`, params);
-  const actors = await sql<{ id: string; name: string }>(`select distinct on (actor_id) actor_id as id,actor_name as name from audit_log where actor_id is not null order by actor_id,id desc`);
-  return { items: rows, next: rows.length === limit ? rows[rows.length - 1].id : null, actors: actors.toSorted((a, b) => a.name.localeCompare(b.name, "th")) };
+  return tx(async (q) => {
+    await retainAudit(q, user);
+    const rows = await q<AuditItem>(`select id,at::text as at,actor_id as "actorId",actor_name as actor,topic,action,target,project_id as "projectId",project_name as project,ip,detail
+      from audit_log ${where.length ? `where ${where.join(" and ")}` : ""} order by id desc limit $${params.length}`, params);
+    const actors = await q<{ id: string; name: string }>(`select distinct on (actor_id) actor_id as id,actor_name as name from audit_log where actor_id is not null order by actor_id,id desc`);
+    return { items: rows, next: rows.length === limit ? rows[rows.length - 1].id : null, actors: actors.toSorted((a, b) => a.name.localeCompare(b.name, "th")) };
+  });
 });

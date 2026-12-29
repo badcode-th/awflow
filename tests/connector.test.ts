@@ -1,8 +1,9 @@
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, test, vi } from "vitest";
-import { resumeWithMessage } from "../packages/connector/src/agent";
+import { afterEach, expect, test, vi } from "vitest";
+import { resumeWithMessage, sessionBusy } from "../packages/connector/src/agent";
+import { findChat, said } from "../packages/connector/src/chats";
 import type { DeliveryJob, DeliveryReport } from "../packages/connector/src/protocol";
 import { Runner } from "../packages/connector/src/runner";
 import { parseQuestions, redact, snapshot, type TurnStore } from "../packages/connector/src/snapshot";
@@ -10,6 +11,7 @@ import { blocks } from "../src/components/markdown";
 import { toCsv } from "../src/lib/csv";
 
 const demo = path.join(import.meta.dirname, "../packages/reader/demo/workspace");
+afterEach(() => { vi.unstubAllEnvs(); });
 const tmp = () => mkdtempSync(path.join(tmpdir(), "awflow-test-"));
 
 test("ตัดรหัสลับออกก่อนส่งขึ้นเว็บ", () => {
@@ -168,4 +170,55 @@ test("คำถามจาก engine มีตัวเลือกเป็น
   writeFileSync(audit, `${readFileSync(audit, "utf8")}\n---\n\n## Question Asked\n**Timestamp**: 2099-01-01T00:00:00Z\n**Event**: QUESTION_ASKED\n**Question Id**: eng-1\n**Question Type**: guard-recovery\n**Stage**: user-stories\n**Options**: ["Stop, and wait","Go on"]\n`);
   const q = (await snapshot(dir)).works.find((x) => x.dir === "261115-offline-sync")!.questions.find((x) => x.key === "q:eng-1")!;
   expect(q.items).toEqual([{ key: "answer", title: "agent รอคำตอบ", body: "", multi: false, options: [{ value: "Stop, and wait", label: "Stop, and wait" }, { value: "Go on", label: "Go on" }] }]);
+});
+
+test("คำถามที่ engine ข้ามไปแล้วไม่ค้างบนเว็บ และไม่อ้างว่าตอบแล้วถ้าไม่มีบันทึก", async () => {
+  const setup = () => {
+    const dir = tmp(); cpSync(demo, dir, { recursive: true });
+    const record = path.join(dir, "aidlc/spaces/default/intents/261115-offline-sync"), audit = path.join(record, "audit/demo-host-e2a42eddddfa.md");
+    const append = (row: string) => writeFileSync(audit, `${readFileSync(audit, "utf8")}\n---\n\n${row}`);
+    const ask = (type: string, at = "2099-01-01T00:00:00Z") => append(`## Question Asked\n**Timestamp**: ${at}\n**Event**: QUESTION_ASKED\n**Question Id**: ask-1\n**Question Type**: ${type}\n**Question Chat**: chat-1\n**State Digest**: s1\n**Stage**: user-stories\n**Options**: ["Just me","Several teams or people"]\n`);
+    const turn = (s: number, open: string, chat = "chat-1") => append(`## Human Turn\n**Timestamp**: 2099-01-01T00:00:0${s}Z\n**Event**: HUMAN_TURN\n**Session**: ${chat}\n${open ? `**Open Questions**: ${open}\n` : ""}`);
+    const look = async () => { const w = (await snapshot(dir)).works.find((x) => x.dir === "261115-offline-sync")!; return { open: w.questions.some((x) => x.key === "q:ask-1"), outcome: w.closed.find((x) => x.key === "q:ask-1")?.outcome }; };
+    const marker = (m: object) => { mkdirSync(path.join(record, ".aidlc-engine"), { recursive: true }); writeFileSync(path.join(record, ".aidlc-engine/active-directive.json"), JSON.stringify(m)); };
+    return { append, ask, turn, look, marker };
+  };
+  const a = setup(); a.ask("construction-staffing"); a.turn(1, "ask-1"); a.turn(2, "", "another-chat");
+  expect(await a.look()).toEqual({ open: true, outcome: undefined });
+  a.turn(3, "");
+  expect(await a.look()).toEqual({ open: false, outcome: "closed" });
+
+  const b = setup(); b.ask("construction-staffing"); b.turn(1, "ask-1");
+  b.append("## Unit Ownership Set\n**Timestamp**: 2099-01-01T00:00:02Z\n**Event**: UNIT_OWNERSHIP_SET\n**Mode**: solo\n"); b.turn(3, "");
+  expect(await b.look()).toEqual({ open: false, outcome: "answered" });
+
+  const c = setup(); c.ask("project-type"); c.turn(1, "ask-1"); c.turn(2, "");
+  expect(await c.look()).toEqual({ open: false, outcome: "answered" });
+
+  const past = "2026-12-20T00:00:00Z";
+  const e = setup(); e.ask("construction-staffing", past); e.marker({ version: 2, kind: "ask", ask_type: "construction-staffing" });
+  expect((await e.look()).open).toBe(true);
+  e.marker({ version: 2, kind: "run-stage" });
+  expect(await e.look()).toEqual({ open: false, outcome: "closed" });
+  const f = setup(); f.ask("construction-staffing"); f.marker({ version: 2, kind: "run-stage" });
+  expect((await f.look()).open).toBe(true);
+});
+
+test("แชตของ Codex: หาเจอ อ่านบริบท และส่งข้อความด้วย codex exec resume", async () => {
+  const home = tmp(), id = "01a2c40b-1be8-7773-9092-9e0bf58bc03b", day = path.join(home, "sessions/2026/12/30"), dir = tmp(), bin = path.join(dir, "fake");
+  vi.stubEnv("CODEX_HOME", home); vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(home, "none"));
+  mkdirSync(day, { recursive: true });
+  const row = (role: string, type: string, text: string, at: string) => JSON.stringify({ timestamp: at, type: "response_item", payload: { type: "message", role, content: [{ type, text }] } });
+  writeFileSync(path.join(day, `rollout-2026-12-30T06-03-13-${id}.jsonl`), [row("user", "input_text", "<environment_context>x</environment_context>", "2026-12-30T01:00:00Z"), row("user", "input_text", "start", "2026-12-30T01:00:01Z"), row("assistant", "output_text", "Here is the plan", "2026-12-30T01:00:02Z"), "{half"].join("\n"));
+  expect((await findChat(id))?.agent).toBe("codex");
+  expect(await findChat("../../etc/passwd")).toBeNull();
+  expect((await said(id)).map((x) => [x.role, x.text])).toEqual([["user", "start"], ["assistant", "Here is the plan"]]);
+  expect(await sessionBusy(id)).toBe(true);
+  expect(await sessionBusy(id, -1)).toBe(false);
+  writeFileSync(bin, `#!/bin/sh\ncat > "${dir}/in"\necho "$@" > "${dir}/args"\necho progress >&2\necho done\n`); chmodSync(bin, 0o755);
+  expect(await resumeWithMessage(dir, id, "Approve Plan", { agent: "codex", command: bin, args: ["--sandbox", "workspace-write"], timeoutMs: 20_000 })).toEqual({ ok: true, text: "done" });
+  expect(readFileSync(path.join(dir, "in"), "utf8")).toBe("Approve Plan");
+  expect(readFileSync(path.join(dir, "args"), "utf8").trim()).toBe(`exec --sandbox workspace-write resume ${id} -`);
+  writeFileSync(bin, "#!/bin/sh\ncat >/dev/null\necho broken >&2\nexit 3\n");
+  expect(await resumeWithMessage(dir, id, "x", { agent: "codex", command: bin, args: [], timeoutMs: 20_000 })).toEqual({ ok: false, text: "broken\n" });
 });

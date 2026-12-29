@@ -26,9 +26,13 @@ const address = (value: string) => {
 };
 
 export function forwardedIp(req: Request) {
+  return forwardedIpFromHeaders(req.headers);
+}
+
+export function forwardedIpFromHeaders(headers: Pick<Headers, "get">) {
   const trusted = Number(process.env.AWFLOW_TRUST_PROXY ?? 0);
   if (!Number.isInteger(trusted) || trusted <= 0) return null;
-  const addresses = req.headers.get("x-forwarded-for")?.split(",") ?? [];
+  const addresses = headers.get("x-forwarded-for")?.split(",") ?? [];
   const selected = addresses[addresses.length - trusted];
   return selected === undefined ? null : address(selected);
 }
@@ -41,7 +45,12 @@ export function handle<C>(fn: (req: Request, ctx: C) => Promise<unknown>) {
       if (req.method !== "GET" && origin && new URL(origin).host !== req.headers.get("host")) {
         throw new HttpError(403, "คำขอมาจากเว็บอื่น");
       }
-      return Response.json((await fn(req, ctx)) ?? { ok: true });
+      const result = await fn(req, ctx);
+      // Queue mail only after the mutation has committed and the response is ready.
+      const { scheduleMailSend } = await import("./mail");
+      scheduleMailSend();
+      if (result instanceof Response) return result;
+      return Response.json(result ?? { ok: true });
     } catch (e) {
       if (e instanceof HttpError) return Response.json({ error: e.message, code: e.code }, { status: e.status });
       console.error(e);

@@ -61,7 +61,8 @@ For questions asked in a chat, the connector also sends the agent's last message
 - **Auditors** see every project and the audit log, and cannot change anything.
 - **Accounts can have an end date.** After that day the account is disabled in the same way. At least one admin always has no end date.
 - **Unfinished work** of someone who leaves can be handed to another member on their account page. The new person then counts as an owner too, so they cannot approve that work.
-- **Organisation rules** can sign people out when idle, and ask for the password before every approval.
+- **Organisation rules** can sign people out when idle, ask for the password before every approval, require two-step sign-in, allow only some networks, and set how long the audit log is kept.
+- **Rule sets** hold approval rules that any project can copy. They can be saved to a file and loaded into another awflow.
 - **The audit log** records sign-ins and changes to accounts, roles, rules and machines. It cannot be edited from the app. **Check for tampering** finds entries that were changed or deleted in the database.
 
 ## Settings
@@ -73,6 +74,9 @@ For questions asked in a chat, the connector also sends the agent's last message
 | `AWFLOW_LANG` | `en` or `th` for people who have not chosen. Unset follows each browser |
 | `AWFLOW_AUDIT_STDOUT` | `1` also prints each audit entry as a line of JSON, for a central log |
 | `AWFLOW_URL` | Public address, used for links in notifications |
+| `AWFLOW_SECRET` | At least 32 random characters. Needed for two-step sign-in. Keep it with your backups: without it, nobody with two-step sign-in can enter a code |
+| `AWFLOW_SMTP_URL` | Mail server, such as `smtps://user:password@mail.example.com`. Email also needs `AWFLOW_MAIL_FROM` and `AWFLOW_URL` |
+| `AWFLOW_MAIL_FROM` | Sender address for email |
 | `AWFLOW_TRUST_PROXY` | Number of reverse proxies in front. Needed to record IP addresses. Leave unset without a proxy, because the address can be forged |
 | `AWFLOW_INSECURE_COOKIE` | `1` allows sign-in over plain HTTP. Use only on your own machine |
 | `AWFLOW_WEBHOOK_ALLOW_PRIVATE` | `1` lets webhooks call addresses inside your network |
@@ -92,6 +96,18 @@ With Docker:
 ```bash
 docker compose exec web node recover-admin.mjs USERNAME
 ```
+
+This also turns off two-step sign-in for that account. If the allowed networks lock everyone out, add `--clear-networks`.
+
+## Read data from other programs
+
+An admin creates a token under **Organisation rules**, **API tokens**. It can read projects, work, approvals, questions and the audit log. It cannot approve anything.
+
+```bash
+curl -H "Authorization: Bearer $AWFLOW_TOKEN" "https://awflow.example.com/api/v1/approvals?state=open"
+```
+
+`/api/v1/openapi.json` describes every address and field.
 
 ## Back up and restore
 
@@ -120,13 +136,14 @@ tar -czf awflow-data.tgz -C .data db
 ```
 
 A backup holds password hashes and every synced document. Keep it as safe as the server.
+
 ## Documents
 
-**Documents** opens the Markdown files under `aidlc/` as a wiki: folders, links between pages, pages that link here, headings and search. It is read-only. The files on the developer's machine stay the originals. Everyone in the project can read them.
+**Documents** opens the Markdown files under `aidlc/` as a wiki: folders, links between pages, pages that link here, headings, search and a graph of how pages link. Images in a piece of work's folder are shown too, also on the approval page. It is read-only. The files on the developer's machine stay the originals. Everyone in the project can read them.
 
 ## Limits
 
-- Works with Claude Code only. Tested with AI-DLC 2.12.0.
+- Tested with Claude Code and AI-DLC 2.12.0. The connector can also send to Codex chats, but no approval has been tried with a real Codex agent yet. AI-DLC does not start in Codex until you trust its hooks there: type `/hooks`, then `t`.
 - Sign-in uses passwords. Company sign-in (OIDC, SAML) is not available yet.
 - Code changes are reviewed in your Git host. awflow shows the plan and the summary.
 

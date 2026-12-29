@@ -118,6 +118,25 @@ export class RootFs {
     }
   }
 
+  /** Read bounded binary bytes from a regular file. */
+  async readBytes(rel: string, maxBytes = MAX_DEFAULT): Promise<{ bytes: Buffer; size: number; truncated: boolean; mtimeMs: number }> {
+    const real = await this.resolve(rel);
+    const flags = fsc.O_RDONLY | (process.platform !== "win32" && fsc.O_NOFOLLOW ? fsc.O_NOFOLLOW : 0);
+    const handle = await fs.open(real, flags);
+    try {
+      const st = await handle.stat();
+      if (!st.isFile()) throw new FsGuardError(`not a regular file: ${rel}`, "not-a-file");
+      const toRead = Math.min(st.size, maxBytes), buf = Buffer.alloc(toRead);
+      let offset = 0;
+      while (offset < toRead) {
+        const { bytesRead } = await handle.read(buf, offset, toRead - offset, offset);
+        if (bytesRead === 0) break;
+        offset += bytesRead;
+      }
+      return { bytes: buf.subarray(0, offset), size: st.size, truncated: st.size > maxBytes, mtimeMs: st.mtimeMs };
+    } finally { await handle.close(); }
+  }
+
   async readJson<T = unknown>(rel: string, maxBytes = MAX_DEFAULT): Promise<T> {
     const { text } = await this.readText(rel, maxBytes);
     return parseLenientJson(text) as T;

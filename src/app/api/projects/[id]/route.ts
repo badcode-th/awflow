@@ -1,16 +1,14 @@
-import { effectiveRequirements, STAGE_SLUGS, type Rule } from "@/lib/stages";
+import type { Rule } from "@/lib/stages";
 import { revokeMachines, voidPending } from "@/server/access";
 import { audit } from "@/server/audit";
 import { requireProjectAdmin, requireUser } from "@/server/auth";
-import { deliverIfComplete, notifyGateWaiters } from "@/server/core";
 import { json, tx } from "@/server/db";
 import { body, handle, HttpError } from "@/server/http";
 import { projectAdmin } from "@/server/views";
 import { endDelegationsFor } from "@/server/roles";
+import { applyProjectRule, recheckProjectGates, validRule } from "@/server/project-rules";
 
 type Ctx = { params: Promise<{ id: string }> };
-const validRule = (rule: Rule, roles: Set<string>) => STAGE_SLUGS.includes(rule.stage) && Array.isArray(rule.requirements) && rule.requirements.length > 0 && rule.requirements.every((r) => Array.isArray(r) && r.length > 0 && r.every((role) => typeof role === "string" && roles.has(role)));
-
 export const GET = handle(async (_req, { params }: Ctx) => projectAdmin(await requireUser(), (await params).id));
 
 /** แก้กฎ สมาชิก และนโยบายใน transaction เดียวเพื่อไม่ให้สิทธิ์ค้างครึ่งทาง */
@@ -37,15 +35,7 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
     if (!p.demo && b.policy && (b.policy.ownerCanApprove && !p.owner_can_approve && p.lock_owner || b.policy.oneManyRoles && !p.one_many_roles && p.lock_roles)) throw new HttpError(403, "กฎกลางไม่ให้ปิดข้อนี้");
     let changed = false;
     if (b.rule) {
-      const rules = [...p.rules.filter((r) => r.stage !== b.rule!.stage), b.rule];
-      const beforeRequirements = effectiveRequirements(b.rule.stage, p.rules, p.org_rules, p.demo, p.role_renames), afterRequirements = effectiveRequirements(b.rule.stage, rules, p.org_rules, p.demo, p.role_renames);
-      if (JSON.stringify(beforeRequirements) !== JSON.stringify(afterRequirements)) {
-        await q("update projects set rules=$2 where id=$1", [id, json(rules)]);
-        await q(`update gates g set requirements=$3 from works w where w.id=g.work_id and w.project_id=$1 and g.stage=$2 and g.closed_at is null
-          and not exists (select 1 from decisions d where d.gate_id=g.id and d.digest=g.digest and d.voided_at is null)`, [id, b.rule.stage, json(afterRequirements)]);
-        await audit(q, { action: "rule_updated", topic: "rule", actorId: u.id, actorName: u.name, target: b.rule.stage, projectId: id, projectName: p.name, detail: { before: beforeRequirements, after: afterRequirements } });
-        changed = true;
-      }
+      changed = await applyProjectRule(q, p, b.rule, u);
     }
     if (b.policy && (b.policy.ownerCanApprove !== p.owner_can_approve || b.policy.oneManyRoles !== p.one_many_roles)) {
       await q("update projects set owner_can_approve=$2,one_many_roles=$3 where id=$1", [id, b.policy.ownerCanApprove, b.policy.oneManyRoles]);
@@ -86,8 +76,7 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
       }
     }
     if (changed) {
-      const gates = await q<{ id: string }>("select g.id from gates g join works w on w.id=g.work_id where w.project_id=$1 and g.closed_at is null", [id]);
-      for (const gate of gates) { await deliverIfComplete(q, gate.id); await notifyGateWaiters(q, gate.id); }
+      await recheckProjectGates(q, id);
     }
     return { ok: true };
   });

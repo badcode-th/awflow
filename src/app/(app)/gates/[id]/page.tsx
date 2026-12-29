@@ -7,6 +7,7 @@ import { AiReview } from "@/components/ai-review";
 import { ApprovalBox } from "@/components/approval-box";
 import { DemoTag, Load, Meta, PageHead, Panel } from "@/components/bits";
 import { CommentedDoc } from "@/components/commented-doc";
+import { Images } from "@/components/images";
 import { Doc, DocDiff } from "@/components/markdown";
 import { api } from "@/lib/api";
 import { latestReview } from "@/lib/review";
@@ -46,6 +47,7 @@ function Review({ latest }: { latest: GateDetail }) {
         <Panel className="rounded-md border px-5 py-6 md:px-8 md:py-7">
           {latest.context && <details className="mb-6 border-y"><summary className="min-h-11 cursor-pointer py-2.5">{t("ข้อความจาก agent ตอนที่ถาม", "What the agent said when it asked")}</summary><div className="pb-5"><Doc text={latest.context} /></div></details>}
           {latest.kind !== "plan" && CODE_STAGES.has(latest.stage) && <p className="mb-6 text-wait">{t("ที่นี่มีแค่เอกสารสรุป ดูโค้ดใน merge request ก่อนอนุมัติ", "Only the summary is here. Read the code in the merge request before you approve")}</p>}
+          <Images project={latest.projectId} images={latest.images} />
           {review && <AiReview review={review} />}
           {!doc && <p className="text-muted-foreground">{t("ขั้นนี้ไม่มีเอกสารให้อ่าน ถามเจ้าของงานก่อนอนุมัติ", "This stage has no documents. Ask the owner before you approve")}</p>}
           {changed && doc.previous && <button type="button" className="mb-4 min-h-11 text-[15px] text-muted-foreground underline underline-offset-3" onClick={() => setPlain(!plain)}>{plain ? t("แสดงส่วนที่เปลี่ยน", "Show changes") : t("ดูฉบับเต็มและใส่ความเห็น", "Show full text and comment")}</button>}

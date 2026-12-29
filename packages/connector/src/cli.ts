@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import type { DeliveryReport, SyncRequest, SyncResponse } from "./protocol";
 import { resumeWithMessage, sessionBusy } from "./agent";
 import { Runner } from "./runner";
+import { findChat } from "./chats";
 import { say } from "./say";
 
 const HELP = say(`ตัวเชื่อม awflow
@@ -16,6 +17,7 @@ const HELP = say(`ตัวเชื่อม awflow
 
 ตัวเลือก
   --claude-args "..."   ตัวเลือกเพิ่มให้ claude เช่น "--model sonnet" (ค่าเริ่มต้น --permission-mode acceptEdits)
+  --codex-args "..."    ตัวเลือกเพิ่มให้ codex exec (ค่าเริ่มต้น --sandbox workspace-write)
   --interval 3          วินาทีระหว่างการตรวจ
 `, `awflow connector
 
@@ -26,6 +28,7 @@ Run it in the project folder that has aidlc/, or pass --dir /path/to/workspace
 
 Options
   --claude-args "..."   extra options for claude, such as "--model sonnet" (default --permission-mode acceptEdits)
+  --codex-args "..."    extra options for codex exec (default --sandbox workspace-write)
   --interval 3          seconds between checks
 `);
 interface Conf { url: string; token: string; name: string }
@@ -46,7 +49,7 @@ async function call<T>(url: string, body: unknown, token?: string): Promise<T> {
 async function main() {
   const { positionals: [cmd], values: v } = parseArgs({
     allowPositionals: true,
-    options: { url: { type: "string" }, code: { type: "string" }, dir: { type: "string" }, name: { type: "string" }, "claude-args": { type: "string" }, interval: { type: "string" } },
+    options: { url: { type: "string" }, code: { type: "string" }, dir: { type: "string" }, name: { type: "string" }, "claude-args": { type: "string" }, "codex-args": { type: "string" }, interval: { type: "string" } },
   });
   const root = path.resolve(v.dir ?? process.cwd());
   if ((cmd === "pair" || cmd === "start") && v.url && v.code) {
@@ -63,13 +66,15 @@ async function main() {
   if (cmd !== "run" && cmd !== "start") return console.log(HELP);
   const conf = load()[root];
   if (!conf) throw new Error(say(`ยังไม่ได้จับคู่ ${root} กับเว็บ ขอคำสั่งจับคู่จากหน้า "สิทธิ์และเครื่อง"`, `${root} is not paired yet. Get the command from Access and machines`));
-  const args = v["claude-args"]?.split(/\s+/).filter(Boolean) ?? ["--permission-mode", "acceptEdits"];
+  const args = v["claude-args"]?.split(/\s+/).filter(Boolean) ?? ["--permission-mode", "acceptEdits"], codexArgs = v["codex-args"]?.split(/\s+/).filter(Boolean) ?? ["--sandbox", "workspace-write"];
   const log = (s: string) => console.log(`${new Date().toLocaleTimeString("th-TH")} ${s}`);
   const runner = new Runner({
     root, log, busy: (s) => sessionBusy(s),
     sync: (b: SyncRequest) => call<SyncResponse>(`${conf.url}/api/connector/sync`, b, conf.token),
     report: async (id: string, r: DeliveryReport) => { await call(`${conf.url}/api/connector/deliveries/${id}`, r, conf.token); },
-    send: (s, m) => resumeWithMessage(root, s, m, { command: process.env.AWFLOW_CLAUDE ?? "claude", args, timeoutMs: 60 * 60_000 }),
+    send: async (s, m) => ((await findChat(s))?.agent === "codex"
+      ? resumeWithMessage(root, s, m, { agent: "codex", command: process.env.AWFLOW_CODEX ?? "codex", args: codexArgs, timeoutMs: 60 * 60_000 })
+      : resumeWithMessage(root, s, m, { command: process.env.AWFLOW_CLAUDE ?? "claude", args, timeoutMs: 60 * 60_000 })),
   });
   let stop = false;
   process.on("SIGINT", () => { stop = true; log(say("กำลังหยุด รอเทิร์นที่ค้างอยู่จบ", "Stopping after the current turn ends")); });

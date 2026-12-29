@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { BigButton, Check, Choose, DemoTag, Head, Line, LinkButton, Load, Meta, PageHead, Panel, Pill, TextButton, Two } from "@/components/bits";
 import { Webhooks } from "@/components/webhooks";
 import { Checks, RuleForm } from "@/components/rule-form";
+import { ApplyRuleSet } from "@/components/rule-sets";
 import { useMe } from "@/components/first-run";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, post } from "@/lib/api";
@@ -43,7 +44,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
         {(p.org.lockOwner || p.org.lockRoles) && <p className="text-muted-foreground">{t("ข้อที่กดไม่ได้มาจากกฎกลาง", "Locked options come from the organisation rules")}</p>}
         {p.members.filter((m) => !m.disabled && m.roles.length).length < 2 && !(p.policy.ownerCanApprove && p.policy.oneManyRoles) && <p className="mt-1 text-wait">{t("มีคนที่อนุมัติได้ไม่ถึงสองคน บางเรื่องจะผ่านไม่ได้ เพิ่มคน หรือปิดสองข้อนี้ถ้าทำงานคนเดียว", "Fewer than two people can approve, so some decisions cannot pass. Add people, or turn both options off if you work alone")}</p>}
       </Panel>
-      <Panel><Head title={t("ใครอนุมัติขั้นไหน", "Who approves each stage")} sub={t("“หรือ” คือใครคนหนึ่งก็พอ “และ” คือต้องครบทุกฝ่าย", "“or” means any one of them. “and” means all of them")} />
+      <Panel><Head title={t("ใครอนุมัติขั้นไหน", "Who approves each stage")} sub={t("“หรือ” คือใครคนหนึ่งก็พอ “และ” คือต้องครบทุกฝ่าย", "“or” means any one of them. “and” means all of them")} action={!p.demo && <ApplyRuleSet projectId={id} />} />
         {STAGE_SLUGS.map((s) => { const groups = requirementsFor(s, p.rules), org = p.org.rules.find((r) => r.stage === s); return <Line key={s} main={<Two top={stageName(s)} sub={<>{groups.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}{org && <span className="block">{t("กฎกลางต้องมี", "Organisation rule requires")}{" "}{org.requirements.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}</span>}</>} />}><TextButton aria-label={t(`แก้ผู้อนุมัติขั้น ${stageName(s)}`, `Approvers for ${stageName(s)}`)} onClick={() => setOpen({ kind: "rule", stage: s, groups })}>{t("แก้", "Edit")}</TextButton></Line>; })}
       </Panel>
       {!p.demo && <Webhooks projectId={id} items={p.webhooks} />}

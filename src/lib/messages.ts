@@ -71,6 +71,17 @@ const EN: Record<string, string> = {
   "ข้อมูลบัญชีไม่ถูกต้อง": "Invalid account details",
   "ค่าผู้ดูแลระบบไม่ถูกต้อง": "Invalid admin value",
   "ค่าผู้ตรวจสอบไม่ถูกต้อง": "Invalid auditor value",
+  "อีเมลไม่ถูกต้อง": "Invalid email address",
+  "ข้อมูลอีเมลไม่ถูกต้อง": "Invalid email settings",
+  "รายการรูปไม่ถูกต้อง": "Invalid image manifest",
+  "ข้อมูลรูปไม่ถูกต้อง": "Invalid image data",
+  "ชนิดรูปไม่ถูกต้อง": "Invalid image type",
+  "ไฟล์รูปไม่ถูกต้อง": "Invalid image file",
+  "ค่าการแจ้งอีเมลไม่ถูกต้อง": "Invalid email notification setting",
+  "ยังไม่ได้ตั้งค่าอีเมล": "Email is not configured",
+  "ยังไม่ได้ตั้งอีเมลของคุณ": "You have not set an email address",
+  "ส่งอีเมลทดสอบได้ทุก 1 นาที": "You can send a test email once a minute",
+  "ส่งอีเมลทดสอบไม่ได้": "The test email could not be sent",
   "ค่าการปิดบัญชีไม่ถูกต้อง": "Invalid account state",
   "เปลี่ยนรหัสของตัวเองที่หน้าบัญชีของฉัน": "Change your own password in My account",
   "เปลี่ยนสิทธิ์ของตัวเองไม่ได้": "You cannot change your own access",
@@ -123,6 +134,7 @@ const EN: Record<string, string> = {
   "มีคนตอบคำถามนี้แล้ว": "Someone already answered this",
   "ไม่พบงานนี้ หรือคุณไม่มีสิทธิ์ดู": "Not found, or you do not have access",
   "ไม่พบเอกสารนี้": "Document not found",
+  "ไม่พบไฟล์นี้": "File not found",
   "เหตุการณ์ webhook ไม่ถูกต้อง": "Invalid webhook events",
   "ที่อยู่ webhook ไม่ถูกต้อง": "Invalid webhook address",
   "webhook ต้องใช้ https": "The webhook address must use https",
@@ -156,6 +168,28 @@ const EN: Record<string, string> = {
   "เอกสารเปลี่ยนไปแล้ว ลองใหม่": "The document has changed. Try again",
   "ไม่พบความเห็นนี้": "Comment not found",
   "ไม่พบบทบาทนี้": "Role not found",
+  "AWFLOW_SECRET ยังไม่ได้ตั้งค่า": "AWFLOW_SECRET is not configured",
+  "เปิดใช้ยืนยันสองชั้นอยู่แล้ว": "Two-step sign-in is already enabled",
+  "ยังไม่ได้เริ่มตั้งค่ายืนยันสองชั้น": "Two-step sign-in setup has not started",
+  "รหัสยืนยันไม่ถูกต้อง": "The verification code is invalid",
+  "รหัสกู้คืนไม่ถูกต้องหรือถูกใช้แล้ว": "The recovery code is invalid or already used",
+  "องค์กรบังคับใช้ยืนยันสองชั้นอยู่": "The organisation requires two-step sign-in",
+  "เครือข่ายนี้ไม่ได้รับอนุญาต": "This network is not allowed",
+  "รายการเครือข่ายไม่ถูกต้อง": "The network allowlist is invalid",
+  "รายการเครือข่ายยาวเกิน 50 รายการ": "The network allowlist can contain at most 50 entries",
+  "ที่อยู่ที่คุณใช้อยู่ไม่อยู่ในรายการ บันทึกแล้วคุณจะเข้าไม่ได้": "Your own address is not in this list. Saving it would lock you out",
+  "จำนวนวันเก็บประวัติไม่ถูกต้อง": "Keep the audit log for 90 to 3650 days, or forever",
+  "เปิดใช้ยืนยันสองชั้นก่อนบังคับใช้": "Enable two-step sign-in before requiring it",
+  "รีเซ็ตยืนยันสองชั้นของตัวเองไม่ได้": "You cannot reset your own two-step sign-in",
+  "ต้องตั้งค่ายืนยันสองชั้นก่อนใช้งาน": "Set up two-step sign-in before using this feature",
+  "ต้องกรอกรหัสยืนยันสองชั้น": "Enter the two-step verification code",
+  "ค่าการยืนยันสองชั้นไม่ถูกต้อง": "Invalid two-step sign-in setting",
+  "ข้อมูลรหัส APIไม่ถูกต้อง": "Invalid token details",
+  "ชุดกฎไม่ถูกต้อง": "Invalid rule set",
+  "ไม่พบชุดกฎนี้": "Rule set not found",
+  "ชื่อชุดกฎนี้มีอยู่แล้ว": "A rule set with this name already exists",
+  "ไม่สามารถยกเลิกรหัส APIนี้ได้": "This token cannot be revoked",
+  "ไม่พบรหัส APIนี้": "Token not found",
 };
 const FIELDS: Record<string, string> = {
   "ชื่อผู้ใช้": "the username",
@@ -171,12 +205,17 @@ const FIELDS: Record<string, string> = {
   "รหัสผ่านใหม่": "the new password",
   "ชื่อโปรเจกต์": "the project name",
   "รหัสคำถาม": "the question",
+  "รหัสยืนยัน": "the verification code",
+  "ชื่อรหัส API": "the token name",
+  "ชื่อชุดกฎ": "the rule set name",
 };
 
 export function msg(text: string): string {
   if (lang() === "th") return text;
   const missing = /^กรอก(.+)ก่อน$/.exec(text), long = /^(.+)ยาวเกิน (\d+) ตัวอักษร$/.exec(text);
   if (EN[text]) return EN[text];
+  const unknownRoles = /^ไม่รู้จักบทบาท: (.+)$/.exec(text);
+  if (unknownRoles) return `Unknown roles: ${unknownRoles[1]}`;
   if (missing) return `Fill in ${FIELDS[missing[1]] ?? "this field"} first`;
   if (long) return `Use at most ${long[2]} characters for ${FIELDS[long[1]] ?? "this field"}`;
   return text;

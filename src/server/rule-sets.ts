@@ -1,0 +1,84 @@
+import "server-only";
+import { STAGE_SLUGS, type Rule } from "@/lib/stages";
+import type { RuleSet } from "@/lib/types";
+import { audit } from "./audit";
+import { newId, type User } from "./auth";
+import { roleSettings } from "./roles";
+import { sql, tx, type Sql } from "./db";
+import { HttpError, text } from "./http";
+
+const iso = (value: Date | string) => new Date(value).toISOString();
+type Row = { id: string; name: string; rules: Rule[]; created_at: Date | string; updated_at: Date | string };
+const view = (row: Row): RuleSet => ({ id: row.id, name: row.name, rules: row.rules, createdAt: iso(row.created_at), updatedAt: iso(row.updated_at) });
+
+export function unknownRuleRoles(rules: unknown[], roles: Set<string>) {
+  return [...new Set(rules.flatMap((rule) => rule && typeof rule === "object" && Array.isArray((rule as Rule).requirements)
+    ? (rule as Rule).requirements.flatMap((group) => Array.isArray(group) ? group.filter((role): role is string => typeof role === "string" && !roles.has(role)) : []) : []))];
+}
+
+export function validateRuleSetRules(value: unknown, roles: Set<string>) {
+  const structurallyValid = Array.isArray(value) && value.every((rule) => Boolean(rule && typeof rule === "object" && STAGE_SLUGS.includes((rule as Rule).stage) && Array.isArray((rule as Rule).requirements) && (rule as Rule).requirements.length > 0 && (rule as Rule).requirements.every((group) => Array.isArray(group) && group.length > 0 && group.every((role) => typeof role === "string"))));
+  if (!structurallyValid) throw new HttpError(400, "ชุดกฎไม่ถูกต้อง");
+  const unknown = unknownRuleRoles(value as unknown[], roles);
+  if (unknown.length) throw new HttpError(400, `ไม่รู้จักบทบาท: ${unknown.join(", ")}`);
+  return value as Rule[];
+}
+
+export async function listRuleSets() {
+  const rows = await sql<Row>("select id,name,rules,created_at,updated_at from rule_sets order by lower(name),id");
+  return rows.map(view);
+}
+
+async function adminCheck(q: Sql, actor: User) {
+  await q("select pg_advisory_xact_lock($1)", [738424]);
+  const [user] = await q<{ is_admin: boolean; is_auditor: boolean; disabled_at: Date | null }>("select is_admin,is_auditor,disabled_at from users where id=$1 for update", [actor.id]);
+  if (!user || user.disabled_at || !user.is_admin || user.is_auditor) throw new HttpError(403, "เฉพาะผู้ดูแลระบบเท่านั้น");
+  return user;
+}
+
+export async function createRuleSet(actor: User, nameValue: unknown, rulesValue: unknown, action: "rule_set_created" | "rule_set_imported" = "rule_set_created") {
+  const name = text(nameValue, "ชื่อชุดกฎ", 80), id = newId();
+  return tx(async (q) => {
+    await adminCheck(q, actor);
+    const settings = await roleSettings(q);
+    const rules = validateRuleSetRules(rulesValue, new Set(settings.roles));
+    const rows = await q("insert into rule_sets (id,name,rules) values ($1,$2,$3) on conflict do nothing returning id", [id, name, JSON.stringify(rules)]);
+    if (!rows.length) throw new HttpError(409, "ชื่อชุดกฎนี้มีอยู่แล้ว");
+    await audit(q, { action, topic: "rule", actorId: actor.id, actorName: actor.name, target: name, detail: { rules } });
+    const [row] = await q<Row>("select id,name,rules,created_at,updated_at from rule_sets where id=$1", [id]);
+    return view(row);
+  });
+}
+
+export async function updateRuleSet(actor: User, id: string, input: Record<string, unknown>) {
+  return tx(async (q) => {
+    await adminCheck(q, actor);
+    const [before] = await q<Row>("select id,name,rules,created_at,updated_at from rule_sets where id=$1 for update", [id]);
+    if (!before) throw new HttpError(404, "ไม่พบชุดกฎนี้");
+    const settings = await roleSettings(q), name = input.name === undefined ? before.name : text(input.name, "ชื่อชุดกฎ", 80);
+    const rules = input.rules === undefined ? before.rules : validateRuleSetRules(input.rules, new Set(settings.roles));
+    if (name === before.name && JSON.stringify(rules) === JSON.stringify(before.rules)) return view(before);
+    const rows = await q("update rule_sets set name=$2,rules=$3,updated_at=now() where id=$1 and not exists (select 1 from rule_sets other where lower(other.name)=lower($2) and other.id<>$1) returning id", [id, name, JSON.stringify(rules)]);
+    if (!rows.length) throw new HttpError(409, "ชื่อชุดกฎนี้มีอยู่แล้ว");
+    await audit(q, { action: "rule_set_updated", topic: "rule", actorId: actor.id, actorName: actor.name, target: name, detail: { before: { name: before.name, rules: before.rules }, after: { name, rules } } });
+    const [after] = await q<Row>("select id,name,rules,created_at,updated_at from rule_sets where id=$1", [id]);
+    return view(after);
+  });
+}
+
+export async function deleteRuleSet(actor: User, id: string) {
+  return tx(async (q) => {
+    await adminCheck(q, actor);
+    const [row] = await q<{ name: string }>("select name from rule_sets where id=$1 for update", [id]);
+    if (!row) throw new HttpError(404, "ไม่พบชุดกฎนี้");
+    await q("delete from rule_sets where id=$1", [id]);
+    await audit(q, { action: "rule_set_deleted", topic: "rule", actorId: actor.id, actorName: actor.name, target: row.name, detail: {} });
+    return { ok: true };
+  });
+}
+
+export async function getRuleSet(id: string) {
+  const [row] = await sql<Row>("select id,name,rules,created_at,updated_at from rule_sets where id=$1", [id]);
+  if (!row) throw new HttpError(404, "ไม่พบชุดกฎนี้");
+  return view(row);
+}

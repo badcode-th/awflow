@@ -1,10 +1,11 @@
 /** แปลงโฟลเดอร์ aidlc/ เป็นภาพล่าสุดที่ส่งขึ้นเว็บ อ่านอย่างเดียว */
 import { createHash } from "node:crypto";
-import { chmod, mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { RootFs, scanWorkspace, type AuditEvent, type IntentDetail } from "../../reader/src/index";
 import type { SnapshotClosed, SnapshotDoc, SnapshotGate, SnapshotQuestion, SnapshotQuestionItem, WorkSnapshot } from "./protocol";
+import { said } from "./chats";
 import { redact } from "./redact";
 import { buildTrace, buildUnits } from "./units";
 
@@ -83,7 +84,7 @@ export async function snapshot(root: string, options: { turns?: TurnStore } = {}
   const works: WorkSnapshot[] = [];
   for (const [key, d] of details) {
     const docs = await readDocs(fs, d);
-    const ledger = questionLedger(d, docs);
+    const ledger = questionLedger(d, docs, await engineStep(root, d));
     const gates = await openGates(d, docs, ledger.open, bindings.get(key)?.session ?? null);
     const questions = await buildQuestions(docs, ledger.open, bindings.get(key)?.session ?? null);
     for (const q of questions) questionRefs.set(`${key}/${q.question.key}`, q.ref);
@@ -128,6 +129,8 @@ interface LedgerEntry {
   askedAt: string | null;
   event: AuditEvent;
   file: string | null;
+  /** คนพิมพ์ในแชตนั้นระหว่างที่คำถามยังเปิด */
+  replied?: boolean;
 }
 interface Ledger { open: LedgerEntry[]; closed: SnapshotClosed[] }
 
@@ -169,13 +172,28 @@ function closeMatches(entry: LedgerEntry, e: AuditEvent): boolean {
   if (e.type === "VERIFICATION_COMMAND_RECORDED") return entry.type === "verification-command" && sameStage(entry, e);
   if (e.type === "CONSTRUCTION_POLICY_RECORDED") return entry.type === "construction-policy" && sameStage(entry, e);
   if (e.type === "SUMMARY_CONFIRMATION_RECORDED") return entry.type === "summary-confirmation" && sameStage(entry, e);
+  if (e.type === "UNIT_OWNERSHIP_SET") return entry.type === "construction-staffing";
   if (e.type === "SYSTEM_INSTALL_ALLOWED") return entry.type === "system-install";
   if (e.type === "AUTONOMY_MODE_SET") return entry.type === "autonomy-choice";
   if (e.type === "REQUEST_ROUTED") return ENGINE_ASK_TYPES.has(entry.type);
   return false;
 }
 
-function questionLedger(d: IntentDetail, docs: SnapshotDoc[]): Ledger {
+/** เรื่องที่ AI-DLC ใช้ค่าตั้งต้นแทนได้ถ้าคนพูดเรื่องอื่น จึงบอกว่าตอบแล้วได้เฉพาะเมื่อมีบันทึกของคำตอบ */
+const DEFAULTED_ASKS = new Set(["construction-staffing", "repo-scope"]);
+const openIds = (e: AuditEvent) => (field(e, "Open Questions") ?? "").split(",").map((x) => x.trim());
+
+/** ขั้นที่ engine กำลังทำอยู่ อ่านอย่างเดียว ถ้าอ่านไม่ได้ให้ถือว่าไม่รู้ */
+async function engineStep(root: string, d: IntentDetail): Promise<{ ask: string | null; at: number } | null> {
+  try {
+    const file = path.join(root, "aidlc", "spaces", d.space, "intents", d.dirName, ".aidlc-engine", "active-directive.json");
+    const [text, info] = await Promise.all([readFile(file, "utf8"), stat(file)]);
+    const m = JSON.parse(text);
+    return m?.version === 2 && typeof m.kind === "string" ? { ask: m.kind === "ask" ? String(m.ask_type) : null, at: info.mtimeMs } : null;
+  } catch { return null; }
+}
+
+function questionLedger(d: IntentDetail, docs: SnapshotDoc[], step: Awaited<ReturnType<typeof engineStep>>): Ledger {
   const rows = d.events.filter((e) => !e.withdrawn);
   const open: LedgerEntry[] = [];
   const closed: SnapshotClosed[] = [];
@@ -184,9 +202,20 @@ function questionLedger(d: IntentDetail, docs: SnapshotDoc[]): Ledger {
     const index = rows.indexOf(e);
     if (index >= cutoff && entry.type !== "gate") closed.push({ key: `q:${entry.id}`, outcome, at: e.timestamp });
   };
+  const passed = (x: LedgerEntry): SnapshotClosed["outcome"] => (x.replied && !DEFAULTED_ASKS.has(x.type) ? "answered" : "closed");
   for (const e of rows) {
     const type = questionType(e);
     if (e.type === "QUESTION_SHOWN") continue;
+    // AI-DLC แนบรหัสคำถามที่ยังเปิดไว้กับทุกข้อความของคน ถ้าไม่มีรหัสนี้แล้ว แปลว่าเรื่องนั้นจบไปโดยไม่มีบันทึกคำตอบ
+    if (e.type === "HUMAN_TURN") {
+      for (let i = open.length - 1; i >= 0; i--) {
+        const x = open[i];
+        if (!ENGINE_ASK_TYPES.has(x.type) || !field(x.event, "State Digest") || field(e, "Session") !== field(x.event, "Question Chat")) continue;
+        if (openIds(e).includes(x.id)) x.replied = true;
+        else { close(x, e, passed(x)); open.splice(i, 1); }
+      }
+      continue;
+    }
     if (ASKING_ROWS.has(e.type) && field(e, "Question Id") && type) {
       const file = field(e, "Questions File")?.replace(/^<project-dir>[\\/]/, "").replaceAll("\\", "/") ?? null;
       for (let i = open.length - 1; i >= 0; i--) {
@@ -213,6 +242,13 @@ function questionLedger(d: IntentDetail, docs: SnapshotDoc[]): Ledger {
       close(open[i], e, outcome);
       open.splice(i, 1);
     }
+  }
+  // engine ไปขั้นอื่นแล้ว เผื่อหนึ่งวินาทีเพราะเวลาในบันทึกละเอียดแค่วินาที
+  if (step) for (let i = open.length - 1; i >= 0; i--) {
+    const x = open[i];
+    if (!ENGINE_ASK_TYPES.has(x.type) || !field(x.event, "State Digest") || step.ask === x.type || !x.askedAt || step.at <= Date.parse(x.askedAt) + 1000) continue;
+    closed.push({ key: `q:${x.id}`, outcome: passed(x), at: new Date(step.at).toISOString() });
+    open.splice(i, 1);
   }
   for (let i = open.length - 1; i >= 0; i--) {
     const file = open[i].type === "stage-question" ? questionFile(open[i], docs, open[i].stage) : null;
@@ -339,29 +375,9 @@ async function buildQuestions(docs: SnapshotDoc[], open: LedgerEntry[], binding:
 
 async function transcriptContext(_event: AuditEvent, session: string | null, askedAt: string | null): Promise<string | null> {
   if (!session) return null;
-  const base = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), ".claude"), "projects");
-  let file: string | null = null;
-  for (const dir of await readdir(base).catch(() => [] as string[])) {
-    const candidate = path.join(base, dir, `${session}.jsonl`);
-    if (await stat(candidate).then(() => true).catch(() => false)) { file = candidate; break; }
-  }
-  if (!file) return null;
-  const tail = await readTail(file);
-  const since = askedAt ? new Date(new Date(askedAt).getTime() - 2 * 60_000).getTime() : -Infinity;
-  let last: string | null = null;
-  for (const line of tail.split("\n")) {
-    try {
-      const row = JSON.parse(line) as { isSidechain?: boolean; type?: string; timestamp?: string; created_at?: string; message?: { role?: string; content?: unknown } };
-      if (row.isSidechain || row.type !== "assistant") continue;
-      const at = new Date(row.timestamp ?? row.created_at ?? "").getTime();
-      if (at < since) continue;
-      const content = Array.isArray(row.message?.content) ? row.message.content.filter((x): x is { type: string; text: string } => !!x && typeof x === "object" && (x as { type?: unknown }).type === "text" && typeof (x as { text?: unknown }).text === "string").map((x) => x.text).join("\n") : "";
-      if (content) last = content;
-    } catch {
-      // บรรทัดท้ายที่กำลังเขียนอยู่จะอ่านใหม่ในรอบถัดไป
-    }
-  }
-  return last === null ? null : redact(last).slice(-20_000);
+  const since = askedAt ? Date.parse(askedAt) - 2 * 60_000 : -Infinity;
+  const last = (await said(session)).findLast((x) => x.role === "assistant" && x.text && !(x.at < since));
+  return last ? redact(last.text).slice(-20_000) : null;
 }
 
 async function chatQuestion(work: string, session: string | null, d: IntentDetail, turns: TurnStore, blocked: boolean): Promise<SnapshotQuestion | null> {
@@ -373,37 +389,4 @@ async function chatQuestion(work: string, session: string | null, d: IntentDetai
   return { key: `chat:${session}:${turn.endedAt}`, type: "chat", stage: d.currentStage?.slug ?? null, unit: null, askedAt: new Date(turn.endedAt).toISOString(), digest: sha(redact(turn.reply)), context: redact(turn.reply).slice(-20_000), items: [item] };
 }
 
-async function hasNewerHumanTurn(session: string, after: number): Promise<boolean> {
-  const base = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), ".claude"), "projects");
-  for (const dir of await readdir(base).catch(() => [] as string[])) {
-    const file = path.join(base, dir, `${session}.jsonl`);
-    const text = await readTail(file);
-    for (const line of text.split("\n")) try {
-      const row = JSON.parse(line) as { isSidechain?: boolean; type?: string; timestamp?: string; created_at?: string; message?: { role?: string } };
-      if (!row.isSidechain && row.type === "user" && row.message?.role === "user" && new Date(row.timestamp ?? row.created_at ?? "").getTime() > after) return true;
-    } catch { /* ข้ามบรรทัดที่เขียนไม่สมบูรณ์ */ }
-  }
-  return false;
-}
-
-async function readTail(file: string): Promise<string> {
-  try {
-    const handle = await open(file, "r");
-    try {
-      const size = (await handle.stat()).size;
-      const start = Math.max(0, size - 1024 * 1024);
-      const buffer = Buffer.alloc(size - start);
-      let offset = 0;
-      while (offset < buffer.length) {
-        const result = await handle.read(buffer, offset, buffer.length - offset, start + offset);
-        if (!result.bytesRead) break;
-        offset += result.bytesRead;
-      }
-      return buffer.subarray(0, offset).toString("utf8");
-    } finally {
-      await handle.close();
-    }
-  } catch {
-    return "";
-  }
-}
+const hasNewerHumanTurn = async (session: string, after: number) => (await said(session)).some((x) => x.role === "user" && x.at > after);

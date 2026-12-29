@@ -5,6 +5,8 @@ import { BigButton, Head, PageHead, Panel } from "@/components/bits";
 import { Delegations } from "@/components/delegations";
 import { Field } from "@/components/login-form";
 import { MyMachines } from "@/components/my-machines";
+import { MyMail } from "@/components/my-mail";
+import { TwoStep } from "@/components/two-step";
 import { post } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
@@ -33,6 +35,8 @@ export default function Page() {
         {error && <p role="alert" className="text-bad">{error}</p>}
         <BigButton type="submit" className="justify-self-start" disabled={busy}>{t("เปลี่ยนรหัสผ่าน", "Change password")}</BigButton>
       </form></Panel>
+      <TwoStep />
+      <MyMail />
     </>
   );
 }

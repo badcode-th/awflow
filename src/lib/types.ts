@@ -2,7 +2,8 @@ import type { Requirement, Rule } from "./stages";
 import type { SnapshotEvent, SnapshotQuestionItem, WorkSnapshot } from "../../packages/connector/src/protocol";
 
 export interface DocRef { path: string; name: string; stage: string | null; sha: string }
-export interface Me { id: string; name: string; username: string; isAdmin: boolean; isAuditor: boolean }
+export interface Me { id: string; name: string; username: string; isAdmin: boolean; isAuditor: boolean; mustSetupTotp: boolean; email: string | null; emailOn: boolean; mailAvailable: boolean }
+export interface TotpState { enabled: boolean; available: boolean; recoveryLeft: number }
 export interface GateItem {
   id: string; workId: string; work: string; project: string; projectId: string; demo: boolean; stage: string; round: number; version: number;
   /** plan คือแผนเขียนโค้ด unit คือ Unit ที่ทำเสร็จ ใช้ผู้อนุมัติชุดเดียวกับขั้นนั้น */
@@ -22,6 +23,7 @@ export interface DocComment { id: string; path: string; sha: string; block: numb
 export interface GateDetail extends GateItem {
   digest: string; owner: string | null; myRoles: string[]; hasPrevious: boolean; context: string | null;
   comments: DocComment[];
+  images: { path: string; name: string }[];
   docs: { path: string; name: string; sha: string; text: string; previous: string | null }[];
   decisions: { serial: number; name: string; behalf: string | null; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; current: boolean; at: string }[];
 }
@@ -82,15 +84,22 @@ export interface OrgRules { rules: Rule[]; lockOwner: boolean; lockRoles: boolea
   /** นาทีที่ไม่ได้ใช้แล้วต้องเข้าใหม่ null คือไม่กำหนด */
   idleMinutes: number | null;
   /** ถามรหัสผ่านก่อนอนุมัติทุกครั้ง */
-  confirmPassword: boolean }
+  confirmPassword: boolean;
+  requireTotp: boolean;
+  /** IP หรือช่วง IP ที่เข้าได้ ว่างคือทุกที่ */
+  allowedNetworks: string[];
+  /** เก็บบันทึกตรวจสอบกี่วัน null คือตลอดไป */
+  auditKeepDays: number | null }
 /** used คือจำนวนที่ถูกใช้อยู่ ทั้งคนและกฎ ลบได้เมื่อเป็น 0 */
 export interface OrgRole { name: string; used: number }
 export interface Notice { id: string; kind: "gate" | "question" | "held" | "failed" | "changed" | "delegated" | "handover"; body: string; href: string; at: string; readAt: string | null }
+export interface ApiToken { id: string; name: string; createdBy: string; createdAt: string; lastUsedAt: string | null; expiresOn: string | null; projectIds: string[] | null }
+export interface RuleSet { id: string; name: string; rules: Rule[]; updatedAt: string }
 export interface Notices { unread: number; items: Notice[] }
 export interface Webhook { id: string; url: string; events: WebhookEvent[]; enabled: boolean; lastAt: string | null; lastError: string | null }
 export type WebhookEvent = "gate.opened" | "gate.closed" | "question.opened" | "delivery.failed";
 export interface MachineItem { id: string; name: string; owner: string | null; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean }
-export interface StatusView { stuck: GateItem[]; machines: MachineItem[] }
+export interface StatusView { mail?: { available: boolean; waiting: number; lastError: string | null }; stuck: GateItem[]; machines: MachineItem[] }
 export interface ProjectAdmin {
   id: string; name: string; demo: boolean; rules: Rule[]; policy: ApprovalPolicy;
   org: OrgRules; webhooks: Webhook[];
@@ -98,8 +107,15 @@ export interface ProjectAdmin {
   others: { id: string; name: string; username: string }[]; machines: MachineItem[];
 }
 
+export interface ApiToken {
+  id: string; name: string; createdBy: string; createdAt: string; lastUsedAt: string | null;
+  expiresOn: string | null; projectIds: string[] | null;
+}
+export interface RuleSet { id: string; name: string; rules: Rule[]; createdAt: string; updatedAt: string }
+
 export interface WikiItem { path: string; title: string; updatedAt: string; workId: string | null; work: string | null }
-export interface WikiIndex { docs: WikiItem[]; skipped: number }
+export interface WikiIndex { docs: WikiItem[]; skipped: number; images: string[] }
+export interface WikiGraph { links: [from: string, to: string][] }
 export interface WikiDoc extends WikiItem {
   text: string;
   machine: string | null;
@@ -117,10 +133,12 @@ export interface ApprovalPolicy { ownerCanApprove: boolean; oneManyRoles: boolea
 
 export interface AccountItem {
   id: string; name: string; username: string; isAdmin: boolean; disabledAt: string | null; lastSeenAt: string | null; createdAt: string;
-  isAuditor: boolean; expiresOn: string | null;
+  isAuditor: boolean; expiresOn: string | null; email: string | null; emailOn: boolean;
   projects: { id: string; name: string; isAdmin: boolean; roles: string[] }[];
 }
 export interface AccountDetail extends AccountItem {
+  /** เปิดยืนยันตัวตนสองชั้นอยู่ */
+  totp: boolean;
   openWorks: { id: string; label: string; project: string; projectId: string; responsible: string | null; candidates: { id: string; name: string }[] }[];
   sessions: number; machines: { id: string; name: string; project: string; online: boolean }[];
   /** จำนวนคำอนุมัติหรือคำขอแก้ไขของคนนี้ที่ยังส่งไม่ถึง agent */
@@ -130,15 +148,17 @@ export interface AccountDetail extends AccountItem {
 }
 export interface DisableResult { sessions: number; machines: number; stopped: number; tookOver: string[] }
 
-export type AuditTopic = "login" | "account" | "member" | "rule" | "machine" | "role" | "webhook" | "work";
+export type AuditTopic = "login" | "account" | "member" | "rule" | "machine" | "role" | "webhook" | "work" | "token";
 export type AuditAction =
   | "login" | "login_failed" | "logout"
   | "account_created" | "account_updated" | "account_disabled" | "account_enabled" | "password_changed" | "password_reset"
   | "account_expired" | "account_recovered"
+  | "totp_enabled" | "totp_disabled" | "totp_reset" | "audit_retention"
   | "project_created" | "member_added" | "member_updated" | "member_removed"
   | "rule_updated" | "policy_updated" | "org_rules_updated" | "role_added" | "role_renamed" | "role_removed"
   | "machine_paired" | "machine_revoked" | "machine_accepts" | "message_released" | "message_declined"
-  | "delegation_created" | "delegation_ended" | "webhook_created" | "webhook_updated" | "webhook_deleted" | "work_handed_over";
+  | "delegation_created" | "delegation_ended" | "webhook_created" | "webhook_updated" | "webhook_deleted" | "work_handed_over"
+  | "token_created" | "token_revoked" | "rule_set_created" | "rule_set_updated" | "rule_set_deleted" | "rule_set_applied" | "rule_set_imported";
 export interface AuditItem {
   id: number; at: string; actorId: string | null; actor: string; topic: AuditTopic; action: AuditAction;
   /** ชื่อคน เครื่อง หรือรหัสขั้น (slug) ที่ถูกกระทำ เก็บเป็นข้อความเพื่อให้อ่านได้แม้ของจริงเปลี่ยนชื่อไปแล้ว */

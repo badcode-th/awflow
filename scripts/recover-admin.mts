@@ -26,7 +26,8 @@ async function open(): Promise<Db> {
 }
 
 const username = process.argv[2]?.trim().toLowerCase();
-if (!username || username.startsWith("--")) { console.error("Usage: npm run recover-admin -- <username>"); process.exit(2); }
+const clearNetworks = process.argv.includes("--clear-networks");
+if (!username || username.startsWith("--")) { console.error("Usage: npm run recover-admin -- <username> [--clear-networks]"); process.exit(2); }
 // Two programs writing to the built-in database at once can damage it, and there is no reliable lock to check.
 if (!process.env.DATABASE_URL && !process.argv.includes("--web-is-stopped")) { console.error("Built-in database: stop awflow first, then run this again and add --web-is-stopped"); process.exit(2); }
 const db = await open();
@@ -37,15 +38,17 @@ try {
     const temporary = randomBytes(18).toString("base64url");
     const passwordHash = await hashPassword(temporary);
     await db.tx(async (q) => {
+      await q("select pg_advisory_xact_lock($1)", [738424]);
       await q("select id from projects order by id for update");
       await q("select id from users where id=$1 for update", [person.id]);
-      await q("update users set is_admin=true,is_auditor=false,expires_on=null,disabled_at=null,password_hash=$2 where id=$1", [person.id, passwordHash]);
+      await q("update users set is_admin=true,is_auditor=false,expires_on=null,disabled_at=null,password_hash=$2,totp_enabled=false,totp_secret=null,totp_pending_secret=null,totp_last_step=null,totp_recovery_codes='[]'::jsonb where id=$1", [person.id, passwordHash]);
       const sessions = await q("delete from sessions where user_id=$1 returning token_hash", [person.id]);
       await q("delete from known_devices where user_id=$1", [person.id]);
       const [settings] = await q<{ audit_chain_start_id: number | null; audit_chain_head_id: number | null; audit_chain_head_hash: string | null }>("select audit_chain_start_id,audit_chain_head_id,audit_chain_head_hash from org_settings where id=true for update");
+      if (clearNetworks) await q("update org_settings set allowed_networks='[]'::jsonb where id=true");
       await q("select pg_advisory_xact_lock($1)", [738423]);
       const [next] = await q<{ id: number }>("select nextval('audit_log_id_seq')::int as id");
-      const at = new Date().toISOString(), detail = sorted({ sessions: sessions.length }) as Record<string, unknown>;
+      const at = new Date().toISOString(), detail = sorted({ sessions: sessions.length, totpReset: true, networksCleared: clearNetworks }) as Record<string, unknown>;
       const row = { id: next.id, at, actor_id: null, actor_name: "คำสั่งบนเครื่อง", topic: "account", action: "account_recovered", target: person.name, project_id: null, project_name: null, ip: null, detail };
       const canonical = JSON.stringify(sorted(row));
       const prevHash = settings?.audit_chain_head_hash ?? null, hash = sha256(`${prevHash ?? ""}${canonical}`);

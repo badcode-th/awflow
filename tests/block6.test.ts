@@ -45,12 +45,12 @@ test("auditor is rejected by every mutating user route discovered on disk", asyn
   walk(root);
   for (const file of files) {
     const source = readFileSync(file, "utf8");
-    if (!/export const (POST|PATCH|DELETE)/.test(source) || !source.includes("requireUser")) continue;
+    if (!/export const (POST|PUT|PATCH|DELETE) = handle/.test(source) || !/requireUser|requireSystemAdmin/.test(source)) continue;
     const rel = path.relative(path.join(process.cwd(), "src"), file).replace(/\/route\.ts$/, "").replace(/\[id\]/g, "missing");
     const pathname = `/${rel.replace(/^app\//, "").replaceAll("\\", "/")}`;
-    if (["/api/me/password", "/api/me/notices"].includes(pathname)) continue;
+    if (["/api/me", "/api/me/totp", "/api/me/test-mail", "/api/me/password", "/api/me/notices"].includes(pathname)) continue;
     const mod = await import(`../src/${path.relative(path.join(process.cwd(), "src"), file)}`);
-    for (const method of ["POST", "PATCH", "DELETE"] as const) if (typeof mod[method] === "function" && source.includes(`export const ${method}`)) {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) if (typeof mod[method] === "function" && source.includes(`export const ${method}`)) {
       const response = await mod[method](req(method, pathname, {}), ctx());
       expect(response.status, `${method} ${pathname}`).toBe(403);
     }

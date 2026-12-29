@@ -12,6 +12,9 @@ services:
       AWFLOW_INSECURE_COOKIE: ${AWFLOW_INSECURE_COOKIE:-1}
       AWFLOW_TRUST_PROXY: ${AWFLOW_TRUST_PROXY:-0}
       AWFLOW_URL: ${AWFLOW_URL:-http://localhost:3000}
+      AWFLOW_SECRET: ${AWFLOW_SECRET:-}
+      AWFLOW_SMTP_URL: ${AWFLOW_SMTP_URL:-}
+      AWFLOW_MAIL_FROM: ${AWFLOW_MAIL_FROM:-}
       AWFLOW_WEBHOOK_ALLOW_PRIVATE: ${AWFLOW_WEBHOOK_ALLOW_PRIVATE:-0}
   # ฐานข้อมูลไม่เปิดพอร์ตออกมา เข้าได้จาก web เท่านั้น
   db:

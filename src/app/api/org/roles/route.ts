@@ -27,6 +27,7 @@ export const POST = handle(async (req) => {
     await q("select id from users order by id for update");
     await q("select project_id,user_id from members order by project_id,user_id for update");
     await q("select g.id from gates g join works w on w.id=g.work_id where g.closed_at is null order by g.id for update of g");
+    await q("select id from rule_sets order by id for update");
     const [settings] = await q<{ roles: string[]; role_renames: Record<string, string>; rules: Rule[] }>("select roles,role_renames,rules from org_settings where id=true for update");
     const roles = settings?.roles ?? ["PO", "BA", "UX", "Tech Lead", "QA"];
     const existing = roles.find((role) => role.toLowerCase() === from.toLowerCase());
@@ -48,6 +49,11 @@ export const POST = handle(async (req) => {
       for (const project of projects) {
         const rules = renameRules(project.rules, existing, name);
         if (JSON.stringify(rules) !== JSON.stringify(project.rules)) await q("update projects set rules=$2 where id=$1", [project.id, json(rules)]);
+      }
+      const ruleSets = await q<{ id: string; rules: Rule[] }>("select id,rules from rule_sets order by id");
+      for (const ruleSet of ruleSets) {
+        const rules = renameRules(ruleSet.rules, existing, name);
+        if (JSON.stringify(rules) !== JSON.stringify(ruleSet.rules)) await q("update rule_sets set rules=$2,updated_at=now() where id=$1", [ruleSet.id, json(rules)]);
       }
       const members = await q<{ project_id: string; user_id: string; roles: string[] }>("select project_id,user_id,roles from members order by project_id,user_id");
       for (const member of members) if (member.roles.includes(existing)) await q("update members set roles=$3 where project_id=$1 and user_id=$2", [member.project_id, member.user_id, json(renameRoles(member.roles, existing, name))]);

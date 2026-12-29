@@ -10,6 +10,8 @@ import { WORK_OWNER_IDS_SQL } from "./ownership";
 import { questionItems } from "./questions";
 import { roleSettings, rolesFor, usedDelegation } from "./roles";
 import { webhookView } from "./webhooks";
+import { mailStatus } from "./mail";
+import { imagePaths } from "./images";
 
 const ONLINE = "coalesce(m.last_seen_at > now() - interval '60 seconds' and m.revoked_at is null, false)";
 type WorkData = Omit<WorkSnapshot, "docs"> & { docs: DocRef[] };
@@ -68,7 +70,7 @@ export async function gateDetail(user: User, id: string): Promise<GateDetail> {
   if (!g) throw new HttpError(404, "ไม่พบเรื่องนี้ หรือคุณไม่มีสิทธิ์ดู");
   { const context = await rolesFor(sql, g.project_id, user.id, g.owner_ids, g.owner_can_approve); g.my_roles = context.effective; g.my_behalf_of = usedDelegation(context, [...new Set(g.requirements.flat())])?.name ?? null; }
   const ds = await decisionsOf([id]);
-  const [w] = await sql<{ data: WorkData }>("select data from works where id=$1", [g.work_id]);
+  const [w] = await sql<{ space: string; dir: string; data: WorkData }>("select space,dir,data from works where id=$1", [g.work_id]);
   // ฉบับก่อน: เอกสารที่คนตัดสินใจครั้งล่าสุดในขั้นเดียวกัน แต่เป็นคนละฉบับกับตอนนี้
   const [prev] = await sql<{ docs: GateRow["docs"] }>(
     "select docs from gates where work_id=$1 and stage=$2 and kind=$3 and unit is not distinct from $4 and id<>$5 and opened_at<$6 and digest<>$7 order by opened_at desc limit 1",
@@ -78,6 +80,13 @@ export async function gateDetail(user: User, id: string): Promise<GateDetail> {
   const get = (r?: { path: string; sha: string }) => (r ? bodies.find((b) => b.path === r.path && b.sha === r.sha)?.body ?? null : null);
   const comments = await sql<{ id: string; path: string; sha: string; block: number; quote: string; user_name: string; user_id: string; body: string; created_at: Date; sent_at: Date | null }>(
     "select id,path,sha,block,quote,user_name,user_id,body,created_at,sent_at from doc_comments where gate_id=$1 and deleted_at is null and (path,sha) in (select x->>'path',x->>'sha' from jsonb_array_elements($2::jsonb) x) order by created_at", [id, JSON.stringify(g.docs)]);
+  const images = await imagePaths(g.project_id);
+  const prefix = `aidlc/spaces/${w.space}/intents/${w.dir}/`;
+  const imageMatch = (filePath: string) => {
+    if (!filePath.startsWith(prefix)) return false;
+    const folders = filePath.slice(prefix.length).split("/").slice(0, -1);
+    return folders.includes(g.stage) && (!g.unit || folders.includes(g.unit));
+  };
   return {
     ...toItem(g, ds, user), digest: g.digest, owner: w.data.owner, myRoles: g.my_roles, context: g.context ?? null,
     // เอกสารหลักขึ้นก่อน คำถามและผลตรวจของ AI ไว้ท้าย
@@ -85,6 +94,7 @@ export async function gateDetail(user: User, id: string): Promise<GateDetail> {
       const old = prev?.docs.find((x) => x.path === d.path);
       return { path: d.path, name: d.name, sha: d.sha, text: get(d) ?? "", previous: prev && old?.sha !== d.sha ? get(old) ?? "" : null };
     }),
+    images: images.filter((image) => imageMatch(image.path)).map((image) => ({ path: image.path, name: image.path.slice(image.path.lastIndexOf("/") + 1) })),
     comments: comments.map((comment) => ({ id: comment.id, path: comment.path, sha: comment.sha, block: comment.block, quote: comment.quote, name: comment.user_name, mine: comment.user_id === user.id, body: comment.body, at: iso(comment.created_at)!, sent: Boolean(comment.sent_at) })),
     hasPrevious: Boolean(prev),
     decisions: ds.map((d) => ({ serial: d.serial, name: d.user_name, behalf: d.behalf_of, roles: d.roles, kind: d.kind, note: d.note, version: d.version, current: d.digest === g.digest, at: iso(d.created_at)! })),
@@ -242,17 +252,17 @@ const toMachine = (m: { id: string; name: string; owner: string | null; agent: s
 export async function status(user: User): Promise<StatusView> {
   const gates = await gateItems(user);
   const ms = await sql(`${machinesSql} left join members me on me.project_id=p.id and me.user_id=$1 where m.revoked_at is null and (${user.is_auditor ? "true" : "me.is_admin"}) order by m.name`, [user.id]);
-  return { stuck: gates.filter((g) => g.delivery?.status === "failed" || (g.delivery?.status === "queued" && !g.online)), machines: ms.map(toMachine) };
+  return { stuck: gates.filter((g) => g.delivery?.status === "failed" || (g.delivery?.status === "queued" && !g.online)), machines: ms.map(toMachine), ...(user.is_admin || user.is_auditor ? { mail: await mailStatus() } : {}) };
 }
 
 export async function projectAdmin(user: User, id: string): Promise<ProjectAdmin> {
   if (!user.is_auditor) await requireProjectAdmin(id, user);
-  const [p] = await sql("select p.id,p.name,p.demo,p.rules,p.owner_can_approve,p.one_many_roles,coalesce(os.rules,'[]') as org_rules,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles,os.idle_minutes,coalesce(os.confirm_password,false) as confirm_password,coalesce(os.role_renames,'{}') as role_renames from projects p left join org_settings os on os.id=true where p.id=$1", [id]);
+  const [p] = await sql("select p.id,p.name,p.demo,p.rules,p.owner_can_approve,p.one_many_roles,coalesce(os.rules,'[]') as org_rules,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles,os.idle_minutes,coalesce(os.confirm_password,false) as confirm_password,coalesce(os.require_totp,false) as require_totp,coalesce(os.allowed_networks,'[]') as allowed_networks,os.audit_keep_days,coalesce(os.role_renames,'{}') as role_renames from projects p left join org_settings os on os.id=true where p.id=$1", [id]);
   const members = await sql(`select u.id,u.name,u.username,m.is_admin as "isAdmin",m.roles,u.disabled_at is not null as disabled,
       (select count(*)::int from machines mm where mm.project_id=$1 and mm.owner_id=u.id and mm.revoked_at is null) as machines
     from members m join users u on u.id=m.user_id where m.project_id=$1 order by u.name`, [id]);
   const others = await sql("select id,name,username from users where disabled_at is null and not is_auditor and id not in (select user_id from members where project_id=$1) order by name", [id]);
   const ms = await sql(`${machinesSql} where m.project_id=$1 and m.revoked_at is null order by m.name`, [id]);
   const hooks = p.demo ? [] : await sql<{ id: string; url: string; events: WebhookEvent[]; enabled: boolean; last_at: Date | null; last_error: string | null }>("select id,url,events,enabled,last_at,last_error from webhooks where project_id=$1 order by created_at", [id]);
-  return { id: p.id, name: p.name, demo: p.demo, rules: STAGE_SLUGS.map((stage) => ({ stage, requirements: requirementsFor(stage, p.rules, p.role_renames) })), policy: { ownerCanApprove: p.owner_can_approve, oneManyRoles: p.one_many_roles }, org: { rules: p.org_rules, lockOwner: p.lock_owner, lockRoles: p.lock_roles, idleMinutes: p.idle_minutes, confirmPassword: p.confirm_password }, webhooks: hooks.map(webhookView), members, others, machines: ms.map(toMachine) };
+  return { id: p.id, name: p.name, demo: p.demo, rules: STAGE_SLUGS.map((stage) => ({ stage, requirements: requirementsFor(stage, p.rules, p.role_renames) })), policy: { ownerCanApprove: p.owner_can_approve, oneManyRoles: p.one_many_roles }, org: { rules: p.org_rules, lockOwner: p.lock_owner, lockRoles: p.lock_roles, idleMinutes: p.idle_minutes, confirmPassword: p.confirm_password, requireTotp: p.require_totp, allowedNetworks: Array.isArray(p.allowed_networks) ? p.allowed_networks : [], auditKeepDays: p.audit_keep_days ?? null }, webhooks: hooks.map(webhookView), members, others, machines: ms.map(toMachine) };
 }

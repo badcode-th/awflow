@@ -2,14 +2,16 @@ import "server-only";
 import type { Notice, Notices } from "@/lib/types";
 import { newId } from "./auth";
 import { sql, type Sql } from "./db";
+import { enqueueNoticeMail } from "./mail";
 
 export type NoticeKind = Notice["kind"] | "handover";
 /** body เป็นข้อมูล (ชื่องาน ชื่อคน) หน้าเว็บเติมหัวเรื่องตาม kind เอง
  *  เรื่องที่รอทำแจ้งครั้งเดียวต่อฉบับ ส่วนผลการส่งแจ้งซ้ำได้เมื่อเกิดใหม่ */
-export async function notify(q: Sql, userId: string, kind: NoticeKind, ref: string, body: string, href: string) {
+export async function notify(q: Sql, userId: string, kind: NoticeKind, ref: string, body: string, href: string, projectId?: string) {
   const again = kind === "gate" || kind === "question" ? "do nothing" : "do update set body=$5,href=$6,read_at=null,created_at=now()";
-  await q(`insert into notifications (id,user_id,kind,ref,title,body,href) values ($1,$2,$3,$4,'',$5,$6) on conflict (user_id,kind,ref) ${again}`,
+  const [created] = await q<{ id: string }>(`insert into notifications (id,user_id,kind,ref,title,body,href) values ($1,$2,$3,$4,'',$5,$6) on conflict (user_id,kind,ref) ${again} returning id`,
     [newId(), userId, kind, ref, body, href]);
+  if (created) await enqueueNoticeMail(q, created.id, userId, kind, body, href, ref, projectId);
 }
 
 /** เรื่องจบแล้ว ให้ถือว่าอ่านแล้ว ของทุกคนหรือเฉพาะคนที่ระบุ */

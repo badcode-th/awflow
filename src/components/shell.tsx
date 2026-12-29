@@ -7,6 +7,7 @@ import { Activity, BookOpen, FolderOpen, KeyRound, ScrollText, Users, Scale, His
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Bell } from "@/components/bell";
 import { Logo } from "@/components/logo";
+import { TwoStep } from "@/components/two-step";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem,
@@ -21,7 +22,16 @@ import type { GateItem, Me, ProjectItem, QuestionItem, StatusView } from "@/lib/
 const ProjectContext = createContext<{ project: string | null; keep: <T extends { projectId: string }>(xs: T[]) => T[] }>({ project: null, keep: (x) => x });
 export const useProject = () => useContext(ProjectContext);
 
-export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
+/** องค์กรบังคับยืนยันสองชั้น แต่คนนี้ยังไม่ได้ตั้ง */
+function MustSetUp() {
+  return <main className="mx-auto grid w-full max-w-lg gap-6 px-4 pt-[12vh] pb-10"><Logo height={44} /><p>{t("องค์กรให้ทุกคนยืนยันตัวตนสองชั้น ตั้งค่าก่อนจึงจะใช้งานต่อได้", "Your organisation requires two-step sign-in. Set it up to continue")}</p><TwoStep /></main>;
+}
+export function Shell({ me, children }: { me: ShellMe; children: React.ReactNode }) {
+  const live = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me"), enabled: me.mustSetupTotp });
+  return me.mustSetupTotp && live.data?.mustSetupTotp !== false ? <MustSetUp /> : <Frame me={me}>{children}</Frame>;
+}
+export type ShellMe = Pick<Me, "id" | "name" | "username" | "isAdmin" | "isAuditor" | "mustSetupTotp">;
+function Frame({ me, children }: { me: ShellMe; children: React.ReactNode }) {
   const [project, setProject] = useState<string | null>(null);
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
   const router = useRouter();

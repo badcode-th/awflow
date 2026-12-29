@@ -17,12 +17,15 @@ The connector runs Claude Code on the developer's machine with text that came fr
 
 ## What leaves a machine
 
-Every Markdown file under `aidlc/` except hidden folders, records of the work, and the last message the agent wrote when it asked a question. Values that look like passwords, tokens or keys are removed first. That removal is a safety net, not a guarantee: do not put secrets in documents.
+Every Markdown file under `aidlc/` except hidden folders, PNG, JPEG, GIF and WebP images in the folders of the work, records of the work, and the last message the agent wrote when it asked a question. Values that look like passwords, tokens or keys are removed first. That removal is a safety net, not a guarantee: do not put secrets in documents. Images are sent as they are.
 
 ## Running it for a team
 
 - Put it behind HTTPS and leave `AWFLOW_INSECURE_COOKIE` unset.
 - Set your own `POSTGRES_PASSWORD`. Do not publish the database port.
 - Set `AWFLOW_TRUST_PROXY` only when a proxy you control sets `X-Forwarded-For`.
+- Set `AWFLOW_SECRET` and require two-step sign-in in the organisation rules. The secret encrypts the keys that make the codes.
+- Allowed networks limit people, not machines or API tokens, which use their own keys. Behind a proxy, set `AWFLOW_TRUST_PROXY` first, or no address can be checked.
+- API tokens only read, and stop working when the admin who created them leaves. Give each program its own token, limited to the projects it needs.
 - Passwords are stored with scrypt. Session, machine and device keys are stored only as hashes.
-- The audit log blocks edits and deletes through a database trigger. Someone with full access to the database can still remove the trigger, and rebuild the check, so send the log elsewhere with `AWFLOW_AUDIT_STDOUT=1` if you need stronger proof.
+- The audit log blocks edits and deletes through a database trigger. The only exception is the retention time an admin sets in the organisation rules; each clean-up is itself recorded. Someone with full access to the database can still remove the trigger, and rebuild the check, so send the log elsewhere with `AWFLOW_AUDIT_STDOUT=1` if you need stronger proof.

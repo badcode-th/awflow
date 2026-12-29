@@ -135,16 +135,26 @@ export interface WikiSync {
   skipped: number;
   texts: WikiText[];
 }
+export interface ImageFile {
+  path: string;
+  sha: string;
+  mtime: string;
+  type: "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+}
+export interface ImageBytes { path: string; sha: string; bytes: string }
+export interface ImageSync { files: ImageFile[]; skipped: number; bytes: ImageBytes[] }
 export interface SyncRequest {
   aidlcVersion: string | null;
   works: WorkSnapshot[] | null;
   events: ConnectorEvent[];
   wiki?: WikiSync;
+  images?: ImageSync;
 }
 export interface SyncResponse {
   project: string;
   jobs: DeliveryJob[];
   wikiNeed?: string[];
+  imageNeed?: string[];
 }
 export type DeliveryReport =
   | { status: "sent" }

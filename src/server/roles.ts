@@ -28,6 +28,7 @@ export const formerNameOf = (renames: RoleRenames, name: string, role?: string) 
 export async function roleUsage(q: Sql, names: string[]) {
   const members = await q<{ roles: string[] }>("select roles from members");
   const projects = await q<{ rules: Rule[] }>("select rules from projects");
+  const ruleSets = await q<{ rules: Rule[] }>("select rules from rule_sets");
   const settings = await q<{ rules: Rule[]; role_renames: RoleRenames }>("select rules,role_renames from org_settings where id=true");
   const gates = await q<{ requirements: string[][] }>("select requirements from gates where closed_at is null");
   const counts = new Map(names.map((name) => [name, 0]));
@@ -39,6 +40,7 @@ export async function roleUsage(q: Sql, names: string[]) {
     const stages = new Set(project.rules.map((rule) => rule.stage));
     defaultRules(settings[0]?.role_renames ?? {}).filter((rule) => !stages.has(rule.stage)).forEach((rule) => rule.requirements.forEach((group) => group.forEach(add)));
   });
+  ruleSets.forEach((ruleSet) => addRules(ruleSet.rules));
   // โปรเจกต์ใหม่ใช้กฎเริ่มต้นเสมอ บทบาทในนั้นจึงลบไม่ได้
   addRules(defaultRules(settings[0]?.role_renames ?? {}));
   addRules(settings[0]?.rules ?? []);
