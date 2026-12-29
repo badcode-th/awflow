@@ -1,0 +1,128 @@
+@import "tailwindcss";
+@custom-variant dark (&:is(.dark *));
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+
+
+@theme inline {
+  --color-background: var(--background);
+  --color-ok: var(--ok);
+  --color-ok-bg: var(--ok-bg);
+  --color-wait: var(--wait);
+  --color-wait-bg: var(--wait-bg);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-plex-thai), sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  --ok: #1b6b45;
+  --ok-bg: #e6f4ec;
+  --wait: #8a4b00;
+  --wait-bg: #fdf0dc;
+  --info: #1d5fae;
+  --info-bg: #eaf1fc;
+  --bad: #a32020;
+  --bad-bg: #fdeaea;
+  --background: oklch(1 0 0);
+  --foreground: #18181b;
+  --card: oklch(1 0 0);
+  --card-foreground: #18181b;
+  --popover: oklch(1 0 0);
+  --popover-foreground: #18181b;
+  --primary: #18181b;
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: #f4f4f5;
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: #f7f7f8;
+  --muted-foreground: #62626b;
+  --accent: #f0f0f2;
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: #e4e4e7;
+  --input: #d4d4d8;
+  --ring: #71717a;
+  --chart-1: #2a78d6;
+  --chart-2: #eb6834;
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.375rem;
+  --sidebar: #f7f7f8;
+  --sidebar-foreground: #18181b;
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: #e8e9ec;
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: #e4e4e7;
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+.doc { overflow-wrap: anywhere; }
+.doc h1 { font-size: 1.375rem; font-weight: 600; margin: 0 0 .75rem; }
+.doc h2 { font-size: 1.2rem; font-weight: 600; margin: 1.5rem 0 .5rem; }
+.doc h3, .doc h4 { font-weight: 600; margin: 1.25rem 0 .25rem; }
+.doc p, .doc ul, .doc ol, .doc table, .doc pre, .doc blockquote { margin: 0 0 .75rem; }
+.doc ul { list-style: disc; padding-left: 1.4rem; }
+.doc ol { list-style: decimal; padding-left: 1.4rem; }
+.doc table { display: block; overflow-x: auto; border-collapse: collapse; }
+.doc th, .doc td { border: 1px solid var(--border); padding: .4rem .75rem; text-align: left; vertical-align: top; }
+.doc th, .doc td { min-width: 6.5rem; overflow-wrap: break-word; }
+.doc th { background: var(--muted); font-weight: 500; }
+.doc pre { background: var(--muted); border-radius: .25rem; padding: .75rem 1rem; overflow-x: auto; }
+.doc code { font-family: var(--font-mono); font-size: .875em; }
+.doc a { text-decoration: underline; text-underline-offset: 3px; }
+.doc blockquote { color: var(--muted-foreground); padding-left: 1rem; border-left: 1px solid var(--border); }

@@ -1,0 +1,90 @@
+"use client";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { createContext, useContext, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Activity, FolderOpen, History, House, ChevronDown, LogOut, ShieldCheck, SquareCheckBig, type LucideIcon } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Logo } from "@/components/logo";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem,
+  SidebarProvider, SidebarTrigger, useSidebar,
+} from "@/components/ui/sidebar";
+import { api, post } from "@/lib/api";
+import { fmtTime } from "@/lib/format";
+import type { GateItem, Me, ProjectItem, StatusView } from "@/lib/types";
+
+const ProjectContext = createContext<{ project: string | null; keep: <T extends { projectId: string }>(xs: T[]) => T[] }>({ project: null, keep: (x) => x });
+export const useProject = () => useContext(ProjectContext);
+
+export function Shell({ me, children }: { me: Me; children: React.ReactNode }) {
+  const [project, setProject] = useState<string | null>(null);
+  const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
+  const router = useRouter();
+  const names: Record<string, string> = { all: "ทุกโปรเจกต์", ...Object.fromEntries((projects.data ?? []).map((p) => [p.id, p.name])) };
+  const adminOf = (projects.data ?? []).filter((p) => p.isAdmin);
+  return (
+    <ProjectContext value={{ project, keep: (xs) => (project ? xs.filter((x) => x.projectId === project) : xs) }}>
+      <SidebarProvider>
+        <Menu settings={(adminOf.find((p) => p.id === project) ?? adminOf[0])?.id ?? null} />
+        <SidebarInset className="min-w-0">
+          <header className="flex items-center gap-3 border-b px-3 py-1 md:px-6">
+            <SidebarTrigger className="size-11 md:hidden" aria-label="เปิดเมนู" />
+            <Select value={project ?? "all"} onValueChange={(v) => setProject(v === "all" ? null : (v as string))} items={names}>
+              <SelectTrigger aria-label="เลือกโปรเจกต์" className="h-11! min-w-48 max-md:min-w-0 max-md:flex-1 border-0 bg-transparent px-2 text-base font-medium shadow-none hover:bg-muted"><SelectValue /></SelectTrigger>
+              <SelectContent>{Object.entries(names).map(([id, n]) => <SelectItem key={id} value={id} className="min-h-10 text-base">{n}</SelectItem>)}</SelectContent>
+            </Select>
+            <span className={`ml-auto text-sm max-md:sr-only ${projects.isError ? "text-bad" : "text-muted-foreground"}`}>{projects.isError ? "ติดต่อระบบไม่ได้ " : ""}{projects.dataUpdatedAt ? `ล่าสุด ${fmtTime(new Date(projects.dataUpdatedAt).toISOString())}` : ""}</span>
+            <DropdownMenu>
+              <DropdownMenuTrigger className=" flex min-h-11 items-center gap-1.5 rounded-md px-2 outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
+                <span className="max-w-32 truncate">{me.name}</span><ChevronDown className="size-4 text-muted-foreground" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-44">
+                <DropdownMenuItem className="min-h-10 text-base" onClick={async () => { await post("/auth/logout"); router.replace("/login"); router.refresh(); }}><LogOut />ออกจากระบบ</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </header>
+          <div className="flex w-full max-w-[1200px] flex-col gap-8 px-4 pt-7 pb-14 md:px-8">{children}</div>
+        </SidebarInset>
+      </SidebarProvider>
+    </ProjectContext>
+  );
+}
+
+function Menu({ settings }: { settings: string | null }) {
+  const { keep } = useProject();
+  const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => api<GateItem[]>("/inbox") });
+  const status = useQuery({ queryKey: ["status"], queryFn: () => api<StatusView>("/status") });
+  const mine = keep(inbox.data ?? []).filter((g) => g.mine).length;
+  return (
+    <Sidebar>
+      <SidebarHeader className="px-4 pt-4 pb-1"><Link href="/" className="flex min-h-11 items-center px-2"><Logo /></Link></SidebarHeader>
+      <SidebarContent>
+        <Group items={[["/", "ภาพรวม", House], ["/inbox", "รออนุมัติ", SquareCheckBig, mine], ["/projects", "โปรเจกต์", FolderOpen], ["/history", "ประวัติการอนุมัติ", History]]} />
+        {settings && <Group label="ผู้ดูแล" items={[["/status", "สถานะระบบ", Activity, status.data?.stuck.length], [`/settings/${settings}`, "สิทธิ์และเครื่อง", ShieldCheck]]} />}
+      </SidebarContent>
+    </Sidebar>
+  );
+}
+function Group({ label, items }: { label?: string; items: [href: string, text: string, icon: LucideIcon, count?: number][] }) {
+  const path = usePathname();
+  const { setOpenMobile } = useSidebar();
+  const under: Record<string, string[]> = { "/inbox": ["/gates"], "/projects": ["/works"] };
+  return (
+    <SidebarGroup className="px-3 py-1">
+      {label && <SidebarGroupLabel className="mt-3 text-[13px]">{label}</SidebarGroupLabel>}
+      <SidebarMenu>
+        {items.map(([href, text, Icon, count]) => (
+          <SidebarMenuItem key={href}>
+            <SidebarMenuButton isActive={href === "/" ? path === "/" : [href, ...(under[href] ?? [])].some((h) => path.startsWith(h))}
+              className="h-11 gap-3 rounded-md px-3 text-base md:h-10 [&_svg]:size-4.5 [&_svg]:text-muted-foreground" render={<Link href={href} onClick={() => setOpenMobile(false)} />}>
+              <Icon /><span>{text}</span>
+            </SidebarMenuButton>
+            {count ? <SidebarMenuBadge className="top-1/2! right-2 h-5 min-w-5 -translate-y-1/2 rounded-sm bg-wait-bg text-sm font-semibold text-wait">{count}</SidebarMenuBadge> : null}
+          </SidebarMenuItem>
+        ))}
+      </SidebarMenu>
+    </SidebarGroup>
+  );
+}

@@ -1,0 +1,119 @@
+import { beforeEach, expect, test } from "vitest";
+import type { WorkSnapshot } from "../packages/connector/src/protocol";
+import type { Rule } from "@/lib/stages";
+import type { User } from "@/server/auth";
+import { approvalState, decide, ingest, jobsFor, reportDelivery } from "@/server/core";
+import { json, sql } from "@/server/db";
+import { gateDetail, gateItems, history, workDoc } from "@/server/views";
+
+const T0 = "2026-12-29T01:00:00.000Z", T1 = "2026-12-29T02:00:00.000Z";
+const user = (id: string): User => ({ id, name: id, username: id, is_admin: false });
+const po = user("po"), tl = user("tl"), admin = user("admin"), outsider = user("outsider");
+
+function work(o: { digest?: string; key?: string; round?: number; stage?: string; at?: string; closed?: "GATE_APPROVED" | "GATE_REJECTED"; session?: boolean } = {}): WorkSnapshot {
+  const stage = o.stage ?? "functional-design", sha = o.digest ?? "d1";
+  const doc = { path: "aidlc/a.md", name: "a.md", stage, sha, text: `body ${sha}` };
+  return {
+    space: "default", dir: "w1", label: "งาน", description: null, scope: null, lifecycle: "in-flight", completed: 1, planned: 3, currentStage: { slug: stage, name: stage },
+    lastActivity: o.at ?? T0, hasSession: o.session ?? true, owner: null, openQuestions: [], issues: [], phases: [],
+    events: o.closed ? [{ id: "e", type: o.closed, at: T1, stage, text: null }] : [], docs: [doc],
+    gates: o.closed ? [] : [{ key: o.key ?? "1:t0", stage, openedAt: T0, round: o.round ?? 1, digest: sha, docs: [{ path: doc.path, name: doc.name, sha }] }],
+  };
+}
+const RULES: Rule[] = [];
+beforeEach(async () => {
+  await sql("truncate users, projects, machines cascade");
+  for (const u of [po, tl, admin, outsider]) await sql("insert into users (id,username,name,password_hash) values ($1,$1,$1,'x')", [u.id]);
+  await sql("insert into projects (id,name,rules) values ('p','P',$1)", [json(RULES)]);
+  for (const [u, roles] of [["po", ["PO"]], ["tl", ["Tech Lead"]], ["admin", []]] as const) await sql("insert into members (project_id,user_id,is_admin,roles) values ('p',$1,$2,$3)", [u, u === "admin", json(roles)]);
+  for (const m of ["m1", "m2"]) await sql("insert into machines (id,project_id,name,token_hash,last_seen_at) values ($1,'p',$1,$1,now())", [m]);
+});
+const open = async () => { await ingest("p", "m1", [work()]); return (await gateItems(po))[0]; };
+const approve = (id: string, u: User, digest = "d1") => decide(id, u, { kind: "approve", digest, note: null });
+
+test("ส่งให้ agent เมื่อครบทุกกลุ่มเท่านั้น และยืนยันเมื่อ AI-DLC บันทึก", async () => {
+  const g = await open();
+  expect((await approve(g.id, po)).complete).toBe(false);
+  expect(await jobsFor("m1")).toHaveLength(0);
+  expect((await approve(g.id, tl)).complete).toBe(true);
+  const [job] = await jobsFor("m1");
+  expect(job.message.split("\n")[0]).toBe("Approve");
+  expect(await jobsFor("m2")).toHaveLength(0);
+  await reportDelivery("m1", job.id, { status: "sent" });
+  expect((await gateItems(po))[0].delivery?.status).toBe("sent");
+  await ingest("p", "m1", [work({ closed: "GATE_APPROVED", at: T1 })]);
+  const d = await gateDetail(po, g.id);
+  expect([d.outcome, d.delivery?.status]).toEqual(["approved", "confirmed"]);
+  expect((await history(po)).map((h) => h.delivery)).toEqual(["confirmed", "confirmed"]);
+});
+test("ไม่มีบทบาทหรือไม่อยู่ในโปรเจกต์ กดไม่ได้ แม้เป็นผู้ดูแล", async () => {
+  const g = await open();
+  await expect(approve(g.id, admin)).rejects.toMatchObject({ status: 403 });
+  await expect(approve(g.id, outsider)).rejects.toMatchObject({ status: 404 });
+  await expect(gateDetail(outsider, g.id)).rejects.toMatchObject({ status: 404 });
+  await expect(workDoc(outsider, g.workId, "aidlc/a.md")).rejects.toMatchObject({ status: 404 });
+});
+test("เอกสารเปลี่ยนแล้ว ผลเดิมไม่นับ และกดกับฉบับเก่าไม่ได้", async () => {
+  const g = await open();
+  await approve(g.id, po);
+  await ingest("p", "m1", [work({ digest: "d2", at: T1 })]);
+  const d = await gateDetail(po, g.id);
+  expect([d.version, d.mine, d.approvals.every((a) => !a.by)]).toEqual([2, true, true]);
+  await expect(approve(g.id, po, "d1")).rejects.toMatchObject({ status: 409, code: "changed" });
+});
+test("เอกสารเปลี่ยนหลังอนุมัติครบแต่ยังไม่ส่ง ต้องไม่ส่งผลเก่า", async () => {
+  const g = await open();
+  await approve(g.id, po); await approve(g.id, tl);
+  await ingest("p", "m1", [work({ digest: "d2", at: T1 })]);
+  expect(await jobsFor("m1")).toHaveLength(0);
+  expect((await gateItems(po))[0].mine).toBe(true);
+});
+test("ขอแก้ไขส่งทันที รอบใหม่เทียบกับฉบับก่อนได้", async () => {
+  const g = await open();
+  await decide(g.id, tl, { kind: "change", digest: "d1", note: "เพิ่มกรณีไม่มีใบเสร็จ" });
+  expect((await jobsFor("m1"))[0].message).toMatch(/^Request Changes: เพิ่มกรณีไม่มีใบเสร็จ/);
+  await expect(approve(g.id, po)).rejects.toMatchObject({ code: "decided" });
+  const next = work({ digest: "d2", key: "2:t1", round: 2, at: T1 });
+  next.events = work({ closed: "GATE_REJECTED" }).events; next.gates[0].openedAt = T1;
+  await ingest("p", "m1", [next]);
+  const [g2] = await gateItems(po);
+  expect([g2.round, g2.version]).toEqual([2, 2]);
+  expect((await gateDetail(po, g2.id)).docs[0]).toMatchObject({ text: "body d2", previous: "body d1" });
+  expect((await gateDetail(po, g.id)).delivery?.status).toBe("confirmed");
+});
+test("agent จบเทิร์นแต่ AI-DLC ไม่บันทึก ต้องขึ้นว่าไม่สำเร็จ", async () => {
+  const g = await open();
+  await approve(g.id, po); await approve(g.id, tl);
+  const [job] = await jobsFor("m1");
+  await reportDelivery("m1", job.id, { status: "sent" });
+  await expect(reportDelivery("m2", job.id, { status: "finished" })).rejects.toMatchObject({ status: 404 });
+  await reportDelivery("m1", job.id, { status: "finished" });
+  expect((await gateItems(po))[0].delivery?.status).toBe("failed");
+});
+test("ตัวเชื่อมดับกลางเทิร์น เรื่องไม่ค้างตลอดไป", async () => {
+  const g = await open();
+  await approve(g.id, po); await approve(g.id, tl);
+  const [job] = await jobsFor("m1");
+  await reportDelivery("m1", job.id, { status: "sent" });
+  await sql("update deliveries set sent_at = now() - interval '2 hours'");
+  await jobsFor("m1");
+  expect((await gateItems(po))[0].delivery?.status).toBe("failed");
+});
+test("เครื่องที่ข้อมูลเก่ากว่าไม่ทับของใหม่", async () => {
+  await ingest("p", "m1", [work({ digest: "d2", at: T1 })]);
+  await ingest("p", "m2", [work({ digest: "d1", at: T0, session: false })]);
+  const [g] = await gateItems(po);
+  expect((await gateDetail(po, g.id)).digest).toBe("d2");
+  expect(g.machine).toBe("m1");
+});
+test("กดพร้อมกันสองครั้ง สร้างการส่งครั้งเดียว", async () => {
+  const g = await open();
+  await approve(g.id, po);
+  const r = await Promise.allSettled([approve(g.id, tl), approve(g.id, tl)]);
+  expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  expect(await jobsFor("m1")).toHaveLength(1);
+});
+test("คนเดียวสองบทบาทผ่านได้ทั้งสองกลุ่ม", () => {
+  const s = approvalState({ requirements: [["PO"], ["Tech Lead"]], digest: "d" }, [{ kind: "approve", digest: "d", roles: ["PO", "Tech Lead"], user_name: "a", created_at: new Date() } as never]);
+  expect(s.every((x) => x.by)).toBe(true);
+});

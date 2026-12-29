@@ -1,0 +1,50 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Bar, DemoTag, Empty, LinkButton, Load, PageHead, Panel, Pill, Two } from "@/components/bits";
+import { FirstRun, useMe } from "@/components/first-run";
+import { useProject } from "@/components/shell";
+import { Input } from "@/components/ui/input";
+import { api } from "@/lib/api";
+import { fmtAt } from "@/lib/format";
+import { workLabel } from "@/lib/status";
+import type { ProjectItem } from "@/lib/types";
+
+export default function Page() {
+  const q = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
+  const me = useMe(), { project } = useProject();
+  const [find, setFind] = useState("");
+  const hit = (s: string) => s.toLowerCase().includes(find.trim().toLowerCase());
+  return (
+    <>
+      <PageHead title="โปรเจกต์" action={me.data?.isAdmin && <LinkButton href="/projects/new">เพิ่มโปรเจกต์</LinkButton>} />
+      <Load q={q}>{(all) => {
+        if (!all.length) return <FirstRun />;
+        const ps = all.filter((p) => !project || p.id === project).map((p) => ({ ...p, shown: hit(p.name) ? p.works : p.works.filter((w) => hit(w.label)) })).filter((p) => hit(p.name) || p.shown.length);
+        return (
+          <>
+            <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder="ค้นหา" aria-label="ค้นหาโปรเจกต์หรืองาน" className="h-11 max-w-sm text-base md:h-10" />
+            {!ps.length && <Empty title="ไม่พบรายการที่ค้นหา" />}
+            {ps.map((p) => (
+              <Panel key={p.id}>
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="text-lg font-semibold">{p.name}</h2>{p.demo && <DemoTag />}
+                  {p.isAdmin && <Link href={`/settings/${p.id}`} className="ml-auto text-[15px] underline underline-offset-3">สิทธิ์และเครื่อง</Link>}
+                </div>
+                {!p.works.length && <p className="mt-2 text-muted-foreground">ยังไม่มีงาน เพิ่มเครื่องที่มีโฟลเดอร์ aidlc ก่อน</p>}
+                {p.shown.length > 0 && <ul className="mt-1 divide-y border-y">{p.shown.map((w) => (
+                  <li key={w.id} className="relative grid items-center gap-x-6 gap-y-1 py-3 hover:bg-muted md:grid-cols-[2fr_1fr_1.2fr]">
+                    <Two top={<Link href={`/works/${w.id}`} className="after:absolute after:inset-0">{w.label}</Link>} sub={`${w.owner ? `${w.owner}, ` : ""}ล่าสุด ${fmtAt(w.lastActivity)}`} />
+                    <Bar done={w.completed} total={w.planned} />
+                    <div><Pill {...workLabel(w)} /></div>
+                  </li>
+                ))}</ul>}
+              </Panel>
+            ))}
+          </>
+        );
+      }}</Load>
+    </>
+  );
+}

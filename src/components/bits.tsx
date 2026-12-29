@@ -1,0 +1,67 @@
+"use client";
+import Link from "next/link";
+import { cn } from "cn";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import type { Label, Tone } from "@/lib/status";
+
+// พื้นสีมีเฉพาะสิ่งที่ต้องลงมือทำ นอกนั้นเป็นตัวหนังสือธรรมดา
+const TONES: Record<Tone, string> = {
+  ok: "text-ok", wait: "rounded-sm bg-wait-bg px-1.5 text-wait", info: "text-info", bad: "rounded-sm bg-bad-bg px-1.5 text-bad", plain: "text-muted-foreground",
+};
+export function Pill({ text, tone }: Label) {
+  return <span className={cn("inline-block font-medium", TONES[tone])}>{text}</span>;
+}
+export const DemoTag = () => <span className="text-sm font-normal text-muted-foreground">(ตัวอย่าง)</span>;
+
+export function LinkButton({ variant = "default", className, ...p }: React.ComponentProps<typeof Link> & { variant?: "default" | "outline" }) {
+  return <Link {...p} className={cn(buttonVariants({ variant }), "h-11 px-4 text-base md:h-10", className as string)} />;
+}
+export function BigButton({ className, ...p }: React.ComponentProps<typeof Button>) {
+  return <Button {...p} className={cn("h-11 px-4 text-base md:h-10", className as string)} />;
+}
+/** ข้อมูลประกอบ เว้นช่องแทนการคั่นด้วยเครื่องหมาย */
+export function Meta({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <p className={cn("flex flex-wrap gap-x-5 text-muted-foreground", className)}>{children}</p>;
+}
+export function PageHead({ title, sub, action, back }: { title: React.ReactNode; sub?: React.ReactNode; action?: React.ReactNode; back?: { href: string; label: string } }) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        {back && <Link href={back.href} className="text-[15px] text-muted-foreground hover:underline">{back.label}</Link>}
+        <h1 className="text-2xl leading-snug font-semibold">{title}</h1>
+        {sub}
+      </div>
+      {action}
+    </div>
+  );
+}
+/** หัวข้อหนึ่งส่วนในหน้า ไม่มีกรอบ กรอบสงวนไว้ให้เอกสารและกล่องอนุมัติ */
+export function Panel({ className, ...p }: React.ComponentProps<"section">) {
+  return <section {...p} className={cn("min-w-0", className)} />;
+}
+export function TableBox({ children }: { children: React.ReactNode }) {
+  return <div className="[&_td]:py-3 [&_td]:pr-6 [&_td]:pl-0 [&_td]:align-top [&_td]:text-base [&_td]:whitespace-normal [&_th]:h-9 [&_th]:pr-6 [&_th]:pl-0 [&_th]:text-sm [&_th]:font-normal [&_th]:text-muted-foreground">{children}</div>;
+}
+export function Two({ top, sub }: { top: React.ReactNode; sub: React.ReactNode }) {
+  return <div className="min-w-0"><div className="font-medium">{top}</div>{sub && <div className="text-[15px] text-muted-foreground">{sub}</div>}</div>;
+}
+export function Empty({ title, children }: { title: string; children?: React.ReactNode }) {
+  return <div className="max-w-prose py-2"><p className="font-medium">{title}</p>{children && <div className="text-muted-foreground">{children}</div>}</div>;
+}
+export function Bar({ done, total }: { done: number; total: number }) {
+  return (
+    <div className="flex items-center gap-3">
+      <div aria-hidden className="h-1.5 w-28 bg-zinc-200"><div className="h-full bg-foreground" style={{ width: `${total ? (done / total) * 100 : 0}%` }} /></div>
+      <span className="whitespace-nowrap tabular-nums"><span className="sr-only">ผ่าน </span>{done}/{total}<span className="sr-only"> ขั้น</span></span>
+    </div>
+  );
+}
+/** สถานะโหลดและผิดพลาดแบบเดียวกันทุกหน้า ข้อมูลเดิมยังแสดงอยู่ถ้ารีเฟรชพลาด */
+export function Load<T>({ q, children }: { q: { data: T | undefined; error: Error | null; refetch: () => unknown }; children: (d: T) => React.ReactNode }) {
+  if (q.data !== undefined) {
+    return <>{q.error && <p role="alert" className="rounded-sm bg-bad-bg px-4 py-2 text-bad">รีเฟรชไม่สำเร็จ กำลังแสดงข้อมูลเดิม</p>}{children(q.data)}</>;
+  }
+  if (q.error) return <Empty title={q.error.message}><BigButton variant="outline" className="mt-3" onClick={() => q.refetch()}>ลองอีกครั้ง</BigButton></Empty>;
+  return <div className="space-y-6" aria-busy="true" aria-label="กำลังโหลด"><Skeleton className="h-9 w-64" /><Skeleton className="h-40 w-full" /></div>;
+}

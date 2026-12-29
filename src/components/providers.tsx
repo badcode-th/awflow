@@ -1,0 +1,23 @@
+"use client";
+import { useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toaster } from "sonner";
+import { ApiError } from "@/lib/api";
+
+export function Providers({ children }: { children: React.ReactNode }) {
+  const [client] = useState(() => new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 2_000, refetchInterval: 5_000,
+        retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status < 500),
+      },
+    },
+  }));
+  return (
+    <QueryClientProvider client={client}>
+      <TooltipProvider>{children}</TooltipProvider>
+      <Toaster position="bottom-right" theme="light" toastOptions={{ style: { fontFamily: "inherit" } }} />
+    </QueryClientProvider>
+  );
+}
