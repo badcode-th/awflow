@@ -113,6 +113,7 @@ const EN: Record<string, string> = {
   "ระบบขัดข้อง ลองใหม่อีกครั้ง": "Something went wrong. Try again",
   "ต้องส่งเป็น JSON": "The request must be JSON",
   "อ่านข้อมูลที่ส่งมาไม่ได้": "The request could not be read",
+  "ข้อมูลที่ส่งมาใหญ่เกินไป": "That is too large to send",
   "เครื่องนี้ไม่มีสิทธิ์": "This machine has no access",
   "ค่าการรับข้อความไม่ถูกต้อง": "Invalid message setting",
   "เฉพาะเจ้าของเครื่องเท่านั้น": "Only the machine owner can do this",
@@ -190,6 +191,11 @@ const EN: Record<string, string> = {
   "ชื่อชุดกฎนี้มีอยู่แล้ว": "A rule set with this name already exists",
   "ไม่สามารถยกเลิกรหัส APIนี้ได้": "This token cannot be revoked",
   "ไม่พบรหัส APIนี้": "Token not found",
+  "ใช้ตัวเล็กภาษาอังกฤษ ตัวเลข และขีดกลาง ชื่อที่ลงท้ายด้วย -questions หรือ -timestamp ใช้ไม่ได้": "Use lowercase letters, numbers and dashes. Names ending in -questions or -timestamp are not used",
+  "เนื้อหาแม่แบบไม่ถูกต้อง": "Invalid template body",
+  "ต้องมีอย่างน้อยหนึ่งบรรทัดที่ขึ้นต้นด้วย ## ตามด้วยชื่อหัวข้อ": "Add at least one line that starts with ## and a heading",
+  "แม่แบบมีได้ไม่เกิน 100 รายการ": "There can be at most 100 templates",
+  "ไม่พบแม่แบบนี้": "Template not found",
 };
 const FIELDS: Record<string, string> = {
   "ชื่อผู้ใช้": "the username",

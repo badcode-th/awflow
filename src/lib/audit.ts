@@ -21,6 +21,7 @@ const TITLE: Record<AuditAction, (t: string) => string> = {
   token_created: (who) => t(`สร้างรหัส API ${who}`, `Created token ${who}`), token_revoked: (who) => t(`ยกเลิกรหัส API ${who}`, `Revoked token ${who}`),
   rule_set_created: (who) => t(`สร้างชุดกฎ ${who}`, `Created rule set ${who}`), rule_set_updated: (who) => t(`แก้ชุดกฎ ${who}`, `Updated rule set ${who}`),
   rule_set_deleted: (who) => t(`ลบชุดกฎ ${who}`, `Deleted rule set ${who}`), rule_set_applied: (who) => t(`ใช้ชุดกฎ ${who}`, `Applied rule set ${who}`), rule_set_imported: (who) => t(`นำเข้าชุดกฎ ${who}`, `Imported rule set ${who}`),
+  template_saved: (who) => t(`บันทึกแม่แบบ ${who}`, `Saved template ${who}`), template_deleted: (who) => t(`ลบแม่แบบ ${who}`, `Deleted template ${who}`),
 };
 export const auditTitle = (a: AuditItem) => a.action === "login_failed" && a.detail.reason === "disabled" ? t("เข้าไม่ได้ เพราะบัญชีถูกปิด", "Could not sign in, the account is disabled") : TITLE[a.action]?.(msg(a.target ?? "")) ?? a.action;
 

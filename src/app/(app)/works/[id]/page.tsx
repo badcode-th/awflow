@@ -34,7 +34,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
         <div role="tablist" aria-label={t("มุมมองของงาน", "Work views")} className="flex overflow-x-auto border-b">
           {TABS.filter(([k]) => (k !== "units" || w.units.length) && (k !== "trace" || w.trace.length)).map(([k, t]) => <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)} className={cn("-mb-px mr-5 min-h-11 border-b-2 border-transparent whitespace-nowrap text-muted-foreground hover:text-foreground", tab === k && "border-foreground font-medium text-foreground")}>{t}</button>)}
         </div>
-        {tab === "stages" ? <WorkStages w={w} /> : tab === "loop" ? <WorkLoop w={w} /> : tab === "units" ? <WorkUnits units={w.units} /> : tab === "trace" ? <WorkTrace rows={w.trace} /> : <WorkLog w={w} />}
+        {tab === "stages" ? <WorkStages w={w} /> : tab === "loop" ? <WorkLoop w={w} /> : tab === "units" ? <WorkUnits units={w.units} /> : tab === "trace" ? <WorkTrace rows={w.trace} units={w.units} /> : <WorkLog w={w} />}
       </>
     )}</Load>
   );

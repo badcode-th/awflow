@@ -6,6 +6,7 @@ import { BigButton, Check, Choose, DemoTag, Head, Line, LinkButton, Load, Meta, 
 import { Webhooks } from "@/components/webhooks";
 import { Checks, RuleForm } from "@/components/rule-form";
 import { ApplyRuleSet } from "@/components/rule-sets";
+import { Cmd, CONNECTOR, OldConnector, UpdateConnector } from "@/components/connector-help";
 import { useMe } from "@/components/first-run";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, post } from "@/lib/api";
@@ -32,7 +33,8 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
       <PageHead title={t("สิทธิ์และเครื่อง", "Access and machines")} sub={<Meta><span>{p.name}</span>{p.demo && <DemoTag />}</Meta>} />
       <Panel><Head title={t("เครื่อง", "Machines")} action={!p.demo && <BigButton onClick={() => setOpen({ kind: "whose" })}>{t("เพิ่มเครื่อง", "Add machine")}</BigButton>} />
         {!p.machines.length && <p className="py-2 text-muted-foreground">{p.demo ? t("โปรเจกต์ตัวอย่างไม่ใช้เครื่องจริง", "The sample project does not use real machines") : t("ยังไม่มีเครื่อง", "No machines yet")}</p>}
-        {p.machines.map((m) => <Line key={m.id} main={<Two top={m.name} sub={t(`${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`, `${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, last seen ${fmtAt(m.lastSeenAt)}`)} />}><Pill text={m.online ? t("ออนไลน์", "Online") : t("ออฟไลน์", "Offline")} tone={m.online ? "ok" : "plain"} /><TextButton onClick={() => setOpen({ kind: "revoke", id: m.id, name: m.name })}>{t("ยกเลิก", "Disconnect")}</TextButton></Line>)}
+        {p.machines.map((m) => <Line key={m.id} main={<Two top={m.name} sub={t(`${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`, `${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, last seen ${fmtAt(m.lastSeenAt)}`)} />}><OldConnector show={m.outdated} /><Pill text={m.online ? t("ออนไลน์", "Online") : t("ออฟไลน์", "Offline")} tone={m.online ? "ok" : "plain"} /><TextButton onClick={() => setOpen({ kind: "revoke", id: m.id, name: m.name })}>{t("ยกเลิก", "Disconnect")}</TextButton></Line>)}
+        <UpdateConnector show={p.machines.some((m) => m.outdated)} />
       </Panel>
       <Panel><Head title={t("คนในโปรเจกต์", "People")} action={me.data?.isAdmin && <LinkButton variant="outline" href="/people">{t("จัดการบัญชี", "Manage accounts")}</LinkButton>} />
         {p.members.map((m) => <Line key={m.id} main={<Two top={m.name} sub={`${m.username}${m.isAdmin ? t(" (ผู้ดูแล)", " (admin)") : ""}${m.disabled ? t(" ปิดบัญชีแล้ว", " Account disabled") : ""}`} />}><span>{m.roles.join(", ") || t("ดูได้อย่างเดียว", "Can only view")}</span><TextButton onClick={() => setOpen({ kind: "member", m })}>{t("แก้", "Edit")}</TextButton></Line>)}
@@ -76,8 +78,6 @@ function Whose({ members, me, busy, onNext }: { members: Member[]; me?: string; 
 }
 function Pairing({ code }: { code: string }) {
   const url = window.location.origin;
-  const file = "~/.awflow/awflow.mjs";
   return <><DialogHeader><DialogTitle>{t("เพิ่มเครื่อง", "Add machine")}</DialogTitle><DialogDescription className="text-base">{t("รหัสใช้ได้ครั้งเดียว ภายใน 10 นาที", "The code works once, for 10 minutes")}</DialogDescription></DialogHeader>
-    <ol className="grid min-w-0 list-decimal gap-3 pl-5"><li>{t("เปิดเทอร์มินัลในโฟลเดอร์โปรเจกต์ที่มี aidlc/ แล้วรันคำสั่งนี้ เปิดทิ้งไว้ระหว่างทำงาน", "Open a terminal in the project folder that has aidlc/ and run this. Keep it open while you work")}<Cmd text={`curl -fsSL ${url}/connector.mjs --create-dirs -o ${file} && node ${file} start --url ${url} --code ${code}`} /></li><li>{t("ครั้งต่อไปรันแค่นี้", "Next time, run only this")}<Cmd text={`node ${file} start`} /></li></ol></>;
+    <ol className="grid min-w-0 list-decimal gap-3 pl-5"><li>{t("เปิดเทอร์มินัลในโฟลเดอร์โปรเจกต์ที่มี aidlc/ แล้วรันคำสั่งนี้ เปิดทิ้งไว้ระหว่างทำงาน", "Open a terminal in the project folder that has aidlc/ and run this. Keep it open while you work")}<Cmd text={`curl -fsSL ${url}/connector.mjs --create-dirs -o ${CONNECTOR} && node ${CONNECTOR} start --url ${url} --code ${code}`} /></li><li>{t("ครั้งต่อไปรันแค่นี้", "Next time, run only this")}<Cmd text={`node ${CONNECTOR} start`} /></li></ol></>;
 }
-const Cmd = ({ text }: { text: string }) => <code className="mt-1 block rounded-sm bg-muted p-3 font-mono text-sm wrap-anywhere select-all">{text}</code>;

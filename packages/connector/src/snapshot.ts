@@ -8,6 +8,7 @@ import type { SnapshotClosed, SnapshotDoc, SnapshotGate, SnapshotQuestion, Snaps
 import { said } from "./chats";
 import { redact } from "./redact";
 import { buildTrace, buildUnits } from "./units";
+import { addCommits } from "./commits";
 
 export { redact };
 const MAX_DOC = 512 * 1024;
@@ -73,7 +74,7 @@ export interface Scan {
   gateRefs: Map<string, string>;
 }
 
-export async function snapshot(root: string, options: { turns?: TurnStore } = {}): Promise<Scan> {
+export async function snapshot(root: string, options: { turns?: TurnStore; commits?: boolean } = {}): Promise<Scan> {
   const fs = new RootFs(root);
   const { snapshot: snap, details } = await scanWorkspace(fs, { preferredHarness: ".claude", cli: null });
   const bindings = await readBindings(root);
@@ -99,7 +100,10 @@ export async function snapshot(root: string, options: { turns?: TurnStore } = {}
     }
     const chat = await chatQuestion(key, session ?? null, d, turns, gates.length > 0 || questions.length > 0);
     if (chat) questionRefs.set(`${key}/${chat.key}`, { id: chat.key, type: "chat", stage: chat.stage, unit: null, chat: session ?? null, askedAt: chat.askedAt });
-    const units = await buildUnits(fs, d);
+    const builtUnits = await buildUnits(fs, d);
+    const units = options.commits === false
+      ? builtUnits.map(({ commits: _commits, uncommitted: _uncommitted, ...unit }) => unit as typeof builtUnits[number])
+      : await addCommits(root, fs, d, builtUnits);
     const trace = await buildTrace(fs, d);
     works.push(toWork(d, docs, gates, questions.map(({ question }) => question), ledger.closed, Boolean(session), chat, units, trace));
   }

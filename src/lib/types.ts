@@ -51,7 +51,7 @@ export interface WorkItem {
 }
 export interface WorkEvent extends Omit<SnapshotEvent, "at"> { at: string | null; source: "aidlc" | "connector"; machine: string | null }
 export interface WorkDetail extends WorkItem {
-  units: WorkSnapshot["units"]; trace: WorkSnapshot["trace"];
+  units: Required<WorkSnapshot["units"][number]>[]; trace: WorkSnapshot["trace"];
   description: string | null; scope: string | null; phases: WorkSnapshot["phases"]; docs: DocRef[]; openQuestions: string[]; issues: string[];
   decisions: { serial: number; stage: string; name: string; behalf: string | null; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; at: string }[];
   events: WorkEvent[];
@@ -66,7 +66,7 @@ export interface HistoryItem {
 }
 /** ใครส่งอะไรเข้า agent ในเครื่องนี้ได้ choices คือกดเลือกได้แต่ข้อความพิมพ์เองต้องให้เจ้าของเครื่องดูก่อน */
 export type Accepts = "all" | "choices" | "ask";
-export interface MyMachine { id: string; name: string; project: string; online: boolean; lastSeenAt: string | null; accepts: Accepts }
+export interface MyMachine { id: string; name: string; project: string; online: boolean; lastSeenAt: string | null; accepts: Accepts; outdated: boolean }
 /** ข้อความที่รอเจ้าของเครื่องกดยอมให้ส่ง */
 export interface HeldItem { id: string; type: "delivery" | "answer"; from: string; message: string; work: string; project: string; machine: string; at: string; href: string }
 export interface MyMachines { machines: MyMachine[]; held: HeldItem[] }
@@ -95,10 +95,12 @@ export interface OrgRole { name: string; used: number }
 export interface Notice { id: string; kind: "gate" | "question" | "held" | "failed" | "changed" | "delegated" | "handover"; body: string; href: string; at: string; readAt: string | null }
 export interface ApiToken { id: string; name: string; createdBy: string; createdAt: string; lastUsedAt: string | null; expiresOn: string | null; projectIds: string[] | null }
 export interface RuleSet { id: string; name: string; rules: Rule[]; updatedAt: string }
+
+export interface DocTemplate { name: string; body: string; updatedAt: string; updatedBy: string }
 export interface Notices { unread: number; items: Notice[] }
 export interface Webhook { id: string; url: string; events: WebhookEvent[]; enabled: boolean; lastAt: string | null; lastError: string | null }
 export type WebhookEvent = "gate.opened" | "gate.closed" | "question.opened" | "delivery.failed";
-export interface MachineItem { id: string; name: string; owner: string | null; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean }
+export interface MachineItem { id: string; name: string; owner: string | null; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean; outdated: boolean }
 export interface StatusView { mail?: { available: boolean; waiting: number; lastError: string | null }; stuck: GateItem[]; machines: MachineItem[] }
 export interface ProjectAdmin {
   id: string; name: string; demo: boolean; rules: Rule[]; policy: ApprovalPolicy;
@@ -158,7 +160,8 @@ export type AuditAction =
   | "rule_updated" | "policy_updated" | "org_rules_updated" | "role_added" | "role_renamed" | "role_removed"
   | "machine_paired" | "machine_revoked" | "machine_accepts" | "message_released" | "message_declined"
   | "delegation_created" | "delegation_ended" | "webhook_created" | "webhook_updated" | "webhook_deleted" | "work_handed_over"
-  | "token_created" | "token_revoked" | "rule_set_created" | "rule_set_updated" | "rule_set_deleted" | "rule_set_applied" | "rule_set_imported";
+  | "token_created" | "token_revoked" | "rule_set_created" | "rule_set_updated" | "rule_set_deleted" | "rule_set_applied" | "rule_set_imported"
+  | "template_saved" | "template_deleted";
 export interface AuditItem {
   id: number; at: string; actorId: string | null; actor: string; topic: AuditTopic; action: AuditAction;
   /** ชื่อคน เครื่อง หรือรหัสขั้น (slug) ที่ถูกกระทำ เก็บเป็นข้อความเพื่อให้อ่านได้แม้ของจริงเปลี่ยนชื่อไปแล้ว */

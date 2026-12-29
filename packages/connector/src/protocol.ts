@@ -64,11 +64,20 @@ export interface SnapshotClosed {
   outcome: "approved" | "changed" | "answered" | "closed";
   at: string | null;
 }
+export interface SnapshotCommit {
+  sha: string;
+  subject: string;
+  author: string;
+  at: string;
+  files: string[];
+}
 export interface SnapshotUnit {
   name: string;
   dependsOn: string[];
   /** ขั้นของ Unit ที่อยู่ในแผน done เมื่อบันทึกยืนยันว่าผ่านแล้ว doing เมื่อมีเอกสารแล้วแต่ยังไม่ผ่าน */
   stages: { slug: string; state: "done" | "doing" | "todo" }[];
+  commits: SnapshotCommit[];
+  uncommitted: string[];
 }
 /** ข้อกำหนดหนึ่งข้อกับที่ที่มันถูกนำไปทำ อ่านจาก traceability.json ของแต่ละขั้น */
 export interface SnapshotTrace {
@@ -145,6 +154,7 @@ export interface ImageBytes { path: string; sha: string; bytes: string }
 export interface ImageSync { files: ImageFile[]; skipped: number; bytes: ImageBytes[] }
 export interface SyncRequest {
   aidlcVersion: string | null;
+  build?: string;
   works: WorkSnapshot[] | null;
   events: ConnectorEvent[];
   wiki?: WikiSync;

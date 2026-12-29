@@ -8,12 +8,14 @@ import { imageBatch, scanImages, type ImageCache } from "./images";
 
 export interface Deps {
   root: string;
+  build?: string;
   sync(req: SyncRequest): Promise<SyncResponse>;
   report(id: string, r: DeliveryReport): Promise<void>;
   busy(session: string): Promise<boolean>;
   send(session: string, message: string): Promise<AgentResult>;
   log(s: string): void;
   turns?: TurnStore;
+  noCommits?: boolean;
 }
 
 export class Runner {
@@ -45,7 +47,7 @@ export class Runner {
   async idle() { await Promise.all(this.running.values()); }
 
   private async push(): Promise<{ scan: Scan; jobs: DeliveryJob[] }> {
-    const scan = await snapshot(this.d.root, { turns: this.turns });
+    const scan = await snapshot(this.d.root, { turns: this.turns, commits: !this.d.noCommits });
     const wiki = await scanWiki(this.d.root, this.wikiCache).catch(() => null); // อ่านเอกสารไม่ได้ ต้องไม่หยุดการส่งผลอนุมัติ
     const images = await scanImages(this.d.root, this.imageCache).catch(() => null); // ไฟล์ภาพอ่านไม่ได้ ต้องไม่หยุดการส่งผลอนุมัติ
     const hash = createHash("sha256").update(JSON.stringify(scan.works)).digest("hex");
@@ -58,7 +60,7 @@ export class Runner {
     try {
       const wikiPayload = sendWiki && wiki ? wikiBatch(wiki, this.wikiNeed) : undefined;
       const imagePayload = sendImages && images ? await imageBatch(this.d.root, images, this.imageNeed) : undefined;
-      const res = await this.d.sync({ aidlcVersion: scan.aidlcVersion, works: hash === this.lastHash ? null : scan.works, events, ...(wikiPayload ? { wiki: wikiPayload } : {}), ...(imagePayload ? { images: imagePayload } : {}) });
+      const res = await this.d.sync({ aidlcVersion: scan.aidlcVersion, ...(this.d.build ? { build: this.d.build } : {}), works: hash === this.lastHash ? null : scan.works, events, ...(wikiPayload ? { wiki: wikiPayload } : {}), ...(imagePayload ? { images: imagePayload } : {}) });
       this.lastHash = hash;
       if (sendWiki) this.wikiManifest = manifest;
       if (sendWiki) this.wikiNeed = new Set(res.wikiNeed ?? []);

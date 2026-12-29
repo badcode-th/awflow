@@ -59,10 +59,23 @@ export function handle<C>(fn: (req: Request, ctx: C) => Promise<unknown>) {
   }));
 }
 
-export async function body<T>(req: Request): Promise<T> {
+const MB = 1024 * 1024;
+/** ตัวเชื่อมส่งเอกสารและภาพมาเป็นก้อน คำขออื่นเล็กกว่านี้มาก */
+export const SYNC_BODY = 64 * MB;
+
+/** อ่านเท่าที่จำกัดไว้ เพราะหน้าเข้าสู่ระบบรับคำขอจากคนที่ยังไม่รู้ว่าเป็นใคร */
+export async function body<T>(req: Request, max = MB): Promise<T> {
   if (!req.headers.get("content-type")?.startsWith("application/json")) throw new HttpError(415, "ต้องส่งเป็น JSON");
+  if (Number(req.headers.get("content-length") ?? 0) > max) throw new HttpError(413, "ข้อมูลที่ส่งมาใหญ่เกินไป");
+  const parts: Uint8Array[] = [], reader = req.body?.getReader();
+  for (let size = 0; reader;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if ((size += value.byteLength) > max) { void reader.cancel().catch(() => {}); throw new HttpError(413, "ข้อมูลที่ส่งมาใหญ่เกินไป"); }
+    parts.push(value);
+  }
   try {
-    return (await req.json()) as T;
+    return JSON.parse(Buffer.concat(parts).toString("utf8")) as T;
   } catch {
     throw new HttpError(400, "อ่านข้อมูลที่ส่งมาไม่ได้");
   }

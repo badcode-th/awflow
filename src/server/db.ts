@@ -225,6 +225,9 @@ const SCHEMA = [
     id text primary key, name text not null, rules jsonb not null,
     created_at timestamptz not null default now(), updated_at timestamptz not null default now())`,
   `create unique index if not exists rule_sets_name_lower on rule_sets (lower(name))`,
+  `create table if not exists doc_templates (
+    name text primary key, body text not null, updated_at timestamptz not null default now(), updated_by_name text not null)`,
+  `alter table machines add column if not exists connector_build text`,
 ] as const;
 const SCHEMA_TEXT = SCHEMA.join("\n");
 

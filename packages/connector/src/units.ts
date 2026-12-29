@@ -155,6 +155,7 @@ export async function buildUnits(fs: RootFs, d: IntentDetail): Promise<SnapshotU
     return {
       name: redact(unit.name), dependsOn: unit.dependsOn.map(redact),
       stages: CONSTRUCTION_STAGES.filter((stage) => planned.has(stage)).map((stage) => ({ slug: stage, state: done.has(stage) ? "done" : hasFiles(d, unit.name, stage) ? "doing" : "todo" })),
+      commits: [], uncommitted: [],
     };
   });
 }

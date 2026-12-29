@@ -7,11 +7,14 @@ import { resumeWithMessage, sessionBusy } from "./agent";
 import { Runner } from "./runner";
 import { findChat } from "./chats";
 import { say } from "./say";
+import { connectorBuild } from "./build";
+import { runTemplates, type StoredPairing } from "./templates";
 
 const HELP = say(`ตัวเชื่อม awflow
 
   node ~/.awflow/awflow.mjs start --url http://localhost:3000 --code รหัสจับคู่   จับคู่ครั้งแรกแล้วทำงานต่อเลย
   node ~/.awflow/awflow.mjs start                                              ครั้งต่อไป
+  node ~/.awflow/awflow.mjs templates [--out folder] [--replace]                 ดึงแม่แบบเอกสารของทีม
 
 รันในโฟลเดอร์โปรเจกต์ที่มี aidlc/ หรือระบุด้วย --dir /path/to/workspace
 
@@ -19,10 +22,12 @@ const HELP = say(`ตัวเชื่อม awflow
   --claude-args "..."   ตัวเลือกเพิ่มให้ claude เช่น "--model sonnet" (ค่าเริ่มต้น --permission-mode acceptEdits)
   --codex-args "..."    ตัวเลือกเพิ่มให้ codex exec (ค่าเริ่มต้น --sandbox workspace-write)
   --interval 3          วินาทีระหว่างการตรวจ
+  --no-commits          ไม่ส่งข้อมูล commit ของ Git
 `, `awflow connector
 
   node ~/.awflow/awflow.mjs start --url http://localhost:3000 --code PAIRING_CODE   pair once, then keep working
   node ~/.awflow/awflow.mjs start                                                   next time
+  node ~/.awflow/awflow.mjs templates [--out folder] [--replace]                      get the team's document templates
 
 Run it in the project folder that has aidlc/, or pass --dir /path/to/workspace
 
@@ -30,8 +35,9 @@ Options
   --claude-args "..."   extra options for claude, such as "--model sonnet" (default --permission-mode acceptEdits)
   --codex-args "..."    extra options for codex exec (default --sandbox workspace-write)
   --interval 3          seconds between checks
+  --no-commits          do not send Git commit information
 `);
-interface Conf { url: string; token: string; name: string }
+type Conf = StoredPairing;
 const confDir = process.env.AWFLOW_HOME ?? path.join(homedir(), ".awflow");
 const confFile = path.join(confDir, "machines.json");
 const load = (): Record<string, Conf> => (existsSync(confFile) ? JSON.parse(readFileSync(confFile, "utf8")) : {});
@@ -49,7 +55,7 @@ async function call<T>(url: string, body: unknown, token?: string): Promise<T> {
 async function main() {
   const { positionals: [cmd], values: v } = parseArgs({
     allowPositionals: true,
-    options: { url: { type: "string" }, code: { type: "string" }, dir: { type: "string" }, name: { type: "string" }, "claude-args": { type: "string" }, "codex-args": { type: "string" }, interval: { type: "string" } },
+    options: { url: { type: "string" }, code: { type: "string" }, dir: { type: "string" }, out: { type: "string" }, name: { type: "string" }, replace: { type: "boolean" }, "claude-args": { type: "string" }, "codex-args": { type: "string" }, interval: { type: "string" }, "no-commits": { type: "boolean" } },
   });
   const root = path.resolve(v.dir ?? process.cwd());
   if ((cmd === "pair" || cmd === "start") && v.url && v.code) {
@@ -63,13 +69,14 @@ async function main() {
     console.log(say(`จับคู่กับโปรเจกต์ "${r.project}" แล้ว`, `Paired with project "${r.project}"`));
     if (cmd === "pair") return;
   }
-  if (cmd !== "run" && cmd !== "start") return console.log(HELP);
+  if (cmd !== "run" && cmd !== "start" && cmd !== "templates") return console.log(HELP);
   const conf = load()[root];
   if (!conf) throw new Error(say(`ยังไม่ได้จับคู่ ${root} กับเว็บ ขอคำสั่งจับคู่จากหน้า "สิทธิ์และเครื่อง"`, `${root} is not paired yet. Get the command from Access and machines`));
+  if (cmd === "templates") return runTemplates(root, conf, v.out, Boolean(v.replace));
   const args = v["claude-args"]?.split(/\s+/).filter(Boolean) ?? ["--permission-mode", "acceptEdits"], codexArgs = v["codex-args"]?.split(/\s+/).filter(Boolean) ?? ["--sandbox", "workspace-write"];
   const log = (s: string) => console.log(`${new Date().toLocaleTimeString("th-TH")} ${s}`);
   const runner = new Runner({
-    root, log, busy: (s) => sessionBusy(s),
+    root, build: connectorBuild(), log, busy: (s) => sessionBusy(s), noCommits: Boolean(v["no-commits"]),
     sync: (b: SyncRequest) => call<SyncResponse>(`${conf.url}/api/connector/sync`, b, conf.token),
     report: async (id: string, r: DeliveryReport) => { await call(`${conf.url}/api/connector/deliveries/${id}`, r, conf.token); },
     send: async (s, m) => ((await findChat(s))?.agent === "codex"

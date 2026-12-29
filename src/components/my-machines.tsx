@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { OldConnector, UpdateConnector } from "@/components/connector-help";
 import { BigButton, Choose, Head, Line, Load, Panel, Pill, Two } from "@/components/bits";
 import { api, post } from "@/lib/api";
 import { fmtAt } from "@/lib/format";
@@ -25,8 +26,9 @@ export function MyMachines() {
       </Panel>}
       <Panel><Head title={t("เครื่องของฉัน", "My machines")} sub={t("เลือกว่าข้อความจากเว็บเข้า agent ของคุณได้เลย หรือให้คุณดูก่อน", "Choose whether messages from the web go straight to your agent, or you see them first")} />
         {!d.machines.length && <p className="py-2 text-muted-foreground">{t("ยังไม่มีเครื่องที่จับคู่ไว้", "No paired machines yet")}</p>}
-        {d.machines.map((m) => <Line key={m.id} main={<Two top={m.name} sub={<>{m.project} <Pill text={m.online ? t("ออนไลน์", "Online") : t(`ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`, `Last seen ${fmtAt(m.lastSeenAt)}`)} tone={m.online ? "ok" : "plain"} /></>} />}>
+        {d.machines.map((m) => <Line key={m.id} main={<Two top={m.name} sub={<>{m.project} <Pill text={m.online ? t("ออนไลน์", "Online") : t(`ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`, `Last seen ${fmtAt(m.lastSeenAt)}`)} tone={m.online ? "ok" : "plain"} /> <OldConnector show={m.outdated} /></>} />}>
           <Choose className="w-full sm:w-80" label={t("ข้อความจากคนอื่น", "Messages from others")} value={m.accepts} options={ACCEPTS} onChange={(accepts) => act.mutate(() => api(`/machines/${m.id}`, { method: "PATCH", body: { accepts } }), { onSuccess: () => { toast.success(t("บันทึกแล้ว", "Saved")); } })} /></Line>)}
+        <UpdateConnector show={d.machines.some((m) => m.outdated)} />
       </Panel>
     </>}</Load>
   );

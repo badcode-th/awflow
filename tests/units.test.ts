@@ -71,6 +71,7 @@ test("reports done only from approval or whole-stage proof", async () => {
         { slug: "infrastructure-design", state: "todo" },
         { slug: "code-generation", state: "doing" },
       ],
+      commits: [], uncommitted: [],
     },
     {
       name: "u2-core",
@@ -82,6 +83,7 @@ test("reports done only from approval or whole-stage proof", async () => {
         { slug: "infrastructure-design", state: "done" },
         { slug: "code-generation", state: "done" },
       ],
+      commits: [], uncommitted: [],
     },
   ]);
 });

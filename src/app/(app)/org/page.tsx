@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { BigButton, Check, Choose, Head, Line, Load, PageHead, Panel, TextButton, Two } from "@/components/bits";
 import { ApiTokens } from "@/components/api-tokens";
 import { Roles } from "@/components/roles";
+import { DocTemplates } from "@/components/doc-templates";
 import { RuleSets } from "@/components/rule-sets";
 import { RuleForm } from "@/components/rule-form";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -50,6 +51,7 @@ export default function Page() {
         </Panel>
         <Roles />
         <RuleSets />
+        <DocTemplates />
         <ApiTokens />
         <Dialog open={!!stage} onOpenChange={(x) => !x && setStage(null)}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           {stage && <RuleForm key={stage} stage={stage} groups={rule?.requirements ?? [[]]} busy={save.isPending} onSave={(requirements) => save.mutate({ ...o, rules: [...others, { stage, requirements }] })} onClear={rule && (() => save.mutate({ ...o, rules: others }))} />}

@@ -37,6 +37,8 @@ You need Node.js 22, Claude Code, and a project where AI-DLC is set up (it has a
 
 The connector pairs the machine and keeps running. Leave it open while you work. Next time, run `node ~/.awflow/awflow.mjs start` in the same folder. The machine's key is kept in `~/.awflow`, readable only by its owner.
 
+When awflow has a newer connector, the machine is marked **Old connector** and the page shows the command that updates it. The old one keeps working, without the new features.
+
 Close the chat window for that piece of work before you approve from the web, or reopen it with `claude --resume` afterwards. An open window does not show messages added from elsewhere.
 
 ## How it works
@@ -49,6 +51,8 @@ Close the chat window for that piece of work before you approve from the web, or
 The connector sends only what a person pressed or typed on the web. It never turns off AI-DLC's check that a real person answered.
 
 For questions asked in a chat, the connector also sends the agent's last message from that chat, so people can see what they are answering. Nothing else from a chat leaves the machine.
+
+Each Unit also shows the commits that touched its files, read from git on the machine: the commit id, message, author name, time and file names, never the code. **Requirements** then shows, for each requirement, the Unit, the test or file that covers it and its latest commit. Start the connector with `--no-commits` to send none of this.
 
 ## Who can do what
 
@@ -63,6 +67,7 @@ For questions asked in a chat, the connector also sends the agent's last message
 - **Unfinished work** of someone who leaves can be handed to another member on their account page. The new person then counts as an owner too, so they cannot approve that work.
 - **Organisation rules** can sign people out when idle, ask for the password before every approval, require two-step sign-in, allow only some networks, and set how long the audit log is kept.
 - **Rule sets** hold approval rules that any project can copy. They can be saved to a file and loaded into another awflow.
+- **Document templates** list the sections a document must have. awflow never writes inside `aidlc/`. Run `node ~/.awflow/awflow.mjs templates` in the project folder: it puts the files in `awflow-templates/` and prints the command that copies them in. AI-DLC then asks for those sections.
 - **The audit log** records sign-ins and changes to accounts, roles, rules and machines. It cannot be edited from the app. **Check for tampering** finds entries that were changed or deleted in the database.
 
 ## Settings

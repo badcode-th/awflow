@@ -17,7 +17,7 @@ The connector runs Claude Code on the developer's machine with text that came fr
 
 ## What leaves a machine
 
-Every Markdown file under `aidlc/` except hidden folders, PNG, JPEG, GIF and WebP images in the folders of the work, records of the work, and the last message the agent wrote when it asked a question. Values that look like passwords, tokens or keys are removed first. That removal is a safety net, not a guarantee: do not put secrets in documents. Images are sent as they are.
+Every Markdown file under `aidlc/` except hidden folders, PNG, JPEG, GIF and WebP images in the folders of the work, records of the work, and the last message the agent wrote when it asked a question. The files that belong to each Unit are matched to git commits, and the commit id, message, author name, time and file names are sent too (not e-mail addresses, not code; `--no-commits` turns this off). Values that look like passwords, tokens or keys are removed first. That removal is a safety net, not a guarantee: do not put secrets in documents. Images are sent as they are.
 
 ## Running it for a team
 
@@ -26,6 +26,7 @@ Every Markdown file under `aidlc/` except hidden folders, PNG, JPEG, GIF and Web
 - Set `AWFLOW_TRUST_PROXY` only when a proxy you control sets `X-Forwarded-For`.
 - Set `AWFLOW_SECRET` and require two-step sign-in in the organisation rules. The secret encrypts the keys that make the codes.
 - Allowed networks limit people, not machines or API tokens, which use their own keys. Behind a proxy, set `AWFLOW_TRUST_PROXY` first, or no address can be checked.
+- Pages allow only awflow's own scripts (Content-Security-Policy) and cannot be shown inside another site. If your proxy sets its own policy, keep the one awflow sends.
 - API tokens only read, and stop working when the admin who created them leaves. Give each program its own token, limited to the projects it needs.
 - Passwords are stored with scrypt. Session, machine and device keys are stored only as hashes.
 - The audit log blocks edits and deletes through a database trigger. The only exception is the retention time an admin sets in the organisation rules; each clean-up is itself recorded. Someone with full access to the database can still remove the trigger, and rebuild the check, so send the log elsewhere with `AWFLOW_AUDIT_STDOUT=1` if you need stronger proof.

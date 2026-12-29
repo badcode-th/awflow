@@ -1,5 +1,6 @@
 import "server-only";
 import type { WorkSnapshot } from "../../packages/connector/src/protocol";
+import { redact } from "../../packages/connector/src/redact";
 import { requirementsFor, resolveRole, STAGE_SLUGS } from "@/lib/stages";
 import type { DocRef, GateDetail, GateItem, HistoryItem, MachineItem, Overview, ProjectAdmin, ProjectItem, StatusView, WebhookEvent, WorkDetail, WorkItem } from "@/lib/types";
 import { requireMember, requireProjectAdmin, type User } from "./auth";
@@ -12,6 +13,7 @@ import { roleSettings, rolesFor, usedDelegation } from "./roles";
 import { webhookView } from "./webhooks";
 import { mailStatus } from "./mail";
 import { imagePaths } from "./images";
+import { expectedConnectorBuild, outdated } from "./connector-build";
 
 const ONLINE = "coalesce(m.last_seen_at > now() - interval '60 seconds' and m.revoked_at is null, false)";
 type WorkData = Omit<WorkSnapshot, "docs"> & { docs: DocRef[] };
@@ -55,6 +57,24 @@ function toItem(g: GateJoin, ds: DecisionRow[], user: User): GateItem {
   };
 }
 const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
+
+export function workUnits(value: unknown): WorkDetail["units"] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((unit): unit is Record<string, unknown> => Boolean(unit) && typeof unit === "object" && !Array.isArray(unit)).map((unit) => {
+    const safeFile = (file: unknown): file is string => typeof file === "string" && file.length <= 1000 && !file.includes("\0") && !file.startsWith(":") && !/^([/\\]|[a-zA-Z]:[/\\])/.test(file) && !file.replaceAll("\\", "/").split("/").includes("..");
+    const commits = Array.isArray(unit.commits) && unit.commits.length <= 20 ? unit.commits.filter((commit): commit is Record<string, unknown> => {
+      if (!commit || typeof commit !== "object" || Array.isArray(commit)) return false;
+      const row = commit as Record<string, unknown>;
+      return typeof row.sha === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(row.sha)
+        && typeof row.subject === "string" && row.subject.length <= 200
+        && typeof row.author === "string" && row.author.length <= 200 && !row.author.includes("@")
+        && typeof row.at === "string" && !Number.isNaN(new Date(row.at).getTime())
+        && Array.isArray(row.files) && row.files.every(safeFile);
+    }).map((commit) => ({ sha: commit.sha as string, subject: redact(commit.subject as string).slice(0, 200), author: commit.author as string, at: new Date(commit.at as string).toISOString(), files: (commit.files as string[]).slice(0, 200) })) : [];
+    const uncommitted = Array.isArray(unit.uncommitted) && unit.uncommitted.length <= 200 && unit.uncommitted.every(safeFile) ? unit.uncommitted : [];
+    return { ...unit, commits, uncommitted } as WorkDetail["units"][number];
+  });
+}
 
 export async function gateItems(user: User, where = "g.closed_at is null", params: unknown[] = []): Promise<GateItem[]> {
   const rows = await sql<GateJoin>(`${GATES} where ${user.is_auditor ? "true" : "me.user_id is not null"} and ${where} order by g.opened_at`, [user.id, ...params]);
@@ -215,7 +235,7 @@ export async function workDetail(user: User, id: string): Promise<WorkDetail> {
   const base = toWorkItem(r, gates.filter((g) => !g.closedAt));
   return {
     ...base, questions: questions.length ? questions.reduce((n, x) => n + Math.max(1, x.count), 0) : base.questions, question: questions[0] ?? null,
-    description: d.description, scope: d.scope, phases: d.phases, docs: d.docs, openQuestions: d.openQuestions, issues: d.issues, units: d.units ?? [], trace: d.trace ?? [],
+    description: d.description, scope: d.scope, phases: d.phases, docs: d.docs, openQuestions: d.openQuestions, issues: d.issues, units: workUnits(d.units), trace: d.trace ?? [],
     decisions: ds.map((x) => ({ serial: x.serial, stage: x.stage, name: x.user_name, behalf: x.behalf_of, roles: x.roles, kind: x.kind, note: x.note, version: x.version, at: iso(x.created_at)! })),
     events: [
       ...d.events.map((e) => ({ id: e.id, at: iso(e.at), type: e.type, stage: e.stage, text: e.text, source: "aidlc" as const, machine: null })),
@@ -245,14 +265,15 @@ export async function history(user: User): Promise<HistoryItem[]> {
   }));
 }
 
-const machinesSql = `select m.id,m.name,ou.name as owner,m.agent,m.aidlc_version,m.last_seen_at,m.project_id,p.name as project, ${ONLINE} as online from machines m join projects p on p.id=m.project_id left join users ou on ou.id=m.owner_id`;
-const toMachine = (m: { id: string; name: string; owner: string | null; agent: string; aidlc_version: string | null; last_seen_at: Date | null; project: string; online: boolean }): MachineItem =>
-  ({ id: m.id, name: m.name, owner: m.owner, agent: m.agent, aidlcVersion: m.aidlc_version, lastSeenAt: iso(m.last_seen_at), project: m.project, online: m.online });
+const machinesSql = `select m.id,m.name,ou.name as owner,m.agent,m.aidlc_version,m.connector_build,m.last_seen_at,m.project_id,p.name as project, ${ONLINE} as online from machines m join projects p on p.id=m.project_id left join users ou on ou.id=m.owner_id`;
+const toMachine = (m: { id: string; name: string; owner: string | null; agent: string; aidlc_version: string | null; connector_build: string | null; last_seen_at: Date | null; project: string; online: boolean }, expected: string | null): MachineItem =>
+  ({ id: m.id, name: m.name, owner: m.owner, agent: m.agent, aidlcVersion: m.aidlc_version, lastSeenAt: iso(m.last_seen_at), project: m.project, online: m.online, outdated: outdated(m, expected) });
 
 export async function status(user: User): Promise<StatusView> {
   const gates = await gateItems(user);
   const ms = await sql(`${machinesSql} left join members me on me.project_id=p.id and me.user_id=$1 where m.revoked_at is null and (${user.is_auditor ? "true" : "me.is_admin"}) order by m.name`, [user.id]);
-  return { stuck: gates.filter((g) => g.delivery?.status === "failed" || (g.delivery?.status === "queued" && !g.online)), machines: ms.map(toMachine), ...(user.is_admin || user.is_auditor ? { mail: await mailStatus() } : {}) };
+  const expected = expectedConnectorBuild();
+  return { stuck: gates.filter((g) => g.delivery?.status === "failed" || (g.delivery?.status === "queued" && !g.online)), machines: ms.map((m) => toMachine(m, expected)), ...(user.is_admin || user.is_auditor ? { mail: await mailStatus() } : {}) };
 }
 
 export async function projectAdmin(user: User, id: string): Promise<ProjectAdmin> {
@@ -264,5 +285,6 @@ export async function projectAdmin(user: User, id: string): Promise<ProjectAdmin
   const others = await sql("select id,name,username from users where disabled_at is null and not is_auditor and id not in (select user_id from members where project_id=$1) order by name", [id]);
   const ms = await sql(`${machinesSql} where m.project_id=$1 and m.revoked_at is null order by m.name`, [id]);
   const hooks = p.demo ? [] : await sql<{ id: string; url: string; events: WebhookEvent[]; enabled: boolean; last_at: Date | null; last_error: string | null }>("select id,url,events,enabled,last_at,last_error from webhooks where project_id=$1 order by created_at", [id]);
-  return { id: p.id, name: p.name, demo: p.demo, rules: STAGE_SLUGS.map((stage) => ({ stage, requirements: requirementsFor(stage, p.rules, p.role_renames) })), policy: { ownerCanApprove: p.owner_can_approve, oneManyRoles: p.one_many_roles }, org: { rules: p.org_rules, lockOwner: p.lock_owner, lockRoles: p.lock_roles, idleMinutes: p.idle_minutes, confirmPassword: p.confirm_password, requireTotp: p.require_totp, allowedNetworks: Array.isArray(p.allowed_networks) ? p.allowed_networks : [], auditKeepDays: p.audit_keep_days ?? null }, webhooks: hooks.map(webhookView), members, others, machines: ms.map(toMachine) };
+  const expected = expectedConnectorBuild();
+  return { id: p.id, name: p.name, demo: p.demo, rules: STAGE_SLUGS.map((stage) => ({ stage, requirements: requirementsFor(stage, p.rules, p.role_renames) })), policy: { ownerCanApprove: p.owner_can_approve, oneManyRoles: p.one_many_roles }, org: { rules: p.org_rules, lockOwner: p.lock_owner, lockRoles: p.lock_roles, idleMinutes: p.idle_minutes, confirmPassword: p.confirm_password, requireTotp: p.require_totp, allowedNetworks: Array.isArray(p.allowed_networks) ? p.allowed_networks : [], auditKeepDays: p.audit_keep_days ?? null }, webhooks: hooks.map(webhookView), members, others, machines: ms.map((m) => toMachine(m, expected)) };
 }

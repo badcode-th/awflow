@@ -1,3 +1,4 @@
+import { Commits, Uncommitted } from "@/components/commits";
 import { stageName } from "@/lib/stages";
 import type { WorkDetail } from "@/lib/types";
 import { t } from "@/lib/i18n";
@@ -40,7 +41,8 @@ export function WorkUnits({ units }: { units: Unit[] }) {
       </div>
       <ul className="max-w-3xl divide-y border-y">{units.map((u) => <li key={u.name} className="py-2.5"><p className="font-medium">{u.name}</p>
         <p className="text-[15px] text-muted-foreground">{u.dependsOn.length ? t(`รอ ${u.dependsOn.join(", ")}`, `Waits for ${u.dependsOn.join(", ")}`) : t("เริ่มได้เลย", "Can start now")}</p>
-        {u.stages.length > 0 && <p className="flex flex-wrap gap-x-4 text-[15px]">{u.stages.map((s) => <span key={s.slug} className={s.state === "done" ? "text-ok" : s.state === "doing" ? "text-info" : "text-muted-foreground"}>{stageName(s.slug)} {s.state === "done" ? t("ผ่านแล้ว", "done") : s.state === "doing" ? t("กำลังทำ", "in progress") : t("ยังไม่ถึง", "not reached yet")}</span>)}</p>}</li>)}</ul>
+        {u.stages.length > 0 && <p className="flex flex-wrap gap-x-4 text-[15px]">{u.stages.map((s) => <span key={s.slug} className={s.state === "done" ? "text-ok" : s.state === "doing" ? "text-info" : "text-muted-foreground"}>{stageName(s.slug)} {s.state === "done" ? t("ผ่านแล้ว", "done") : s.state === "doing" ? t("กำลังทำ", "in progress") : t("ยังไม่ถึง", "not reached yet")}</span>)}</p>}
+        {(u.commits.length > 0 || u.uncommitted.length > 0) && <div className="grid gap-1 pt-2"><Commits items={u.commits} /><Uncommitted files={u.uncommitted} /></div>}</li>)}</ul>
     </div>
   );
 }
