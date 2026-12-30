@@ -3,9 +3,11 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, Choose, Head, Line, Load, Meta, PageHead, Panel, Pill, Two } from "@/components/bits";
+import { BigButton, Head, Line, Load, Meta, PageHead, Panel, Pill, Two } from "@/components/bits";
 import { useMe } from "@/components/first-run";
 import { KindField, kindOf } from "@/components/kind-field";
+import { Pick } from "@/components/pick";
+import { people } from "@/lib/pick";
 import { Field } from "@/components/login-form";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, post } from "@/lib/api";
@@ -73,7 +75,7 @@ function OpenWorks({ u }: { u: AccountDetail }) {
   return (
     <Panel><Head title={t("งานที่ยังไม่เสร็จ", "Unfinished work")} />
       {u.openWorks.map((w) => <Line key={w.id} main={<Two top={<Link href={`/works/${w.id}`} className="underline decoration-zinc-300 underline-offset-4">{w.label}</Link>} sub={w.project} />}>
-        <Choose className="w-56 max-md:w-full" label={t("คนดูแล", "Responsible")} value={w.candidates.find((c) => c.name === w.responsible)?.id ?? "none"} options={[["none", t("ยังไม่ส่งต่อ", "Not handed over")], ...w.candidates.map((c) => [c.id, c.name] as const)]} onChange={(v) => give.mutate({ work: w.id, userId: v === "none" ? null : v })} /></Line>)}
+        <Pick className="w-56 max-md:w-full" disabled={give.isPending} label={t("คนดูแล", "Responsible")} value={w.candidates.some((c) => c.id === w.responsibleId) ? w.responsibleId : "none"} options={[{ id: "none", name: t("ยังไม่ส่งต่อ", "Not handed over") }, ...people(w.candidates)]} onChange={(v) => give.mutate({ work: w.id, userId: v === "none" ? null : v })} /></Line>)}
     </Panel>
   );
 }

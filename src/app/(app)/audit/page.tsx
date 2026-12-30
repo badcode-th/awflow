@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BigButton, Choose, Empty, Load, PageHead, TableBox, Two } from "@/components/bits";
+import { Pick } from "@/components/pick";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { auditDetail, auditTitle, TOPICS } from "@/lib/audit";
@@ -44,8 +45,8 @@ export default function Page() {
       {check.data && <p role="status" className={check.data.ok ? "text-ok" : "rounded-sm bg-bad-bg px-4 py-2 text-bad"}>{check.data.ok ? t(`ไม่พบการแก้หรือลบ ตรวจแล้ว ${check.data.checked} รายการ`, `Nothing was changed or deleted. Checked ${check.data.checked} entries`) : t(`บันทึกถูกแก้หรือลบ เริ่มที่รายการ ${check.data.brokenAt ?? "ล่าสุด"}`, `The log was changed or deleted, starting at entry ${check.data.brokenAt ?? "latest"}`)}</p>}
       <div className="grid gap-3 sm:flex sm:flex-wrap">
         <Choose label={t("ช่วงเวลา", "Period")} value={range} options={RANGES} onChange={setRange} />
-        <Choose label={t("ใคร", "Who")} value={actor} options={[["all", t("ทุกคน", "Everyone")], ...actors.map((a) => [a.id, a.name] as const)]} onChange={setActor} />
-        <Choose label={t("เรื่อง", "Topic")} value={topic} options={[["all", t("ทุกเรื่อง", "All topics")], ...TOPICS]} onChange={setTopic} />
+        <Pick className="sm:w-56" label={t("ใคร", "Who")} value={actor} options={[{ id: "all", name: t("ทุกคน", "Everyone") }, ...actors.map((a) => ({ id: a.id, name: msg(a.name), sub: a.username ?? undefined }))]} onChange={setActor} />
+        <Pick className="sm:w-56" label={t("เรื่อง", "Topic")} value={topic} options={[{ id: "all", name: t("ทุกเรื่อง", "All topics") }, ...TOPICS.map(([id, name]) => ({ id, name }))]} onChange={setTopic} />
       </div>
       <Load q={q}>{() => !items.length ? <Empty title={t("ไม่มีรายการในช่วงนี้", "Nothing in this period")} /> : <>
         <TableBox><Table><TableHeader><TableRow><TableHead>{t("เวลา", "Time")}</TableHead><TableHead>{t("ใคร", "Who")}</TableHead><TableHead>{t("ทำอะไร", "What")}</TableHead><TableHead>{t("โปรเจกต์", "Project")}</TableHead></TableRow></TableHeader>

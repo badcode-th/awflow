@@ -1,6 +1,8 @@
 import type { Requirement, Rule } from "./stages";
 import type { SnapshotEvent, SnapshotQuestionItem, WorkSnapshot } from "../../packages/connector/src/protocol";
 
+/** username แยกคนที่ชื่อซ้ำกัน */
+export interface Person { id: string; name: string; username: string }
 export interface DocRef { path: string; name: string; stage: string | null; sha: string }
 export interface Me { id: string; name: string; username: string; isAdmin: boolean; isAuditor: boolean; mustSetupTotp: boolean; email: string | null; emailOn: boolean; mailAvailable: boolean }
 export interface TotpState { enabled: boolean; available: boolean; recoveryLeft: number }
@@ -43,7 +45,7 @@ export interface QuestionDetail extends QuestionItem {
   given: AnswerInput[] | null;
   forwards: { from: string; to: string; note: string | null; at: string }[];
   /** คนที่ตอบคำถามนี้ได้ */
-  candidates: { id: string; name: string }[];
+  candidates: Person[];
 }
 export interface WorkItem {
   id: string; projectId: string; project: string; demo: boolean; label: string; lifecycle: string; completed: number; planned: number;
@@ -77,7 +79,7 @@ export interface Delegation {
 export interface MyDelegations {
   given: Delegation[]; received: Delegation[];
   /** โปรเจกต์ที่ฉันมีบทบาท และคนที่มอบให้ได้ */
-  projects: { id: string; name: string; roles: string[]; people: { id: string; name: string }[] }[];
+  projects: { id: string; name: string; roles: string[]; people: Person[] }[];
 }
 /** กฎกลาง: โปรเจกต์เพิ่มความเข้มได้ แต่ลดไม่ได้ */
 export interface OrgRules { rules: Rule[]; lockOwner: boolean; lockRoles: boolean;
@@ -141,7 +143,7 @@ export interface AccountItem {
 export interface AccountDetail extends AccountItem {
   /** เปิดยืนยันตัวตนสองชั้นอยู่ */
   totp: boolean;
-  openWorks: { id: string; label: string; project: string; projectId: string; responsible: string | null; candidates: { id: string; name: string }[] }[];
+  openWorks: { id: string; label: string; project: string; projectId: string; responsible: string | null; responsibleId: string | null; candidates: Person[] }[];
   sessions: number; machines: { id: string; name: string; project: string; online: boolean }[];
   /** จำนวนคำอนุมัติหรือคำขอแก้ไขของคนนี้ที่ยังส่งไม่ถึง agent */
   waiting: number;
@@ -172,4 +174,4 @@ export interface AuditItem {
   ip: string | null;
 }
 export interface AuditCheck { ok: boolean; checked: number; from: number | null; brokenAt: number | null; head: string | null }
-export interface AuditPage { items: AuditItem[]; next: number | null; actors: { id: string; name: string }[] }
+export interface AuditPage { items: AuditItem[]; next: number | null; actors: { id: string; name: string; username: string | null }[] }

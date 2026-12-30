@@ -3,7 +3,7 @@ import { stageName, type Requirement } from "./stages";
 import type { AuditAction, AuditItem, AuditTopic } from "./types";
 import { t } from "@/lib/i18n";
 
-export const TOPICS: [AuditTopic, string][] = [["login", t("เข้าสู่ระบบ", "Sign in")], ["account", t("บัญชี", "Accounts")], ["member", t("คนในโปรเจกต์", "People")], ["rule", t("กฎการอนุมัติ", "Approval rules")], ["machine", t("เครื่อง", "Machines")], ["role", t("บทบาท", "Roles")], ["webhook", t("ที่แจ้งเตือน", "Webhooks")], ["work", t("งาน", "Work")], ["token", t("รหัส API API", "API tokens")]];
+export const TOPICS: [AuditTopic, string][] = [["login", t("เข้าสู่ระบบ", "Sign in")], ["account", t("บัญชี", "Accounts")], ["member", t("คนในโปรเจกต์", "People")], ["rule", t("กฎการอนุมัติ", "Approval rules")], ["machine", t("เครื่อง", "Machines")], ["role", t("บทบาท", "Roles")], ["webhook", t("ที่แจ้งเตือน", "Webhooks")], ["work", t("งาน", "Work")], ["token", t("รหัส API", "API tokens")]];
 
 const TITLE: Record<AuditAction, (t: string) => string> = {
   login: () => t("เข้าสู่ระบบ", "Sign in"), login_failed: () => t("ใส่รหัสผ่านผิด", "Wrong password"), logout: () => t("ออกจากระบบ", "Sign out"),

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { BigButton, Check } from "@/components/bits";
+import { PickMany } from "@/components/pick";
 import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -11,6 +12,8 @@ import { t } from "@/lib/i18n";
 export function Checks({ value, onChange, legend }: { value: string[]; onChange: (v: string[]) => void; legend: string }) {
   const q = useQuery({ queryKey: ["roles"], queryFn: () => api<OrgRole[]>("/org/roles") });
   const roles = [...new Set([...(q.data ?? []).map((r) => r.name), ...value])];
+  // ไม่กี่บทบาทเห็นครบในตาเดียวดีกว่า มากกว่านั้นค้นหาเร็วกว่า
+  if (roles.length > 8) return <PickMany label={legend} placeholder={t("เลือกบทบาท", "Choose roles")} value={value} options={roles.map((r) => ({ id: r, name: r }))} onChange={onChange} />;
   return <fieldset><legend className="mb-1 font-medium">{legend}</legend><div className="flex flex-wrap gap-x-5">{roles.map((r) => <Check key={r} label={r} checked={value.includes(r)} onChange={(on) => onChange(on ? [...value, r] : value.filter((x) => x !== r))} />)}</div></fieldset>;
 }
 export function RuleForm({ stage, groups, busy, onSave, onClear }: { stage: string; groups: Requirement[]; busy: boolean; onClear?: () => void; onSave: (g: Requirement[]) => void }) {

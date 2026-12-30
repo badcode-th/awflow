@@ -1,7 +1,7 @@
 import "server-only";
 import { t } from "@/lib/i18n";
 import type { SnapshotQuestion, SnapshotQuestionItem, WorkSnapshot } from "../../packages/connector/src/protocol";
-import type { AnswerInput, QuestionDetail, QuestionItem } from "@/lib/types";
+import type { AnswerInput, Person, QuestionDetail, QuestionItem } from "@/lib/types";
 import { newId, type User } from "./auth";
 import { json, sql, tx, type Sql } from "./db";
 import { HttpError } from "./http";
@@ -55,8 +55,8 @@ export async function questionDetail(user: User, id: string): Promise<QuestionDe
     "select items from answers where question_id=$1 and (digest=$2 or status='sent') order by created_at desc limit 1", [id, r.digest]);
   const item = asQuestion({ ...r, my_roles: (await rolesFor(sql, r.project_id, user.id)).effective }, user);
   const forwards = await sql<{ from_name: string; to_name: string; note: string | null; created_at: Date }>("select from_name,to_name,note,created_at from question_forwards where question_id=$1 and question_version=$2 order by created_at", [id, r.version]);
-  const candidates = [] as { id: string; name: string }[];
-  const people = await sql<{ id: string; name: string }>("select u.id,u.name from members m join users u on u.id=m.user_id where m.project_id=$1 and u.disabled_at is null and not u.is_auditor and u.id<>$2 order by u.name", [r.project_id, user.id]);
+  const candidates: Person[] = [];
+  const people = await sql<Person>("select u.id,u.name,u.username from members m join users u on u.id=m.user_id where m.project_id=$1 and u.disabled_at is null and not u.is_auditor and u.id<>$2 order by u.name", [r.project_id, user.id]);
   for (const person of people) {
     const roles = await rolesFor(sql, r.project_id, person.id, r.owner_ids).then((x) => x.effective);
     if (roles.length || r.owner_ids.includes(person.id)) candidates.push(person);

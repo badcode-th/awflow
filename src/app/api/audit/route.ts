@@ -37,7 +37,7 @@ export const GET = handle(async (req): Promise<AuditPage> => {
     await retainAudit(q, user);
     const rows = await q<AuditItem>(`select id,at::text as at,actor_id as "actorId",actor_name as actor,topic,action,target,project_id as "projectId",project_name as project,ip,detail
       from audit_log ${where.length ? `where ${where.join(" and ")}` : ""} order by id desc limit $${params.length}`, params);
-    const actors = await q<{ id: string; name: string }>(`select distinct on (actor_id) actor_id as id,actor_name as name from audit_log where actor_id is not null order by actor_id,id desc`);
+    const actors = await q<AuditPage["actors"][number]>(`select a.id,a.name,u.username from (select distinct on (actor_id) actor_id as id,actor_name as name from audit_log where actor_id is not null order by actor_id,id desc) a left join users u on u.id=a.id`);
     return { items: rows, next: rows.length === limit ? rows[rows.length - 1].id : null, actors: actors.toSorted((a, b) => a.name.localeCompare(b.name, "th")) };
   });
 });

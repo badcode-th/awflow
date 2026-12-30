@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Bar, DemoTag, Empty, LinkButton, Load, PageHead, Panel, Pill, Two } from "@/components/bits";
 import { FirstRun, useMe } from "@/components/first-run";
 import { useProject } from "@/components/shell";
-import { Input } from "@/components/ui/input";
+import { Find } from "@/components/pick";
+import { matches } from "@/lib/pick";
 import { api } from "@/lib/api";
 import { fmtAt } from "@/lib/format";
 import { workLabel } from "@/lib/status";
@@ -16,7 +17,7 @@ export default function Page() {
   const q = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
   const me = useMe(), { project } = useProject();
   const [find, setFind] = useState("");
-  const hit = (s: string) => s.toLowerCase().includes(find.trim().toLowerCase());
+  const hit = (s: string) => matches(s, find);
   return (
     <>
       <PageHead title={t("โปรเจกต์", "Projects")} action={me.data?.isAdmin && <LinkButton href="/projects/new">{t("เพิ่มโปรเจกต์", "Add project")}</LinkButton>} />
@@ -25,7 +26,7 @@ export default function Page() {
         const ps = all.filter((p) => !project || p.id === project).map((p) => ({ ...p, shown: hit(p.name) ? p.works : p.works.filter((w) => hit(w.label)) })).filter((p) => hit(p.name) || p.shown.length);
         return (
           <>
-            <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("ค้นหา", "Search")} aria-label={t("ค้นหาโปรเจกต์หรืองาน", "Search projects or work")} className="h-11 max-w-sm text-base md:h-10" />
+            <Find value={find} onChange={setFind} label={t("ค้นหาโปรเจกต์หรืองาน", "Search projects or work")} />
             {!ps.length && <Empty title={t("ไม่พบรายการที่ค้นหา", "Nothing found")} />}
             {ps.map((p) => (
               <Panel key={p.id}>

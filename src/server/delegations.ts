@@ -1,5 +1,5 @@
 import "server-only";
-import type { Delegation, MyDelegations } from "@/lib/types";
+import type { Delegation, MyDelegations, Person } from "@/lib/types";
 import { newId, type User } from "./auth";
 import { audit } from "./audit";
 import { sql, tx } from "./db";
@@ -18,8 +18,8 @@ const DELEGATIONS = `select d.*,fu.name as from_name,tu.name as to_name,p.name a
 
 export async function myDelegations(user: User): Promise<MyDelegations> {
   const rows = await sql<Parameters<typeof map>[0]>(`${DELEGATIONS} where d.from_id=$1 or d.to_id=$1 order by d.starts_at desc`, [user.id]);
-  const projects = await sql<{ id: string; name: string; roles: string[]; people: { id: string; name: string }[] }>(`select p.id,p.name,m.roles,
-    coalesce((select jsonb_agg(jsonb_build_object('id',u.id,'name',u.name) order by u.name) from members mm join users u on u.id=mm.user_id where mm.project_id=p.id and u.disabled_at is null and mm.user_id<>$1),'[]') as people
+  const projects = await sql<{ id: string; name: string; roles: string[]; people: Person[] }>(`select p.id,p.name,m.roles,
+    coalesce((select jsonb_agg(jsonb_build_object('id',u.id,'name',u.name,'username',u.username) order by u.name) from members mm join users u on u.id=mm.user_id where mm.project_id=p.id and u.disabled_at is null and mm.user_id<>$1),'[]') as people
     from projects p join members m on m.project_id=p.id and m.user_id=$1 where m.roles<>'[]'::jsonb order by p.name`, [user.id]);
   return { given: rows.filter((r) => r.from_id === user.id).map(map), received: rows.filter((r) => r.to_id === user.id).map(map), projects };
 }

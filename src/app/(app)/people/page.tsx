@@ -7,7 +7,8 @@ import { BigButton, Empty, Load, PageHead, Pill, TableBox, Two } from "@/compone
 import { KindField } from "@/components/kind-field";
 import { Field } from "@/components/login-form";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Find } from "@/components/pick";
+import { matches } from "@/lib/pick";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, post } from "@/lib/api";
 import { fmtAt, fmtDay } from "@/lib/format";
@@ -18,12 +19,12 @@ export default function Page() {
   const q = useQuery({ queryKey: ["users"], queryFn: () => api<AccountItem[]>("/users") }), qc = useQueryClient();
   const [find, setFind] = useState(""), [adding, setAdding] = useState(false);
   const add = useMutation({ mutationFn: (b: unknown) => post("/users", b), onError: (e) => { toast.error(e.message); }, onSuccess: () => { setAdding(false); toast.success(t("สร้างบัญชีแล้ว", "Account created")); }, onSettled: () => qc.invalidateQueries() });
-  const hit = (u: AccountItem) => `${u.name} ${u.username}`.toLowerCase().includes(find.trim().toLowerCase());
+  const hit = (u: AccountItem) => matches(`${u.name} ${u.username} ${u.projects.map((p) => p.name).join(" ")}`, find);
   return (
     <>
       <PageHead title={t("บัญชีผู้ใช้", "Accounts")} action={<BigButton onClick={() => setAdding(true)}>{t("สร้างบัญชี", "Create account")}</BigButton>} />
       <Load q={q}>{(all) => { const xs = all.filter(hit); return <>
-        <Input value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("ค้นหา", "Search")} aria-label={t("ค้นหาชื่อหรือชื่อผู้ใช้", "Search name or username")} className="h-11 max-w-sm text-base md:h-10" />
+        <Find value={find} onChange={setFind} label={t("ค้นหาชื่อ ชื่อผู้ใช้ หรือโปรเจกต์", "Search name, username or project")} />
         {!xs.length ? <Empty title={t("ไม่พบคนที่ค้นหา", "Nobody found")} /> : <TableBox><Table><TableHeader><TableRow><TableHead>{t("คน", "Person")}</TableHead><TableHead>{t("โปรเจกต์และบทบาท", "Projects and roles")}</TableHead><TableHead>{t("ใช้ล่าสุด", "Last used")}</TableHead></TableRow></TableHeader>
           <TableBody>{xs.map((u) => <TableRow key={u.id}>
             <TableCell><Two top={<Link href={`/people/${u.id}`} className="underline decoration-zinc-300 underline-offset-4">{u.name}</Link>} sub={`${u.username}${u.isAdmin ? t(" (ผู้ดูแลระบบ)", " (system admin)") : u.isAuditor ? t(" (ผู้ตรวจสอบ)", " (auditor)") : ""}`} /></TableCell>

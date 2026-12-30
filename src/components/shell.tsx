@@ -7,8 +7,8 @@ import { Activity, BookOpen, FolderOpen, KeyRound, ScrollText, Users, Scale, His
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Bell } from "@/components/bell";
 import { Logo } from "@/components/logo";
+import { Pick } from "@/components/pick";
 import { TwoStep } from "@/components/two-step";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem,
   SidebarProvider, SidebarTrigger, useSidebar,
@@ -34,9 +34,12 @@ export type ShellMe = Pick<Me, "id" | "name" | "username" | "isAdmin" | "isAudit
 function Frame({ me, children }: { me: ShellMe; children: React.ReactNode }) {
   const [project, setProject] = useState<string | null>(null);
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
-  const router = useRouter();
-  const names: Record<string, string> = { all: t("ทุกโปรเจกต์", "All projects"), ...Object.fromEntries((projects.data ?? []).map((p) => [p.id, p.name])) };
-  const adminOf = (projects.data ?? []).filter((p) => p.isAdmin);
+  const router = useRouter(), path = usePathname();
+  const all = projects.data ?? [], adminOf = all.filter((p) => p.isAdmin);
+  // หน้าที่เป็นของโปรเจกต์เดียว ช่องเลือกต้องตรงกับหน้าที่เปิดอยู่ และพาไปหน้าเดียวกันของโปรเจกต์ที่เลือก
+  const [, page, here] = /^\/(settings|docs)\/([^/]+)/.exec(path) ?? [], fixed = page === "settings";
+  const choices = [...(fixed ? [] : [{ id: "all", name: t("ทุกโปรเจกต์", "All projects") }]), ...(fixed ? all.filter((p) => p.isAdmin || p.id === here) : all).map((p) => ({ id: p.id, name: p.name, sub: p.demo ? t("ตัวอย่าง", "Sample") : undefined }))];
+  const choose = (id: string) => { setProject(id === "all" ? null : id); if (page) router.push(id === "all" ? `/${page}` : `/${page}/${id}`); };
   return (
     <ProjectContext value={{ project, keep: (xs) => (project ? xs.filter((x) => x.projectId === project) : xs) }}>
       <SidebarProvider>
@@ -44,10 +47,7 @@ function Frame({ me, children }: { me: ShellMe; children: React.ReactNode }) {
         <SidebarInset className="min-w-0">
           <header className="flex items-center gap-3 border-b px-3 py-1 md:px-6">
             <SidebarTrigger className="size-11 md:hidden" aria-label={t("เปิดเมนู", "Open menu")} />
-            <Select value={project ?? "all"} onValueChange={(v) => setProject(v === "all" ? null : (v as string))} items={names}>
-              <SelectTrigger aria-label={t("เลือกโปรเจกต์", "Choose project")} className="h-11! min-w-48 max-md:min-w-0 max-md:flex-1 border-0 bg-transparent px-2 text-base font-medium shadow-none hover:bg-muted"><SelectValue /></SelectTrigger>
-              <SelectContent>{Object.entries(names).map(([id, n]) => <SelectItem key={id} value={id} className="min-h-10 text-base">{n}</SelectItem>)}</SelectContent>
-            </Select>
+            <Pick bare placeholder={t("โปรเจกต์", "Project")} className="min-w-0 max-md:flex-1 md:max-w-80 md:min-w-48" label={t("โปรเจกต์", "Project")} value={here ?? project ?? "all"} options={choices} onChange={choose} />
             <span className={`ml-auto text-sm max-md:sr-only ${projects.isError ? "text-bad" : "text-muted-foreground"}`}>{projects.isError ? t("ติดต่อระบบไม่ได้ ", "Cannot reach the server ") : ""}{projects.dataUpdatedAt ? t(`ล่าสุด ${fmtTime(new Date(projects.dataUpdatedAt).toISOString())}`, `Updated ${fmtTime(new Date(projects.dataUpdatedAt).toISOString())}`) : ""}</span>
             <Bell />
             <DropdownMenu>

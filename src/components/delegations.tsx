@@ -2,9 +2,11 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, Choose, Head, Line, Load, Panel, TextButton, Two } from "@/components/bits";
+import { BigButton, Head, Line, Load, Panel, TextButton, Two } from "@/components/bits";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Pick } from "@/components/pick";
+import { people } from "@/lib/pick";
 import { api, post } from "@/lib/api";
 import { bangkokDay, fmtDateYear } from "@/lib/format";
 import type { Delegation, MyDelegations } from "@/lib/types";
@@ -31,13 +33,13 @@ export function Delegations() {
 
 function Form({ projects, busy, onSave }: { projects: MyDelegations["projects"]; busy: boolean; onSave: (b: { projectId: string; toId: string; startsAt: string; endsAt: string }) => void }) {
   const [projectId, setProject] = useState(projects[0].id), [to, setTo] = useState(""), [from, setFrom] = useState(day(0)), [until, setUntil] = useState(day(6));
-  const p = projects.find((x) => x.id === projectId)!, toId = p.people.some((x) => x.id === to) ? to : p.people[0]?.id ?? "";
+  const p = projects.find((x) => x.id === projectId)!, toId = p.people.some((x) => x.id === to) ? to : "";
   // วันสุดท้ายนับเต็มวัน จึงจบตอนเริ่มวันถัดไป
   const save = () => onSave({ projectId, toId, startsAt: new Date(`${from}T00:00:00+07:00`).toISOString(), endsAt: new Date(new Date(`${until}T00:00:00+07:00`).getTime() + 864e5).toISOString() });
   return <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
     <DialogHeader><DialogTitle>{t("ให้คนอื่นอนุมัติแทน", "Let someone approve for you")}</DialogTitle><DialogDescription className="text-base">{t("มอบบทบาท", "Delegate roles")}{" "}{p.roles.join(", ")}{" "}{t("ของคุณในโปรเจกต์นี้ งานที่คุณเป็นเจ้าของเขาอนุมัติแทนไม่ได้", "your roles in this project. They cannot approve work you own")}</DialogDescription></DialogHeader>
-    {projects.length > 1 && <Choose label={t("โปรเจกต์", "Project")} value={projectId} options={projects.map((x) => [x.id, x.name] as const)} onChange={setProject} />}
-    {p.people.length ? <Choose label={t("ให้ใครแทน", "Who acts for you")} value={toId} options={p.people.map((x) => [x.id, x.name] as const)} onChange={setTo} /> : <p>{t("โปรเจกต์นี้ยังไม่มีคนอื่น", "Nobody else is in this project yet")}</p>}
+    {projects.length > 1 && <Pick label={t("โปรเจกต์", "Project")} value={projectId} options={projects.map((x) => ({ id: x.id, name: x.name, sub: x.roles.join(", ") }))} onChange={setProject} />}
+    {p.people.length ? <Pick label={t("ให้ใครแทน", "Who acts for you")} placeholder={t("เลือกคน", "Choose a person")} value={toId} options={people(p.people)} onChange={setTo} /> : <p>{t("โปรเจกต์นี้ยังไม่มีคนอื่น", "Nobody else is in this project yet")}</p>}
     <div className="grid grid-cols-2 gap-3">{([[t("ตั้งแต่", "From"), from, setFrom, day(0)], [t("ถึงวันที่", "Until"), until, setUntil, from]] as const).map(([t, v, set, min]) => <label key={t} className="grid gap-1 text-[15px] text-muted-foreground">{t}<Input type="date" required min={min} value={v} onChange={(e) => set(e.target.value)} className="h-11 text-base text-foreground md:h-10" /></label>)}</div>
     <BigButton type="submit" disabled={busy || !toId || until < from}>{t("มอบให้", "Delegate")}</BigButton></form>;
 }

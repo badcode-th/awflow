@@ -2,8 +2,9 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, Choose, Head, Line, Load, Panel, TextButton, Two } from "@/components/bits";
+import { BigButton, Head, Line, Load, Panel, TextButton, Two } from "@/components/bits";
 import { Field } from "@/components/login-form";
+import { Pick } from "@/components/pick";
 import { RuleForm } from "@/components/rule-form";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, post } from "@/lib/api";
@@ -41,7 +42,7 @@ export function RuleSets() {
             <DialogHeader><DialogTitle>{open.id ? t("แก้ชุดกฎ", "Edit rule set") : t("เพิ่มชุดกฎ", "Add rule set")}</DialogTitle><DialogDescription className="text-base">{t("ขั้นที่ไม่กำหนดใช้กฎเดิมของแต่ละโปรเจกต์", "Stages you do not set keep each project's own rules")}</DialogDescription></DialogHeader>
             <Field name="set-name" label={t("ชื่อชุดกฎ", "Rule set name")} maxLength={80} value={open.name} onChange={(e) => setOpen({ ...open, name: e.target.value })} />
             <div>{open.rules.map((r) => <Line key={r.stage} main={<Two top={stageName(r.stage)} sub={say(r.requirements)} />}><TextButton type="button" onClick={() => setOpen({ ...open, stage: r.stage })}>{t("แก้", "Edit")}</TextButton><TextButton type="button" onClick={() => setOpen({ ...open, rules: open.rules.filter((x) => x !== r) })}>{t("เอาออก", "Remove")}</TextButton></Line>)}</div>
-            {open.rules.length < STAGE_SLUGS.length && <Choose label={t("เพิ่มขั้น", "Add a stage")} value="" options={STAGE_SLUGS.filter((s) => !open.rules.some((r) => r.stage === s)).map((s) => [s, stageName(s)] as const)} onChange={(stage) => setOpen({ ...open, stage })} />}
+            {open.rules.length < STAGE_SLUGS.length && <Pick label={t("เพิ่มขั้น", "Add a stage")} placeholder={t("เลือกขั้น", "Choose a stage")} value={null} options={STAGE_SLUGS.filter((s) => !open.rules.some((r) => r.stage === s)).map((s) => ({ id: s, name: stageName(s), sub: s }))} onChange={(stage) => setOpen({ ...open, stage })} />}
             <BigButton type="submit" disabled={act.isPending || !open.name.trim() || !open.rules.length}>{t("บันทึก", "Save")}</BigButton></form>}
       </DialogContent></Dialog></Panel>
   );
@@ -54,7 +55,7 @@ export function ApplyRuleSet({ projectId }: { projectId: string }) {
   if (!q.data?.length) return null;
   return <><BigButton variant="outline" onClick={() => { setId(q.data[0].id); setOpen(true); }}>{t("ใช้ชุดกฎ", "Use a rule set")}</BigButton>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>{t("ใช้ชุดกฎกับโปรเจกต์นี้", "Use a rule set in this project")}</DialogTitle><DialogDescription className="text-base">{t("ขั้นด้านล่างจะใช้กฎชุดนี้ ขั้นอื่นคงเดิม เรื่องที่รออยู่และยังไม่มีใครกดจะใช้กฎใหม่ทันที", "The stages below get these rules. Other stages stay as they are. Applies at once to items nobody has decided yet")}</DialogDescription></DialogHeader>
-      <Choose label={t("ชุดกฎ", "Rule set")} value={id} options={q.data.map((x) => [x.id, x.name] as const)} onChange={setId} />
+      <Pick label={t("ชุดกฎ", "Rule set")} value={id} options={q.data} onChange={setId} />
       <ul>{q.data.find((x) => x.id === id)?.rules.map((r) => <li key={r.stage} className="border-b py-2"><Two top={stageName(r.stage)} sub={say(r.requirements)} /></li>)}</ul>
       <BigButton disabled={act.isPending} onClick={() => act.mutate()}>{t("ใช้กฎชุดนี้", "Use these rules")}</BigButton></DialogContent></Dialog></>;
 }

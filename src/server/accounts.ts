@@ -1,5 +1,5 @@
 import "server-only";
-import type { AccountDetail, AccountItem } from "@/lib/types";
+import type { AccountDetail, AccountItem, Person } from "@/lib/types";
 import { sql, type Sql } from "./db";
 import { pendingDeliveryCount } from "./access";
 
@@ -20,8 +20,8 @@ export async function accountDetail(id: string, q: Sql = sql): Promise<AccountDe
     from machines m join projects p on p.id=m.project_id where m.owner_id=$1 and m.revoked_at is null order by p.name,m.name`, [id]);
   const [two] = await q<{ on: boolean }>("select totp_enabled as on from users where id=$1", [id]);
   const waiting = await pendingDeliveryCount(q, id, null);
-  const openWorks = await q<{ id: string; label: string; project: string; project_id: string; responsible: string | null; candidates: { id: string; name: string }[] }>(`select w.id,w.data->>'label' as label,p.name as project,w.project_id,ru.name as responsible,
-      coalesce((select jsonb_agg(jsonb_build_object('id',cu.id,'name',cu.name) order by cu.name) from members cm join users cu on cu.id=cm.user_id
+  const openWorks = await q<{ id: string; label: string; project: string; project_id: string; responsible: string | null; responsible_id: string | null; candidates: Person[] }>(`select w.id,w.data->>'label' as label,p.name as project,w.project_id,ru.name as responsible,w.responsible_id,
+      coalesce((select jsonb_agg(jsonb_build_object('id',cu.id,'name',cu.name,'username',cu.username) order by cu.name) from members cm join users cu on cu.id=cm.user_id
         where cm.project_id=w.project_id and cu.disabled_at is null and not cu.is_auditor),'[]') as candidates
     from works w left join users ru on ru.id=w.responsible_id join projects p on p.id=w.project_id
     where coalesce(w.data->>'lifecycle','') not in ('complete','archived') and not p.demo and (w.responsible_id=$1 or exists (select 1 from users owner_user where owner_user.id=$1 and (
@@ -33,5 +33,5 @@ export async function accountDetail(id: string, q: Sql = sql): Promise<AccountDe
   const soleAdminOf = item.disabledAt ? [] : await q<{ id: string; name: string }>(`select p.id,p.name from projects p join members mine on mine.project_id=p.id and mine.user_id=$1 and mine.is_admin
     where exists (select 1 from users u join members m on m.user_id=u.id and m.project_id=p.id and m.is_admin where u.disabled_at is null)
       and (select count(*) from users u join members m on m.user_id=u.id and m.project_id=p.id and m.is_admin where u.disabled_at is null)=1`, [id]);
-  return { ...item, totp: Boolean(two?.on), sessions: sessions[0]?.n ?? 0, machines, waiting, soleAdminOf, openWorks: openWorks.map((w) => ({ id: w.id, label: w.label, project: w.project, projectId: w.project_id, responsible: w.responsible, candidates: w.candidates })) };
+  return { ...item, totp: Boolean(two?.on), sessions: sessions[0]?.n ?? 0, machines, waiting, soleAdminOf, openWorks: openWorks.map((w) => ({ id: w.id, label: w.label, project: w.project, projectId: w.project_id, responsible: w.responsible, responsibleId: w.responsible_id, candidates: w.candidates })) };
 }

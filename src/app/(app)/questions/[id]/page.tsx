@@ -4,12 +4,14 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, Choose, DemoTag, LinkButton, Load, Meta, PageHead, Panel, TextButton } from "@/components/bits";
+import { BigButton, DemoTag, LinkButton, Load, Meta, PageHead, Panel, TextButton } from "@/components/bits";
 import { Doc } from "@/components/markdown";
+import { Pick } from "@/components/pick";
 import { Textarea } from "@/components/ui/textarea";
 import { api, post } from "@/lib/api";
 import { fmtAt } from "@/lib/format";
 import { lang, t } from "@/lib/i18n";
+import { people } from "@/lib/pick";
 import { questionLabel, questionName, toAnswer } from "@/lib/questions";
 import { join, stageName } from "@/lib/stages";
 import type { AnswerInput, QuestionDetail } from "@/lib/types";
@@ -59,7 +61,7 @@ function Forward({ q }: { q: QuestionDetail }) {
       {q.forwards.map((f, i) => <p key={i} className="py-1">{t(`${f.from} ขอให้ ${f.to} ตอบ`, `${f.from} asked ${f.to} to answer`)} <span className="text-muted-foreground">{fmtAt(f.at)}</span>{f.note && <span className="block text-muted-foreground">{f.note}</span>}</p>)}
       {can && !open && <TextButton className="-ml-3" onClick={() => setOpen(true)}>{t("ให้คนอื่นตอบ", "Ask someone else to answer")}</TextButton>}
       {can && open && <form className="grid max-w-sm gap-3" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
-        <Choose label={t("ใคร", "Who")} value={to} options={q.candidates.map((c) => [c.id, c.name] as const)} onChange={setTo} />
+        <Pick label={t("ใคร", "Who")} placeholder={t("เลือกคน", "Choose a person")} value={to} options={people(q.candidates)} onChange={setTo} />
         <label className="grid gap-1 text-[15px] text-muted-foreground">{t("ข้อความถึงเขา ไม่ใส่ก็ได้", "Note, optional")}<Textarea maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className="min-h-20 text-base text-foreground" /></label>
         <div className="flex gap-3"><BigButton type="submit" disabled={!to || send.isPending}>{t("ส่ง", "Send")}</BigButton><BigButton type="button" variant="outline" onClick={() => setOpen(false)}>{t("ยกเลิก", "Cancel")}</BigButton></div></form>}
     </div>
