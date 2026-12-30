@@ -21,7 +21,7 @@ export interface GateItem {
   blocked: "owner" | "used" | null;
   /** ชื่อคนที่มอบบทบาทให้ ถ้าคนนี้กดได้เพราะรับมอบเท่านั้น */
   onBehalfOf: string | null;
-  delivery: { id: string; kind: "approve" | "change"; status: "held" | "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; sent_at: string | null; confirmed_at: string | null; chatOpen?: boolean } | null;
+  delivery: { id: string; kind: "approve" | "change"; status: "held" | "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; sent_at: string | null; confirmed_at: string | null; chatOpen?: boolean; behind?: number } | null;
   machine: string | null; online: boolean; lastSeenAt: string | null;
 }
 /** ความเห็นที่ติดกับย่อหน้าหนึ่งของเอกสารฉบับหนึ่ง quote คือข้อความย่อหน้านั้น */
@@ -48,7 +48,7 @@ export interface QuestionItem {
   askedAt: string; closedAt: string | null; outcome: string | null;
   /** คนที่มีบทบาทในโปรเจกต์ หรือเจ้าของงาน */
   canAnswer: boolean;
-  answer: { id: string; serial: number; name: string; at: string; status: "held" | "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; chatOpen?: boolean } | null;
+  answer: { id: string; serial: number; name: string; at: string; status: "held" | "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; chatOpen?: boolean; behind?: number } | null;
   machine: string | null; online: boolean; lastSeenAt: string | null;
 }
 export interface AnswerInput { key: string; values: string[]; text: string }

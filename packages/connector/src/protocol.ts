@@ -225,7 +225,7 @@ export interface SyncResponse {
 export type DeliveryReport =
   | { status: "sent" }
   /** แชตยังเปิดอยู่ ยังไม่ส่ง */
-  | { status: "waiting" }
+  | { status: "waiting"; behind?: number }
   | { status: "finished" }
   | { status: "failed"; error: string }
   | { status: "stale"; error: string };

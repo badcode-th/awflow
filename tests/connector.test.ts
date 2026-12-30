@@ -1,3 +1,7 @@
+import { join } from "node:path";
+import { rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { behindUpstream } from "../packages/connector/src/git";
 import { chmodSync, closeSync, cpSync, openSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -256,4 +260,38 @@ test.skipIf(process.platform !== "darwin")("แชต Codex ถือว่า�
   const fd = openSync(file, "a");
   try { expect(await chatOpen(id)).toBe(true); } finally { closeSync(fd); }
   expect(await chatOpen(id)).toBe(false);
+});
+
+test("บอกจำนวน commit ที่ตามหลัง remote โดยไม่แตะโฟลเดอร์งาน", async () => {
+  const base = mkdtempSync(join(tmpdir(), "awflow-behind-"));
+  const run = (dir: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: join(base, dir), encoding: "utf8" });
+  run(".", "init", "-q", "--bare", "origin.git");
+  run(".", "clone", "-q", "origin.git", "a");
+  run("a", "commit", "-q", "--allow-empty", "-m", "1");
+  run("a", "push", "-q", "origin", "HEAD");
+  run(".", "clone", "-q", "origin.git", "b");
+  expect(await behindUpstream(join(base, "b"))).toBe(0);
+  run("a", "commit", "-q", "--allow-empty", "-m", "2");
+  run("a", "push", "-q", "origin", "HEAD");
+  const head = run("b", "rev-parse", "HEAD");
+  expect(await behindUpstream(join(base, "b"))).toBe(1);
+  expect(run("b", "rev-parse", "HEAD")).toBe(head);
+  expect(await behindUpstream(base)).toBe(0);
+  rmSync(base, { recursive: true, force: true });
+});
+
+test("เครื่องตามหลัง remote: ไม่ส่งจนกว่าจะ pull หรือสั่งให้ส่งเลย", async () => {
+  const dir = tmp(); cpSync(demo, dir, { recursive: true });
+  const { works } = await snapshot(dir);
+  const work = works.find((w) => w.gates.length)!, gate = work.gates[0];
+  const job: DeliveryJob = { id: "behind", kind: "approve", space: work.space, dir: work.dir, stage: gate.stage, gateKey: gate.key, digest: gate.digest, message: "Approve" };
+  const reports: DeliveryReport[] = [], send = vi.fn(async () => ({ ok: true, text: "done" }));
+  let behind = 2;
+  const r = new Runner({ root: dir, turns: { load: async () => null, save: async () => {} }, sync: async () => ({ project: "p", jobs: [job] }), report: async (_i, x) => { reports.push(x); }, busy: async () => false, behind: async () => behind, send, log: () => {} });
+  await r.tick(); await r.idle(); await r.tick(); await r.idle();
+  expect(reports).toEqual([{ status: "waiting", behind: 2 }]);
+  expect(send).not.toHaveBeenCalled();
+  behind = 0;
+  await r.tick(); await r.idle();
+  expect(send).toHaveBeenCalledOnce();
 });

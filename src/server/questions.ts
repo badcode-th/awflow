@@ -17,7 +17,7 @@ type QuestionRow = {
   items: SnapshotQuestionItem[]; version: number; asked_at: Date; closed_at: Date | null; outcome: string | null;
   data: WorkSnapshot; work: string; my_roles: string[]; is_member: boolean; owner_ids: string[]; machine: string | null;
   online: boolean; last_seen_at: Date | null;
-  answer: { id: string; serial: number; name: string; at: Date; status: "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; chat_open: boolean; send_now: boolean } | null;
+  answer: { id: string; serial: number; name: string; at: Date; status: "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; chat_open: boolean; send_now: boolean; behind: number } | null;
 };
 
 const iso = (v: Date | string | null | undefined) => v ? new Date(v).toISOString() : null;
@@ -26,7 +26,7 @@ const QUESTIONS = `select q.*, w.project_id, p.name as project, p.demo, w.data, 
     coalesce(me.roles,'[]') as my_roles, me.user_id is not null as is_member, ${WORK_OWNER_IDS_SQL} as owner_ids, m.name as machine,
     ${ONLINE} as online, m.last_seen_at,
     (select row_to_json(x) from (
-      select id,serial,user_name as name,created_at as at,status,error,chat_open,send_now
+      select id,serial,user_name as name,created_at as at,status,error,chat_open,send_now,behind
       from answers where question_id=q.id and (digest=q.digest or status='sent')
       order by created_at desc limit 1
     ) x) as answer
@@ -39,7 +39,7 @@ const asQuestion = (r: QuestionRow, user: User): QuestionItem => ({
   type: r.type, stage: r.stage, unit: r.unit, title: r.items[0]?.title ?? r.type,
   count: Math.max(1, r.items.length), askedAt: iso(r.asked_at)!, closedAt: iso(r.closed_at), outcome: r.outcome,
   canAnswer: !user.is_auditor && (r.my_roles.length > 0 || r.owner_ids.includes(user.id)),
-  answer: r.answer && { id: r.answer.id, serial: r.answer.serial, name: r.answer.name, at: iso(r.answer.at)!, status: r.answer.status, error: r.answer.error, chatOpen: r.answer.status === "queued" && r.answer.chat_open && !r.answer.send_now },
+  answer: r.answer && { id: r.answer.id, serial: r.answer.serial, name: r.answer.name, at: iso(r.answer.at)!, status: r.answer.status, error: r.answer.error, chatOpen: r.answer.status === "queued" && r.answer.chat_open && !r.answer.send_now, behind: r.answer.behind },
   machine: r.machine, online: r.online, lastSeenAt: iso(r.last_seen_at),
 });
 

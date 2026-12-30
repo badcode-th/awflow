@@ -58,6 +58,8 @@ For questions asked in a chat, the connector also sends the agent's last message
 
 Each Unit also shows the commits that touched its files, read from git on the machine: the commit id, message, author name, time and file names, never the code. **Requirements** then shows, for each requirement, the Unit, the test or file that covers it and its latest commit. Turn the connector on with `--no-commits` to send none of this.
 
+Before it sends an approval or an answer, the connector runs `git fetch` in the project folder and its recorded repos. If the current branch is behind its remote, the message waits until you pull, or until someone presses **Send now**. The connector never pulls, merges or pushes.
+
 Each project shows where its documents and code repos are and how many there are, read from AI-DLC's `aidlc/repos.json` or from the folders. **Pushed work** links to the branches, commits and merge or pull requests on GitHub or GitLab, self-hosted included. The connector builds these from the Git remote address, with user names, passwords and tokens removed on the machine, and from the output of the agent's own `git push`, `gh pr create` and `glab mr create`. It never contacts GitHub or GitLab, so it cannot tell that a request was closed, and it does not know a request someone opened on the site until it is merged and fetched.
 
 ## Who can do what

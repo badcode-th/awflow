@@ -303,8 +303,9 @@ export async function reportDelivery(machineId: string, id: string, r: DeliveryR
       await q("update deliveries set status='sent', attempts=attempts+1, sent_at=now(), error=null where id=$1 and status='queued'", [id]);
       await q("update answers set status='sent', attempts=attempts+1, sent_at=now(), error=null where id=$1 and status='queued'", [id]);
     } else if (r.status === "waiting") {
-      await q("update deliveries set chat_open=true where id=$1 and status='queued'", [id]);
-      await q("update answers set chat_open=true where id=$1 and status='queued'", [id]);
+      const behind = Math.min(Math.max(Math.trunc(Number(r.behind)) || 0, 0), 100_000);
+      await q("update deliveries set chat_open=true, behind=$2 where id=$1 and status='queued'", [id, behind]);
+      await q("update answers set chat_open=true, behind=$2 where id=$1 and status='queued'", [id, behind]);
     } else if (r.status === "finished") {
       if (row.kind === "answer" && row.question_type === "chat") {
         await q("update answers set status='confirmed',confirmed_at=now(),error=null where id=$1 and status='sent'", [id]);

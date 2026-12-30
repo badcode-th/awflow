@@ -48,6 +48,10 @@ export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: {
     );
     if (d?.status === "held") return <Say title={d.kind === "approve" ? t("อนุมัติแล้ว รอเจ้าของเครื่อง", "Approved. Waiting for the machine owner") : t("ขอแก้ไขแล้ว รอเจ้าของเครื่อง", "Changes requested. Waiting for the machine owner")}>{t("เจ้าของเครื่อง", "Machine owner")}{" "}{g.machine}{" "}{t("ขอดูข้อความก่อนส่งให้ agent", "wants to see messages before the agent gets them")}<NextItem current={g.id} className="mt-3 w-full" /></Say>;
     if (d?.status === "sent") return <Say title={t("ส่งเข้าแชตแล้ว รอ agent", "Sent to the chat. Waiting for the agent")}>{t("รอ AI-DLC บันทึกผล", "Waiting for AI-DLC to record it")}</Say>;
+    if (d?.status === "queued" && d.chatOpen && d.behind && g.online) return (
+      <Say title={t("รอ pull ก่อนส่ง", "Waiting for a pull")}>{t(`เครื่อง ${g.machine} ตามหลัง remote ${d.behind} commit เมื่อ pull แล้วจะส่งให้เอง`, `${g.machine} is ${d.behind} commits behind the remote. It is sent after a pull`)}
+        {g.canRetry && <BigButton variant="outline" className="mt-3 w-full" disabled={retry.isPending} onClick={() => retry.mutate()}>{t("ส่งเลยโดยไม่รอ", "Send now")}</BigButton>}<NextItem current={g.id} className="mt-3 w-full" /></Say>
+    );
     if (d?.status === "queued" && d.chatOpen && g.online) return (
       <Say title={d.kind === "approve" ? t("อนุมัติแล้ว รอปิดแชต", "Approved. Waiting for the chat to close") : t("ขอแก้ไขแล้ว รอปิดแชต", "Changes requested. Waiting for the chat to close")}>{t("แชตของงานนี้ยังเปิดอยู่บนเครื่อง", "The chat for this work is still open on")}{" "}{g.machine}{" "}{t("เราเตือนเจ้าของเครื่องแล้ว ปิดแชตเมื่อไรจะส่งให้เอง", "The owner has been told. It is sent once the chat is closed")}
         {g.canRetry && <BigButton variant="outline" className="mt-3 w-full" disabled={retry.isPending} onClick={() => retry.mutate()}>{t("ส่งเลยโดยไม่รอ", "Send now")}</BigButton>}<NextItem current={g.id} className="mt-3 w-full" /></Say>

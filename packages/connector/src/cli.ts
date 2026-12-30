@@ -1,3 +1,4 @@
+import { behindUpstream } from "./git";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import path from "node:path";
@@ -122,7 +123,17 @@ async function main() {
   const note = (ok: boolean, problem?: string) => { if (v.background) saveContact(confDir, root, { ok, busy: runner.busy, ...(problem ? { problem } : {}) }); };
   const args = v["claude-args"]?.split(/\s+/).filter(Boolean) ?? ["--permission-mode", "acceptEdits"], codexArgs = v["codex-args"]?.split(/\s+/).filter(Boolean) ?? ["--sandbox", "workspace-write"];
   const log = (s: string) => console.log(`${new Date().toLocaleTimeString("th-TH")} ${s}`);
+  // ถาม remote ไม่เกินครึ่งนาทีครั้งต่อโฟลเดอร์ ตัวเชื่อมวนทุกไม่กี่วินาที
+  const checked = new Map<string, { at: number; n: Promise<number> }>();
+  const behindOne = (dir: string) => {
+    const old = checked.get(dir);
+    if (old && Date.now() - old.at < 30_000) return old.n;
+    const n = behindUpstream(dir);
+    checked.set(dir, { at: Date.now(), n });
+    return n;
+  };
   const runner = new Runner({
+    behind: async (paths) => (await Promise.all([...new Set(paths.map((p) => path.resolve(root, p)))].map(behindOne))).reduce((a, b) => a + b, 0),
     root, build: connectorBuild(), log, busy: (s) => sessionBusy(s), open: chatOpen, notice: desktopNotice, noCommits: Boolean(v["no-commits"]),
     sync: (b: SyncRequest) => call<SyncResponse>(`${conf.url}/api/connector/sync`, b, conf.token),
     report: async (id: string, r: DeliveryReport) => { await call(`${conf.url}/api/connector/deliveries/${id}`, r, conf.token); },

@@ -161,6 +161,8 @@ const SCHEMA = [
   `alter table deliveries add column if not exists allowed_by text`,
   `alter table answers add column if not exists allowed_by text`,
   `alter table deliveries add column if not exists chat_open boolean not null default false`,
+  `alter table deliveries add column if not exists behind int not null default 0`,
+  `alter table answers add column if not exists behind int not null default 0`,
   `alter table answers add column if not exists chat_open boolean not null default false`,
   `alter table deliveries add column if not exists send_now boolean not null default false`,
   `alter table answers add column if not exists send_now boolean not null default false`,

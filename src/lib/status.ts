@@ -16,6 +16,7 @@ export function gateLabel(g: GateItem): Label {
   if (d?.status === "failed") return { text: t("agent ยังไม่ได้รับ", "The agent has not received it"), tone: "bad" };
   if (d?.status === "held") return { text: t(`${word} รอเจ้าของเครื่อง`, `${word}, waiting for the machine owner`), tone: "plain" };
   if (d?.status === "sent") return { text: t("ส่งแล้ว รอ agent", "Sent, waiting for the agent"), tone: "info" };
+  if (d?.status === "queued" && d.chatOpen && d.behind && g.online) return { text: t(`${word} รอ pull`, `${word}, waiting for a pull`), tone: "plain" };
   if (d?.status === "queued" && d.chatOpen && g.online) return { text: t(`${word} รอปิดแชต`, `${word}, waiting for the chat to close`), tone: "plain" };
   if (d?.status === "queued") return { text: g.online ? t(`${word} กำลังส่ง`, `${word}, sending`) : t(`${word} รอเครื่องออนไลน์`, `${word}, waiting for the machine`), tone: g.online ? "info" : "plain" };
   if (g.mine) return { text: t("รอคุณอนุมัติ", "Waiting for you"), tone: "wait" };

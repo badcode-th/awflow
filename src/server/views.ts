@@ -29,7 +29,7 @@ const GATES = `select g.*, w.project_id, p.name as project, p.demo,
     case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles, w.data->>'label' as work, coalesce(me.roles,'[]') as my_roles, coalesce(me.is_admin,false) as my_admin, me.user_id is not null as is_member,
     ${WORK_OWNER_IDS_SQL} as owner_ids,
     m.name as machine, ${ONLINE} as online, m.last_seen_at,
-    (select row_to_json(x) from (select id,kind,status,error,sent_at,confirmed_at,digest,chat_open,send_now from deliveries where gate_id=g.id order by (digest=g.digest) desc,created_at desc limit 1) x) as delivery,
+    (select row_to_json(x) from (select id,kind,status,error,sent_at,confirmed_at,digest,chat_open,send_now,behind from deliveries where gate_id=g.id order by (digest=g.digest) desc,created_at desc limit 1) x) as delivery,
     coalesce(os.role_renames,'{}') as role_renames
   from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id left join org_settings os on os.id=true
   left join members me on me.project_id=p.id and me.user_id=$1 left join machines m on m.id=w.session_machine_id`;
@@ -60,7 +60,7 @@ function toItem(g: GateJoin, ds: DecisionRow[], user: User): GateItem {
     canRetry: !user.is_auditor && (g.my_admin || g.my_roles.length > 0),
     mine: !user.is_auditor && !g.closed_at && !live && matches && !owner && !used && after > before,
     blocked: owner && matches ? "owner" : used ? "used" : null,
-    delivery: g.delivery && { id: g.delivery.id, kind: g.delivery.kind, status: g.delivery.status, error: g.delivery.error, sent_at: g.delivery.sent_at, confirmed_at: g.delivery.confirmed_at, chatOpen: g.delivery.status === "queued" && g.delivery.chat_open && !g.delivery.send_now },
+    delivery: g.delivery && { id: g.delivery.id, kind: g.delivery.kind, status: g.delivery.status, error: g.delivery.error, sent_at: g.delivery.sent_at, confirmed_at: g.delivery.confirmed_at, chatOpen: g.delivery.status === "queued" && g.delivery.chat_open && !g.delivery.send_now, behind: g.delivery.behind },
     machine: g.machine, online: g.online, lastSeenAt: iso(g.last_seen_at), onBehalfOf: g.my_behalf_of,
   };
 }

@@ -16,6 +16,7 @@ export function questionLabel(q: QuestionItem): Label {
   if (s === "failed") return { text: t("agent ยังไม่ได้รับคำตอบ", "The agent has not received the answer"), tone: "bad" };
   if (s === "held") return { text: t("ตอบแล้ว รอเจ้าของเครื่อง", "Answered, waiting for the machine owner"), tone: "plain" };
   if (s === "sent") return { text: t("ส่งแล้ว รอ agent", "Sent, waiting for the agent"), tone: "info" };
+  if (s === "queued" && q.answer?.chatOpen && q.answer.behind && q.online) return { text: t("ตอบแล้ว รอ pull", "Answered, waiting for a pull"), tone: "plain" };
   if (s === "queued" && q.answer?.chatOpen && q.online) return { text: t("ตอบแล้ว รอปิดแชต", "Answered, waiting for the chat to close"), tone: "plain" };
   if (s === "queued") return q.online ? { text: t("ตอบแล้ว กำลังส่ง", "Answered, sending"), tone: "info" } : { text: t("ตอบแล้ว รอเครื่องออนไลน์", "Answered, waiting for the machine"), tone: "plain" };
   return { text: t("รอคำตอบ", "Waiting for an answer"), tone: q.canAnswer ? "wait" : "plain" };

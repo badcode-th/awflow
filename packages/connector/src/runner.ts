@@ -14,6 +14,8 @@ export interface Deps {
   busy(session: string): Promise<boolean>;
   /** หน้าต่างแชตยังเปิดอยู่ไหม */
   open?(session: string): Promise<boolean>;
+  /** จำนวน commit ที่โฟลเดอร์เหล่านี้ตามหลัง remote รวมกัน */
+  behind?(paths: string[]): Promise<number>;
   notice?(text: string): void;
   send(session: string, message: string): Promise<AgentResult>;
   log(s: string): void;
@@ -27,7 +29,8 @@ export class Runner {
   /** งานละหนึ่งเทิร์นเท่านั้น และคำสั่งเดียวกันไม่ส่งสองครั้ง */
   private running = new Map<string, Promise<void>>();
   private sent = new Set<string>();
-  private waiting = new Set<string>();
+  /** รายการที่บอกเว็บแล้วว่ารออยู่ ค่าคือจำนวน commit ที่ตามหลัง 0 คือรอปิดแชต */
+  private waiting = new Map<string, number>();
   private wikiCache: WikiCache = new Map();
   private wikiManifest = "";
   private wikiNeed = new Set<string>();
@@ -89,29 +92,37 @@ export class Runner {
       if (!question || !ref) return this.d.report(job.id, { status: "stale", error: "คำถามนี้ปิดไปแล้ว" });
       if (question.digest !== job.digest) return this.d.report(job.id, { status: "stale", error: "คำถามเปลี่ยนไปแล้ว" });
       if (!ref.chat) return this.d.report(job.id, { status: "failed", error: "ไม่พบแชตเดิมของงานนี้บนเครื่อง" });
-      return this.deliverToChat(job, ref.chat, key, "ส่งคำตอบเข้าแชตแล้ว");
+      return this.deliverToChat(job, ref.chat, key, "ส่งคำตอบเข้าแชตแล้ว", scan);
     }
     if (!gate) return this.d.report(job.id, { status: "stale", error: "gate นี้ไม่ได้เปิดอยู่บนเครื่องแล้ว" });
     if (gate.digest !== job.digest) return this.d.report(job.id, { status: "stale", error: "เอกสารบนเครื่องไม่ใช่ฉบับที่อนุมัติ" });
     const gateSession = scan.gateRefs.get(`${key}/${job.gateKey}`) ?? session;
     if (!gateSession) return this.d.report(job.id, { status: "failed", error: "ไม่พบแชตเดิมของงานนี้บนเครื่อง" });
-    return this.deliverToChat(job, gateSession, key, job.kind === "approve" ? "ส่งผลอนุมัติเข้าแชตแล้ว" : "ส่งคำขอแก้ไขเข้าแชตแล้ว");
+    return this.deliverToChat(job, gateSession, key, job.kind === "approve" ? "ส่งผลอนุมัติเข้าแชตแล้ว" : "ส่งคำขอแก้ไขเข้าแชตแล้ว", scan);
   }
 
   /** บอกเว็บและคนบนเครื่องครั้งเดียว คืน false เมื่อเว็บรุ่นเก่าไม่รู้จักสถานะนี้ ซึ่งจะไม่มีปุ่มให้ส่งเลย จึงต้องส่งตามเดิม */
-  private async wait(job: DeliveryJob, key: string): Promise<boolean> {
-    if (this.waiting.has(job.id)) return true;
-    try { await this.d.report(job.id, { status: "waiting" }); }
+  private async wait(job: DeliveryJob, key: string, behind = 0): Promise<boolean> {
+    if (this.waiting.get(job.id) === behind) return true;
+    try { await this.d.report(job.id, behind ? { status: "waiting", behind } : { status: "waiting" }); }
     catch (e) { if ((e as { status?: number }).status === 400) return false; throw e; }
-    this.waiting.add(job.id);
+    this.waiting.set(job.id, behind);
+    if (behind) {
+      this.d.log(say(`${key}: ตามหลัง remote ${behind} commit รอ pull ก่อนจึงส่ง`, `${key}: ${behind} commits behind the remote, sending after a pull`));
+      this.d.notice?.(say(`มีผลจากเว็บรอส่ง ${key} เครื่องนี้ตามหลัง remote ${behind} commit pull ก่อนแล้วจะส่งให้เอง`, `An answer from the web is waiting for ${key}. This machine is ${behind} commits behind. Pull and it is sent`));
+      return true;
+    }
     this.d.log(say(`${key}: แชตยังเปิดอยู่ รอปิดก่อนจึงส่ง`, `${key}: the chat is still open, sending after it is closed`));
     this.d.notice?.(say(`มีผลจากเว็บรอส่ง ${key} ปิดแชตของงานนี้แล้วจะส่งให้เอง จากนั้นเปิดกลับด้วย claude --resume หรือ codex resume`, `An answer from the web is waiting for ${key}. Close that chat and it is sent. Then reopen it with claude --resume or codex resume`));
     return true;
   }
 
-  private async deliverToChat(job: DeliveryJob, session: string, key: string, startedText: string) {
+  private async deliverToChat(job: DeliveryJob, session: string, key: string, startedText: string, scan: Scan) {
     if (this.sent.has(job.id)) return;
     if (await this.d.busy(session)) return this.d.log(say(`${key}: แชตกำลังทำงานอยู่ จะลองใหม่`, `${key}: the chat is busy, trying again`));
+    // agent ต้องไม่ทำต่อจากโค้ดเก่า เว้นแต่คนบนเว็บกดให้ส่งเลย
+    const behind = job.force ? 0 : await this.d.behind?.([".", ...(scan.repos ?? []).filter((x) => x.state === "ok").map((x) => x.path)]) ?? 0;
+    if (behind && await this.wait(job, key, behind)) return;
     // หน้าต่างที่เปิดอยู่ไม่เห็นข้อความที่ส่งจากที่อื่น จึงรอให้ปิดก่อน เว้นแต่คนบนเว็บกดให้ส่งเลย
     if (!job.force && await this.d.open?.(session) && await this.wait(job, key)) return;
     this.waiting.delete(job.id);
