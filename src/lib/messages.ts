@@ -222,6 +222,8 @@ export function msg(text: string): string {
   if (EN[text]) return EN[text];
   const unknownRoles = /^ไม่รู้จักบทบาท: (.+)$/.exec(text);
   if (unknownRoles) return `Unknown roles: ${unknownRoles[1]}`;
+  const unknownStages = /^ไม่รู้จักขั้น: (.+)$/.exec(text);
+  if (unknownStages) return `Unknown stages: ${unknownStages[1]}`;
   if (missing) return `Fill in ${FIELDS[missing[1]] ?? "this field"} first`;
   if (long) return `Use at most ${long[2]} characters for ${FIELDS[long[1]] ?? "this field"}`;
   return text;

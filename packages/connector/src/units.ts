@@ -6,7 +6,6 @@ export const CONSTRUCTION_STAGES = ["functional-design", "nfr-requirements", "nf
 const MAX_UNITS = 200;
 const MAX_TRACE_IDS = 2000;
 const MAX_RECORD = 512 * 1024;
-const KNOWN_CONSTRUCTION = new Set<string>(CONSTRUCTION_STAGES);
 
 interface ParsedUnit { name: string; dependsOn: string[] }
 
@@ -95,9 +94,9 @@ export function parseUnits(text: string): ParsedUnit[] {
 const recordPath = (d: IntentDetail) => `aidlc/spaces/${d.space}/intents/${d.dirName}`;
 const field = (e: AuditEvent, key: string) => e.fields.find(([name]) => name === key)?.[1] ?? null;
 
-function constructionPlan(d: IntentDetail): Set<string> {
+function constructionPlan(d: IntentDetail, order: readonly string[]): Set<string> {
   return new Set(
-    d.phases.flatMap((phase) => phase.stages).filter((stage) => stage.inPlan && KNOWN_CONSTRUCTION.has(stage.slug)).map((stage) => stage.slug),
+    d.phases.flatMap((phase) => phase.stages).filter((stage) => stage.inPlan && order.includes(stage.slug)).map((stage) => stage.slug),
   );
 }
 
@@ -110,9 +109,9 @@ function hasFiles(d: IntentDetail, unit: string, stage: string): boolean {
 }
 
 /** ขั้นของ Unit ที่คนรับแล้ว ผลล่าสุดชนะ และการอนุมัติ Unit รวมทุกขั้นก่อนหน้าของ Unit นั้น */
-function approvedStages(d: IntentDetail, unit: string): Set<string> {
+function approvedStages(d: IntentDetail, unit: string, order: readonly string[]): Set<string> {
   const done = new Set<string>();
-  const upTo = (stage: string) => CONSTRUCTION_STAGES.slice(0, CONSTRUCTION_STAGES.findIndex((x) => x === stage) + 1);
+  const upTo = (stage: string) => order.slice(0, order.indexOf(stage) + 1);
   for (const e of d.events) {
     if (e.withdrawn || !e.stage || field(e, "Unit") !== unit || (e.type !== "GATE_APPROVED" && e.type !== "GATE_REJECTED")) continue;
     const checkpoint = field(e, "Checkpoint");
@@ -135,26 +134,28 @@ async function dependencyFile(fs: RootFs, d: IntentDetail): Promise<string | nul
   }
 }
 
-async function fallbackUnits(fs: RootFs, d: IntentDetail): Promise<ParsedUnit[]> {
+async function fallbackUnits(fs: RootFs, d: IntentDetail, order: readonly string[]): Promise<ParsedUnit[]> {
   const root = `${recordPath(d)}/construction`;
   const out: ParsedUnit[] = [];
   for (const entry of (await fs.list(root)).filter((item) => item.isDir).sort((a, b) => a.name.localeCompare(b.name))) {
     const stages = await fs.list(`${root}/${entry.name}`);
-    if (stages.some((stage) => stage.isDir && KNOWN_CONSTRUCTION.has(stage.name))) out.push({ name: entry.name, dependsOn: [] });
+    if (stages.some((stage) => stage.isDir && order.includes(stage.name))) out.push({ name: entry.name, dependsOn: [] });
     if (out.length >= MAX_UNITS) break;
   }
   return out;
 }
 
-export async function buildUnits(fs: RootFs, d: IntentDetail): Promise<SnapshotUnit[]> {
+/** perUnit คือขั้นในโปรเจกต์ที่ทำแยกแต่ละ Unit ขั้นที่ทีมเพิ่มเองทำต่อจากขั้นมาตรฐาน */
+export async function buildUnits(fs: RootFs, d: IntentDetail, perUnit: string[] = []): Promise<SnapshotUnit[]> {
+  const order: string[] = [...new Set<string>([...CONSTRUCTION_STAGES, ...perUnit])];
   const dependency = await dependencyFile(fs, d);
-  const units = dependency === null ? await fallbackUnits(fs, d) : parseUnits(dependency);
-  const planned = constructionPlan(d);
+  const units = dependency === null ? await fallbackUnits(fs, d, order) : parseUnits(dependency);
+  const planned = constructionPlan(d, order);
   return units.map((unit) => {
-    const done = approvedStages(d, unit.name);
+    const done = approvedStages(d, unit.name, order);
     return {
       name: redact(unit.name), dependsOn: unit.dependsOn.map(redact),
-      stages: CONSTRUCTION_STAGES.filter((stage) => planned.has(stage)).map((stage) => ({ slug: stage, state: done.has(stage) ? "done" : hasFiles(d, unit.name, stage) ? "doing" : "todo" })),
+      stages: order.filter((stage) => planned.has(stage)).map((stage) => ({ slug: stage, state: done.has(stage) ? "done" : hasFiles(d, unit.name, stage) ? "doing" : "todo" })),
       commits: [], uncommitted: [],
     };
   });

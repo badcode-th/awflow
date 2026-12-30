@@ -13,7 +13,7 @@ import { RuleForm } from "@/components/rule-form";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { stageName } from "@/lib/stages";
+import { useStages } from "@/lib/use-stages";
 import type { OrgRules } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
@@ -24,7 +24,7 @@ const KEEP = [["0", t("ตลอดไป", "Forever")], ["90", t("90 วัน"
 export default function Page() {
   const q = useQuery({ queryKey: ["org"], queryFn: () => api<OrgRules>("/org") });
   const qc = useQueryClient(), [tab, setTab] = useTab(["security", "approvers", "roles", "templates", "api"]);
-  const [stage, setStage] = useState<string | null>(null);
+  const extra = useStages(), [stage, setStage] = useState<string | null>(null);
   const save = useMutation({ mutationFn: (body: OrgRules) => api("/org", { method: "PATCH", body }), onError: (e) => { toast.error(e.message); }, onSuccess: () => { setStage(null); toast.success(t("บันทึกแล้ว", "Saved")); }, onSettled: () => qc.invalidateQueries() });
   return (
     <Load q={q}>{(o) => {
@@ -50,14 +50,14 @@ export default function Page() {
           <div className="py-2"><Choose className="max-w-xs" label={t("เก็บไว้นาน", "Keep for")} value={String(o.auditKeepDays ?? 0)} options={KEEP.some(([v]) => v === String(o.auditKeepDays ?? 0)) ? KEEP : [...KEEP, [String(o.auditKeepDays), t(`${o.auditKeepDays} วัน`, `${o.auditKeepDays} days`)]]} onChange={(v) => { if (v === "0" || confirm(t("รายการที่เก่ากว่านี้จะถูกลบถาวร ดาวน์โหลด CSV เก็บไว้ก่อนถ้าต้องใช้", "Older entries will be deleted for good. Download the CSV first if you need them"))) save.mutate({ ...o, auditKeepDays: Number(v) || null }); }} /></div>
         </Panel></>}
       {tab === "approvers" && <><Panel><Head title={t("ผู้อนุมัติที่ทุกโปรเจกต์ต้องมี", "Approvers every project must have")} />
-          <StageGroups>{(s) => { const r = o.rules.find((x) => x.stage === s); return <Line key={s} main={<Two top={stageName(s)} sub={r ? r.requirements.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and ")) : t("ให้แต่ละโปรเจกต์กำหนดเอง", "Each project decides")} />}><TextButton aria-label={t(`ตั้งกฎกลางขั้น ${stageName(s)}`, `Organisation rule for ${stageName(s)}`)} onClick={() => setStage(s)}>{r ? t("แก้", "Edit") : t("ตั้งกฎ", "Set rule")}</TextButton></Line>; }}</StageGroups>
+          <StageGroups extra={extra}>{(s, name) => { const r = o.rules.find((x) => x.stage === s); return <Line key={s} main={<Two top={name} sub={r ? r.requirements.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and ")) : t("ให้แต่ละโปรเจกต์กำหนดเอง", "Each project decides")} />}><TextButton aria-label={t(`ตั้งกฎกลางขั้น ${name}`, `Organisation rule for ${name}`)} onClick={() => setStage(s)}>{r ? t("แก้", "Edit") : t("ตั้งกฎ", "Set rule")}</TextButton></Line>; }}</StageGroups>
         </Panel>
         <RuleSets /></>}
         {tab === "roles" && <Roles />}
         {tab === "templates" && <DocTemplates />}
         {tab === "api" && <ApiTokens />}
         <Dialog open={!!stage} onOpenChange={(x) => !x && setStage(null)}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-          {stage && <RuleForm key={stage} stage={stage} groups={rule?.requirements ?? [[]]} busy={save.isPending} onSave={(requirements) => save.mutate({ ...o, rules: [...others, { stage, requirements }] })} onClear={rule && (() => save.mutate({ ...o, rules: others }))} />}
+          {stage && <RuleForm key={stage} stage={stage} name={extra.find((s) => s.slug === stage)?.name} groups={rule?.requirements ?? [[]]} busy={save.isPending} onSave={(requirements) => save.mutate({ ...o, rules: [...others, { stage, requirements }] })} onClear={rule && (() => save.mutate({ ...o, rules: others }))} />}
         </DialogContent></Dialog>
       </>;
     }}</Load>

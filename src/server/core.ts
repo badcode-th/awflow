@@ -11,6 +11,7 @@ import { holdQueued, shouldHold } from "./machines";
 import { notify, readPrefix } from "./notifications";
 import { rolesFor, usedDelegation } from "./roles";
 import { enqueueWebhook } from "./webhooks";
+import { saveStages, stagesInWorks } from "./stages";
 import { commentLines, unsentComments } from "./comments";
 
 const GATE_RESULTS: Record<string, "approved" | "changed"> = { GATE_APPROVED: "approved", GATE_REJECTED: "changed" };
@@ -21,6 +22,7 @@ export async function ingest(projectId: string, machineId: string | null, works:
     await q("select id from projects where id=$1 for update", [projectId]);
     const [project] = await q<{ rules: Rule[]; demo: boolean; lock_owner: boolean; lock_roles: boolean; org_rules: Rule[]; role_renames: RoleRenames }>(`select p.rules,p.demo,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles,coalesce(os.rules,'[]') as org_rules,coalesce(os.role_renames,'{}') as role_renames
       from projects p left join org_settings os on os.id=true where p.id=$1`, [projectId]);
+    await saveStages(q, projectId, stagesInWorks(works));
     for (const w of works) {
       const [old] = await q<{ id: string; machine_id: string | null; last_activity: Date | null }>(
         "select id, machine_id, last_activity from works where project_id=$1 and space=$2 and dir=$3", [projectId, w.space, w.dir]);

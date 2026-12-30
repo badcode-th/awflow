@@ -15,6 +15,12 @@ export interface SnapshotStage {
   completedAt: string | null;
   revisions: number;
 }
+/** ขั้นที่ติดตั้งอยู่ในโปรเจกต์ รวมขั้นที่ทีมเพิ่มเอง */
+export interface InstalledStage {
+  slug: string;
+  name: string;
+  phase: string | null;
+}
 export interface SnapshotEvent {
   id: string;
   type: string;
@@ -155,6 +161,8 @@ export interface ImageSync { files: ImageFile[]; skipped: number; bytes: ImageBy
 export interface SyncRequest {
   aidlcVersion: string | null;
   build?: string;
+  /** ตัวเชื่อมรุ่นเก่าไม่ส่ง */
+  stages?: InstalledStage[];
   works: WorkSnapshot[] | null;
   events: ConnectorEvent[];
   wiki?: WikiSync;

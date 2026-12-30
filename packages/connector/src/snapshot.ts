@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { RootFs, scanWorkspace, type AuditEvent, type IntentDetail } from "../../reader/src/index";
-import type { SnapshotClosed, SnapshotDoc, SnapshotGate, SnapshotQuestion, SnapshotQuestionItem, WorkSnapshot } from "./protocol";
+import { loadStageDefs, RootFs, scanWorkspace, titleCase, type AuditEvent, type IntentDetail } from "../../reader/src/index";
+import type { InstalledStage, SnapshotClosed, SnapshotDoc, SnapshotGate, SnapshotQuestion, SnapshotQuestionItem, WorkSnapshot } from "./protocol";
 import { said } from "./chats";
 import { redact } from "./redact";
 import { buildTrace, buildUnits } from "./units";
@@ -68,6 +68,7 @@ export async function readBindings(root: string): Promise<Map<string, Binding>> 
 export interface QuestionRef { id: string; type: string; stage: string | null; unit: string | null; chat: string | null; askedAt: string | null }
 export interface Scan {
   aidlcVersion: string | null;
+  stages: InstalledStage[];
   works: WorkSnapshot[];
   sessions: Map<string, string>;
   questionRefs: Map<string, QuestionRef>;
@@ -77,6 +78,8 @@ export interface Scan {
 export async function snapshot(root: string, options: { turns?: TurnStore; commits?: boolean } = {}): Promise<Scan> {
   const fs = new RootFs(root);
   const { snapshot: snap, details } = await scanWorkspace(fs, { preferredHarness: ".claude", cli: null });
+  const defs = snap.selectedInstallation ? (await loadStageDefs(fs, snap.selectedInstallation)).defs : [];
+  const perUnit = defs.filter((x) => x.phase === "construction" && x.forEach === "unit-of-work").map((x) => x.slug);
   const bindings = await readBindings(root);
   const turns = options.turns ?? fileTurnStore();
   const sessions = new Map<string, string>();
@@ -100,7 +103,7 @@ export async function snapshot(root: string, options: { turns?: TurnStore; commi
     }
     const chat = await chatQuestion(key, session ?? null, d, turns, gates.length > 0 || questions.length > 0);
     if (chat) questionRefs.set(`${key}/${chat.key}`, { id: chat.key, type: "chat", stage: chat.stage, unit: null, chat: session ?? null, askedAt: chat.askedAt });
-    const builtUnits = await buildUnits(fs, d);
+    const builtUnits = await buildUnits(fs, d, perUnit);
     const units = options.commits === false
       ? builtUnits.map(({ commits: _commits, uncommitted: _uncommitted, ...unit }) => unit as typeof builtUnits[number])
       : await addCommits(root, fs, d, builtUnits);
@@ -108,7 +111,8 @@ export async function snapshot(root: string, options: { turns?: TurnStore; commi
     works.push(toWork(d, docs, gates, questions.map(({ question }) => question), ledger.closed, Boolean(session), chat, units, trace));
   }
   const inst = snap.installations.find((i) => i.harnessDir === snap.selectedInstallation);
-  return { aidlcVersion: inst?.frameworkVersion ?? null, works, sessions, questionRefs, gateRefs };
+  const stages = defs.filter((x) => x.enabled).map((x) => ({ slug: x.slug, name: x.name ?? titleCase(x.slug), phase: x.phase }));
+  return { aidlcVersion: inst?.frameworkVersion ?? null, stages, works, sessions, questionRefs, gateRefs };
 }
 
 async function readDocs(fs: RootFs, d: IntentDetail): Promise<SnapshotDoc[]> {

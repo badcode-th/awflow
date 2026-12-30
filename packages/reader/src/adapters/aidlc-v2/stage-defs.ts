@@ -22,6 +22,10 @@ export interface StageDef {
   condition: string | null;
   plugin: string | null;
   produces: string[];
+  /** "unit-of-work" when the stage runs once per Unit. */
+  forEach: string | null;
+  /** False when the stage belongs to a plugin that is switched off in this install. */
+  enabled: boolean;
 }
 
 export interface InstallationInfo {
@@ -88,6 +92,8 @@ export async function loadStageDefs(fs: RootFs, harnessDir: string): Promise<{ d
           condition: str(s.condition),
           plugin: str(s.plugin),
           produces: strs(s.produces),
+          forEach: str(s.for_each),
+          enabled: s.enabled !== false,
         }));
         return { defs, source: graphPath, error: null };
       }
@@ -122,6 +128,8 @@ async function loadFromStageFiles(fs: RootFs, harnessDir: string): Promise<Stage
           condition: str(fm.condition),
           plugin: str(fm.plugin),
           produces: strs(fm.produces),
+          forEach: str(fm.for_each),
+          enabled: true,
         });
       } catch {
         /* skip unreadable definition */

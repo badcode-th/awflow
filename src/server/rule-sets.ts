@@ -1,9 +1,10 @@
 import "server-only";
-import { STAGE_SLUGS, type Rule } from "@/lib/stages";
+import type { Rule } from "@/lib/stages";
 import type { RuleSet } from "@/lib/types";
 import { audit } from "./audit";
 import { newId, type User } from "./auth";
 import { roleSettings } from "./roles";
+import { ruleStages } from "./stages";
 import { sql, tx, type Sql } from "./db";
 import { HttpError, text } from "./http";
 
@@ -16,9 +17,11 @@ export function unknownRuleRoles(rules: unknown[], roles: Set<string>) {
     ? (rule as Rule).requirements.flatMap((group) => Array.isArray(group) ? group.filter((role): role is string => typeof role === "string" && !roles.has(role)) : []) : []))];
 }
 
-export function validateRuleSetRules(value: unknown, roles: Set<string>) {
-  const structurallyValid = Array.isArray(value) && value.every((rule) => Boolean(rule && typeof rule === "object" && STAGE_SLUGS.includes((rule as Rule).stage) && Array.isArray((rule as Rule).requirements) && (rule as Rule).requirements.length > 0 && (rule as Rule).requirements.every((group) => Array.isArray(group) && group.length > 0 && group.every((role) => typeof role === "string"))));
+export function validateRuleSetRules(value: unknown, roles: Set<string>, stages: Set<string>) {
+  const structurallyValid = Array.isArray(value) && value.every((rule) => Boolean(rule && typeof rule === "object" && typeof (rule as Rule).stage === "string" && Array.isArray((rule as Rule).requirements) && (rule as Rule).requirements.length > 0 && (rule as Rule).requirements.every((group) => Array.isArray(group) && group.length > 0 && group.every((role) => typeof role === "string"))));
   if (!structurallyValid) throw new HttpError(400, "ชุดกฎไม่ถูกต้อง");
+  const missing = (value as Rule[]).filter((rule) => !stages.has(rule.stage)).map((rule) => rule.stage);
+  if (missing.length) throw new HttpError(400, `ไม่รู้จักขั้น: ${missing.join(", ")}`);
   const unknown = unknownRuleRoles(value as unknown[], roles);
   if (unknown.length) throw new HttpError(400, `ไม่รู้จักบทบาท: ${unknown.join(", ")}`);
   return value as Rule[];
@@ -41,7 +44,7 @@ export async function createRuleSet(actor: User, nameValue: unknown, rulesValue:
   return tx(async (q) => {
     await adminCheck(q, actor);
     const settings = await roleSettings(q);
-    const rules = validateRuleSetRules(rulesValue, new Set(settings.roles));
+    const rules = validateRuleSetRules(rulesValue, new Set(settings.roles), await ruleStages(q, null));
     const rows = await q("insert into rule_sets (id,name,rules) values ($1,$2,$3) on conflict do nothing returning id", [id, name, JSON.stringify(rules)]);
     if (!rows.length) throw new HttpError(409, "ชื่อชุดกฎนี้มีอยู่แล้ว");
     await audit(q, { action, topic: "rule", actorId: actor.id, actorName: actor.name, target: name, detail: { rules } });
@@ -56,7 +59,7 @@ export async function updateRuleSet(actor: User, id: string, input: Record<strin
     const [before] = await q<Row>("select id,name,rules,created_at,updated_at from rule_sets where id=$1 for update", [id]);
     if (!before) throw new HttpError(404, "ไม่พบชุดกฎนี้");
     const settings = await roleSettings(q), name = input.name === undefined ? before.name : text(input.name, "ชื่อชุดกฎ", 80);
-    const rules = input.rules === undefined ? before.rules : validateRuleSetRules(input.rules, new Set(settings.roles));
+    const rules = input.rules === undefined ? before.rules : validateRuleSetRules(input.rules, new Set(settings.roles), await ruleStages(q, null, before.rules));
     if (name === before.name && JSON.stringify(rules) === JSON.stringify(before.rules)) return view(before);
     const rows = await q("update rule_sets set name=$2,rules=$3,updated_at=now() where id=$1 and not exists (select 1 from rule_sets other where lower(other.name)=lower($2) and other.id<>$1) returning id", [id, name, JSON.stringify(rules)]);
     if (!rows.length) throw new HttpError(409, "ชื่อชุดกฎนี้มีอยู่แล้ว");

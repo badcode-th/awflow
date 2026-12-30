@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { api, post } from "@/lib/api";
 import { matches, people } from "@/lib/pick";
 import { fmtAt } from "@/lib/format";
-import { requirementsFor, stageName, type Requirement } from "@/lib/stages";
+import { requirementsFor, type Requirement } from "@/lib/stages";
 import type { ApprovalPolicy, ProjectAdmin } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
@@ -55,12 +55,12 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
         {p.members.filter((m) => !m.disabled && m.roles.length).length < 2 && !(p.policy.ownerCanApprove && p.policy.oneManyRoles) && <p className="mt-1 text-wait">{t("มีคนที่อนุมัติได้ไม่ถึงสองคน บางเรื่องจะผ่านไม่ได้ เพิ่มคน หรือปิดสองข้อนี้ถ้าทำงานคนเดียว", "Fewer than two people can approve, so some decisions cannot pass. Add people, or turn both options off if you work alone")}</p>}
       </Panel>
       <Panel><Head title={t("ใครอนุมัติขั้นไหน", "Who approves each stage")} sub={t("“หรือ” คือใครคนหนึ่งก็พอ “และ” คือต้องครบทุกฝ่าย", "“or” means any one of them. “and” means all of them")} action={!p.demo && <ApplyRuleSet projectId={id} />} />
-        <StageGroups>{(s) => { const groups = requirementsFor(s, p.rules), org = p.org.rules.find((r) => r.stage === s); return <Line key={s} main={<Two top={stageName(s)} sub={<>{groups.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}{org && <span className="block">{t("กฎกลางต้องมี", "Organisation rule requires")}{" "}{org.requirements.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}</span>}</>} />}><TextButton aria-label={t(`แก้ผู้อนุมัติขั้น ${stageName(s)}`, `Approvers for ${stageName(s)}`)} onClick={() => setOpen({ kind: "rule", stage: s, groups })}>{t("แก้", "Edit")}</TextButton></Line>; }}</StageGroups>
+        <StageGroups extra={p.stages}>{(s, name) => { const groups = requirementsFor(s, p.rules), org = p.org.rules.find((r) => r.stage === s); return <Line key={s} main={<Two top={name} sub={<>{groups.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}{org && <span className="block">{t("กฎกลางต้องมี", "Organisation rule requires")}{" "}{org.requirements.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}</span>}</>} />}><TextButton aria-label={t(`แก้ผู้อนุมัติขั้น ${name}`, `Approvers for ${name}`)} onClick={() => setOpen({ kind: "rule", stage: s, groups })}>{t("แก้", "Edit")}</TextButton></Line>; }}</StageGroups>
       </Panel></>}
       {tab === "notify" && !p.demo && <Webhooks projectId={id} items={p.webhooks} />}
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-          {open?.kind === "rule" && <RuleForm key={open.stage} {...open} busy={act.isPending} onSave={(requirements) => save(() => patch({ rule: { stage: open.stage, requirements } }))} />}
+          {open?.kind === "rule" && <RuleForm key={open.stage} {...open} name={p.stages.find((s) => s.slug === open.stage)?.name} busy={act.isPending} onSave={(requirements) => save(() => patch({ rule: { stage: open.stage, requirements } }))} />}
           {open?.kind === "member" && <MemberForm key={open.m.id} m={open.m} busy={act.isPending} onRemove={() => setOpen({ kind: "remove", m: open.m })} onSave={(x) => save(() => patch({ member: { userId: open.m.id, ...x } }))} />}
           {open?.kind === "add" && <AddMember others={p.others} busy={act.isPending} onSave={(member) => save(() => patch({ member }))} />}
           {open?.kind === "whose" && <Whose members={p.members.filter((m) => !m.disabled)} me={me.data?.id} busy={act.isPending} onNext={pair} />}

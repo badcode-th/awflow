@@ -6,6 +6,7 @@ import { json, tx } from "@/server/db";
 import { body, handle, HttpError } from "@/server/http";
 import { projectAdmin } from "@/server/views";
 import { endDelegationsFor } from "@/server/roles";
+import { ruleStages } from "@/server/stages";
 import { applyProjectRule, recheckProjectGates, validRule } from "@/server/project-rules";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -23,7 +24,7 @@ export const PATCH = handle(async (req, { params }: Ctx) => {
     const [p] = await q<{ id: string; name: string; rules: Rule[]; owner_can_approve: boolean; one_many_roles: boolean; demo: boolean; org_rules: Rule[]; lock_owner: boolean; lock_roles: boolean; roles: string[]; role_renames: Record<string, string> }>("select p.id,p.name,p.rules,p.owner_can_approve,p.one_many_roles,p.demo,coalesce(os.rules,'[]') as org_rules,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles,coalesce(os.roles,'[]') as roles,coalesce(os.role_renames,'{}') as role_renames from projects p left join org_settings os on os.id=true where p.id=$1", [id]);
     if (!p) throw new HttpError(404, "ไม่พบโปรเจกต์นี้");
     const roleSet = new Set(p.roles);
-    if (b.rule && !validRule(b.rule, roleSet)) throw new HttpError(400, "ทุกขั้นต้องมีผู้อนุมัติอย่างน้อยหนึ่งบทบาท");
+    if (b.rule && !validRule(b.rule, roleSet, await ruleStages(q, id, p.rules, p.org_rules))) throw new HttpError(400, "ทุกขั้นต้องมีผู้อนุมัติอย่างน้อยหนึ่งบทบาท");
     if (b.member && !b.member.roles.every((role) => typeof role === "string" && roleSet.has(role))) throw new HttpError(400, "บทบาทไม่ถูกต้อง");
     if (b.member) await q("select id from users where id=any($1::text[]) order by id for update", [[u.id, b.member.userId]]);
     const [actor] = await q<{ disabled_at: Date | null }>("select disabled_at from users where id=$1", [u.id]);

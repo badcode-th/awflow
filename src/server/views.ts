@@ -1,7 +1,8 @@
 import "server-only";
 import type { WorkSnapshot } from "../../packages/connector/src/protocol";
 import { redact } from "../../packages/connector/src/redact";
-import { requirementsFor, resolveRole, STAGE_SLUGS } from "@/lib/stages";
+import { customStages } from "./stages";
+import { allStages, isBuiltIn, requirementsFor, resolveRole, stageName, type Rule } from "@/lib/stages";
 import type { DocRef, GateDetail, GateItem, HistoryPage, Person, MachineItem, Overview, ProjectAdmin, ProjectItem, StatusView, WebhookEvent, WorkDetail, WorkItem } from "@/lib/types";
 import { requireMember, requireProjectAdmin, type User } from "./auth";
 import { approvalState, canSatisfy, type DecisionRow, type GateRow } from "./core";
@@ -295,5 +296,7 @@ export async function projectAdmin(user: User, id: string): Promise<ProjectAdmin
   const ms = await sql(`${machinesSql} where m.project_id=$1 and m.revoked_at is null order by m.name`, [id]);
   const hooks = p.demo ? [] : await sql<{ id: string; url: string; events: WebhookEvent[]; enabled: boolean; last_at: Date | null; last_error: string | null }>("select id,url,events,enabled,last_at,last_error from webhooks where project_id=$1 order by created_at", [id]);
   const expected = expectedConnectorBuild();
-  return { id: p.id, name: p.name, demo: p.demo, rules: STAGE_SLUGS.map((stage) => ({ stage, requirements: requirementsFor(stage, p.rules, p.role_renames) })), policy: { ownerCanApprove: p.owner_can_approve, oneManyRoles: p.one_many_roles }, org: { rules: p.org_rules, lockOwner: p.lock_owner, lockRoles: p.lock_roles, idleMinutes: p.idle_minutes, confirmPassword: p.confirm_password, requireTotp: p.require_totp, allowedNetworks: Array.isArray(p.allowed_networks) ? p.allowed_networks : [], auditKeepDays: p.audit_keep_days ?? null }, webhooks: hooks.map(webhookView), members, others, machines: ms.map((m) => toMachine(m, expected)) };
+  // กฎที่มาจากชุดกฎอาจมีขั้นที่โปรเจกต์นี้ยังไม่ได้ติดตั้ง
+  const found = await customStages(sql, id), stages = [...found, ...(p.rules as Rule[]).filter((r) => !isBuiltIn(r.stage) && !found.some((s) => s.slug === r.stage)).map((r) => ({ slug: r.stage, name: stageName(r.stage), phase: null }))];
+  return { id: p.id, stages, name: p.name, demo: p.demo, rules: allStages(stages).map(({ slug: stage }) => ({ stage, requirements: requirementsFor(stage, p.rules, p.role_renames) })), policy: { ownerCanApprove: p.owner_can_approve, oneManyRoles: p.one_many_roles }, org: { rules: p.org_rules, lockOwner: p.lock_owner, lockRoles: p.lock_roles, idleMinutes: p.idle_minutes, confirmPassword: p.confirm_password, requireTotp: p.require_totp, allowedNetworks: Array.isArray(p.allowed_networks) ? p.allowed_networks : [], auditKeepDays: p.audit_keep_days ?? null }, webhooks: hooks.map(webhookView), members, others, machines: ms.map((m) => toMachine(m, expected)) };
 }

@@ -1,4 +1,4 @@
-import type { Requirement, Rule } from "./stages";
+import type { Requirement, Rule, StageInfo } from "./stages";
 import type { SnapshotEvent, SnapshotQuestionItem, WorkSnapshot } from "../../packages/connector/src/protocol";
 
 /** username แยกคนที่ชื่อซ้ำกัน */
@@ -109,6 +109,8 @@ export interface MachineItem { id: string; name: string; owner: string | null; a
 export interface StatusView { mail?: { available: boolean; waiting: number; lastError: string | null }; stuck: GateItem[]; machines: MachineItem[] }
 export interface ProjectAdmin {
   id: string; name: string; demo: boolean; rules: Rule[]; policy: ApprovalPolicy;
+  /** ขั้นที่ทีมเพิ่มเอง นอกจากขั้นมาตรฐาน */
+  stages: StageInfo[];
   org: OrgRules; webhooks: Webhook[];
   members: { id: string; name: string; username: string; isAdmin: boolean; roles: string[]; disabled: boolean; machines: number }[];
   others: { id: string; name: string; username: string }[]; machines: MachineItem[];

@@ -209,6 +209,9 @@ const SCHEMA = [
     attempts int not null default 0, next_at timestamptz not null default now(),
     last_error text, claimed_at timestamptz, created_at timestamptz not null default now())`,
   `create index if not exists mail_queue_ready on mail_queue(status,next_at,created_at)`,
+  `create table if not exists project_stages (
+    project_id text not null references projects(id) on delete cascade, slug text not null,
+    name text not null, phase text, primary key (project_id,slug))`,
   `create table if not exists project_files (
     project_id text not null references projects(id) on delete cascade, path text not null,
     sha text not null, type text not null, bytes bytea not null, created_at timestamptz not null default now(),

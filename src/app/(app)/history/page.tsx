@@ -13,7 +13,8 @@ import { toCsv } from "@/lib/csv";
 import { bangkokDay, fmtAt } from "@/lib/format";
 import { pageFrom } from "@/lib/pages";
 import { people } from "@/lib/pick";
-import { STAGE_SLUGS, stageName } from "@/lib/stages";
+import { allStages, stageName } from "@/lib/stages";
+import { useStages } from "@/lib/use-stages";
 import type { Label } from "@/lib/status";
 import type { HistoryItem, HistoryPage } from "@/lib/types";
 import { t } from "@/lib/i18n";
@@ -25,7 +26,7 @@ const received = (h: HistoryItem): Label => h.delivery === "confirmed" ? { text:
   : h.delivery === "stale" ? { text: t("ไม่ได้ใช้ผลนี้", "Not used"), tone: "plain" } : h.delivery ? { text: t("ยังไม่ยืนยัน", "Not confirmed"), tone: "plain" } : { text: t("รอบทบาทอื่น", "Waiting for other roles"), tone: "plain" };
 
 export default function Page() {
-  const { project } = useProject(), [url, setUrl] = useUrl(), [saving, setSaving] = useState(false);
+  const { project } = useProject(), extra = useStages(), [url, setUrl] = useUrl(), [saving, setSaving] = useState(false);
   const page = pageFrom(url.get("page")), range = RANGES.find(([v]) => v === url.get("range"))?.[0] ?? "all", kind = KINDS.find(([v]) => v === url.get("kind"))?.[0] ?? "all", person = url.get("person"), stage = url.get("stage"), find = url.get("q");
   const path = (more: Record<string, string>) => `/history?${new URLSearchParams({ ...(find && { q: find }), ...(kind !== "all" && { kind }), ...(person && { person }), ...(stage && { stage }), ...(project && { project }), ...(range !== "all" && { from: bangkokDay(-Number(range)) }), ...more })}`;
   const here = path({ page: String(page), size: String(SIZE) });
@@ -54,7 +55,7 @@ export default function Page() {
         <div className="sm:w-56"><UrlFind label={t("ค้นหางาน คน ความเห็น หรือเลขที่", "Search work, person, comment or number")} /></div>
         <Choose label={t("ผล", "Result")} value={kind} options={KINDS} onChange={filter("kind")} />
         <Pick className="sm:w-56" label={t("ผู้กด", "Decided by")} value={person ?? "all"} options={[{ id: "all", name: t("ทุกคน", "Everyone") }, ...people(q.data?.people ?? [])]} onChange={filter("person")} />
-        <Pick className="sm:w-56" label={t("ขั้น", "Stage")} value={stage ?? "all"} options={[{ id: "all", name: t("ทุกขั้น", "All stages") }, ...STAGE_SLUGS.map((s) => ({ id: s, name: stageName(s), sub: s }))]} onChange={filter("stage")} />
+        <Pick className="sm:w-56" label={t("ขั้น", "Stage")} value={stage ?? "all"} options={[{ id: "all", name: t("ทุกขั้น", "All stages") }, ...allStages(extra).map((s) => ({ id: s.slug, name: s.name, sub: s.slug }))]} onChange={filter("stage")} />
         <Choose label={t("ช่วงเวลา", "Period")} value={range} options={RANGES} onChange={filter("range")} />
       </div>
       <Load q={q}>{(d) => <div data-paged className={`scroll-mt-4 ${q.isPlaceholderData ? "opacity-60" : ""}`}>

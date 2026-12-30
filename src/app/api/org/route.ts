@@ -1,4 +1,5 @@
-import { effectiveRequirements, STAGE_SLUGS, type Rule } from "@/lib/stages";
+import { effectiveRequirements, type Rule } from "@/lib/stages";
+import { ruleStages } from "@/server/stages";
 import { audit } from "@/server/audit";
 import { requireUser } from "@/server/auth";
 import { deliverIfComplete, notifyGateWaiters } from "@/server/core";
@@ -6,7 +7,7 @@ import { json, sql, tx } from "@/server/db";
 import { body, handle, HttpError } from "@/server/http";
 import { clientNetworkAllowed, validNetworks } from "@/server/network";
 
-const validRule = (r: unknown, roles: Set<string>): r is Rule => Boolean(r && typeof r === "object" && STAGE_SLUGS.includes((r as Rule).stage) && Array.isArray((r as Rule).requirements) && (r as Rule).requirements.length > 0 && (r as Rule).requirements.every((g) => Array.isArray(g) && g.length > 0 && g.every((role) => typeof role === "string" && roles.has(role))));
+const validRule = (r: unknown, roles: Set<string>, stages: Set<string>): r is Rule => Boolean(r && typeof r === "object" && stages.has((r as Rule).stage) && Array.isArray((r as Rule).requirements) && (r as Rule).requirements.length > 0 && (r as Rule).requirements.every((g) => Array.isArray(g) && g.length > 0 && g.every((role) => typeof role === "string" && roles.has(role))));
 const validShape = (b: Record<string, unknown>): boolean => Object.keys(b).every((x) => ["rules", "lockOwner", "lockRoles", "idleMinutes", "confirmPassword", "requireTotp", "allowedNetworks", "auditKeepDays"].includes(x));
 
 export const GET = handle(async () => {
@@ -33,7 +34,8 @@ export const PATCH = handle(async (req) => {
     await q("select id from users where id=$1 for update", [u.id]);
     const [before] = await q<{ rules: Rule[]; lock_owner: boolean; lock_roles: boolean; roles: string[]; role_renames: Record<string, string>; idle_minutes: number | null; confirm_password: boolean; require_totp: boolean; allowed_networks: string[] | null; audit_keep_days: number | null }>("select rules,lock_owner,lock_roles,roles,role_renames,idle_minutes,confirm_password,require_totp,allowed_networks,audit_keep_days from org_settings where id=true for update");
     const rules = b.rules === undefined ? before?.rules ?? [] : b.rules as Rule[];
-    if (!rules.every((rule) => validRule(rule, new Set(before?.roles ?? [])))) throw new HttpError(400, "กฎกลางไม่ถูกต้อง");
+    const stages = await ruleStages(q, null, before?.rules ?? []);
+    if (!rules.every((rule) => validRule(rule, new Set(before?.roles ?? []), stages))) throw new HttpError(400, "กฎกลางไม่ถูกต้อง");
     const allowedNetworks = b.allowedNetworks === undefined ? (Array.isArray(before?.allowed_networks) ? before.allowed_networks : []) : b.allowedNetworks as string[];
     if (allowedNetworks.length && !clientNetworkAllowed(allowedNetworks)) throw new HttpError(409, "ที่อยู่ที่คุณใช้อยู่ไม่อยู่ในรายการ บันทึกแล้วคุณจะเข้าไม่ได้");
     const [actorRow] = await q<{ totp_enabled: boolean }>("select totp_enabled from users where id=$1", [u.id]);

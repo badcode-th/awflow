@@ -5,6 +5,8 @@ export const ROLES = ["PO", "BA", "UX", "Tech Lead", "QA"] as const;
 /** แต่ละกลุ่มต้องผ่านอย่างน้อยหนึ่งบทบาทในกลุ่ม และต้องผ่านครบทุกกลุ่ม */
 export type Requirement = string[];
 export interface Rule { stage: string; requirements: Requirement[] }
+/** ขั้นที่ทีมเพิ่มเองในโปรเจกต์ */
+export interface StageInfo { slug: string; name: string; phase: string | null }
 export type RoleRenames = Record<string, string>;
 
 const NAMES: Record<string, string> = {
@@ -20,7 +22,10 @@ const NAMES: Record<string, string> = {
   "environment-provisioning": t("เตรียมเซิร์ฟเวอร์", "Environment setup"), "deployment-execution": t("ติดตั้งใช้งาน", "Deployment"), "observability-setup": t("ตั้งค่าการติดตาม", "Monitoring setup"),
   "incident-response": t("แผนรับเหตุขัดข้อง", "Incident plan"), "performance-validation": t("ทดสอบประสิทธิภาพ", "Performance tests"), "feedback-optimization": t("ปรับจากผลตอบรับ", "Feedback"),
 };
-export const stageName = (slug: string, fallback?: string) => NAMES[slug] ?? fallback ?? slug;
+export const isBuiltIn = (slug: string) => Object.hasOwn(NAMES, slug);
+/** "security-sign-off" เป็น "Security Sign Off" แบบเดียวกับที่ AI-DLC ตั้งชื่อขั้นที่ไม่ได้ระบุชื่อ */
+const pretty = (slug: string) => slug.split(/[-_]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") || slug;
+export const stageName = (slug: string, fallback?: string) => (isBuiltIn(slug) ? NAMES[slug] : fallback ?? pretty(slug));
 /** ชื่อเรื่องที่รออนุมัติ แยกแผนและ Unit ออกจากตัวขั้น */
 /** ภาษาไทยติดกันได้ แต่ชื่ออังกฤษต้องเว้นวรรค */
 export const join = (lead: string, name: string) => (/^[A-Za-z]/.test(name) ? `${lead} ${name}` : lead + name);
@@ -30,6 +35,16 @@ export const STAGE_SLUGS = Object.keys(NAMES).slice(3);
 /** ช่วงงานตามลำดับของ AI-DLC แต่ละช่วงเริ่มที่ขั้นนี้ */
 const STARTS = [["Ideation", "intent-capture"], ["Inception", "reverse-engineering"], ["Construction", "functional-design"], ["Operation", "deployment-pipeline"]] as const;
 export const PHASES = STARTS.map(([name, first], i) => [name, STAGE_SLUGS.slice(STAGE_SLUGS.indexOf(first), i + 1 < STARTS.length ? STAGE_SLUGS.indexOf(STARTS[i + 1][1]) : undefined)] as const);
+
+/** ขั้นมาตรฐานตามด้วยขั้นที่ทีมเพิ่มเอง */
+export const allStages = (extra: StageInfo[]) => [...STAGE_SLUGS.map((slug) => ({ slug, name: stageName(slug) })), ...extra.filter((s) => !isBuiltIn(s.slug)).map(({ slug, name }) => ({ slug, name }))];
+export function groupStages(extra: StageInfo[]): [name: string, stages: { slug: string; name: string }[]][] {
+  const all = allStages(extra), mine = all.slice(STAGE_SLUGS.length);
+  const phaseOf = new Map(extra.map((s) => [s.slug, PHASES.find(([name]) => name.toLowerCase() === s.phase?.toLowerCase())?.[0]]));
+  const groups = PHASES.map(([name, slugs]): [string, { slug: string; name: string }[]] => [name, [...all.filter((s) => slugs.includes(s.slug)), ...mine.filter((s) => phaseOf.get(s.slug) === name)]]);
+  const other = mine.filter((s) => !phaseOf.get(s.slug));
+  return other.length ? [...groups, [t("อื่น ๆ", "Other"), other]] : groups;
+}
 
 /** ขั้นที่ผลงานหลักคือไฟล์โค้ด ซึ่งไม่ได้ส่งขึ้นเว็บ */
 export const CODE_STAGES = new Set(["code-generation", "build-and-test", "ci-pipeline", "deployment-pipeline"]);
@@ -50,7 +65,7 @@ const rename = resolveRole;
 const renameRequirements = (groups: Requirement[], renames: RoleRenames) => groups.map((group) => group.map((role) => rename(role, renames)));
 
 export function requirementsFor(stage: string, rules: Rule[], renames: RoleRenames = {}): Requirement[] {
-  return renameRequirements(rules.find((r) => r.stage === stage)?.requirements ?? DEFAULTS[stage] ?? TL, renames);
+  return renameRequirements(rules.find((r) => r.stage === stage)?.requirements ?? (Object.hasOwn(DEFAULTS, stage) ? DEFAULTS[stage] : TL), renames);
 }
 
 /** Apply the organisation floor to a project's groups. Demo projects opt out. */

@@ -9,7 +9,8 @@ import { Pick } from "@/components/pick";
 import { RuleForm } from "@/components/rule-form";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, post } from "@/lib/api";
-import { requirementsFor, STAGE_SLUGS, stageName, type Rule } from "@/lib/stages";
+import { allStages, requirementsFor, stageName, type Rule } from "@/lib/stages";
+import { useStages } from "@/lib/use-stages";
 import type { RuleSet } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
@@ -19,7 +20,7 @@ type Open = { id: string | null; name: string; rules: Rule[]; stage?: string };
 
 /** ชุดกฎที่ตั้งครั้งเดียวแล้วให้แต่ละโปรเจกต์เลือกใช้ ย้ายไปที่อื่นเป็นไฟล์ได้ */
 export function RuleSets() {
-  const q = useSets(), qc = useQueryClient(), file = useRef<HTMLInputElement>(null);
+  const q = useSets(), qc = useQueryClient(), stages = allStages(useStages()), file = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const act = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onError: (e) => { toast.error(e.message); }, onSuccess: () => { setOpen(null); toast.success(t("บันทึกแล้ว", "Saved")); }, onSettled: () => qc.invalidateQueries({ queryKey: ["rule-sets"] }) });
   const read = async (f: File | undefined) => {
@@ -37,13 +38,13 @@ export function RuleSets() {
           <a href={`/api/rule-sets/${x.id}/export`} download className="flex min-h-11 items-center px-3 underline underline-offset-3">{t("ดาวน์โหลด", "Download")}</a>
           <TextButton aria-label={t(`ลบ ${x.name}`, `Delete ${x.name}`)} disabled={act.isPending} onClick={() => { if (confirm(t(`ลบชุดกฎ ${x.name}? โปรเจกต์ที่ใช้ไปแล้วไม่เปลี่ยน`, `Delete the rule set ${x.name}? Projects that already used it do not change`))) act.mutate(() => api(`/rule-sets/${x.id}`, { method: "DELETE" })); }}>{t("ลบ", "Delete")}</TextButton></Line>)}</Paged></>}</Load>
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
-        {open?.stage ? <RuleForm key={open.stage} stage={open.stage} groups={open.rules.find((r) => r.stage === open.stage)?.requirements ?? requirementsFor(open.stage, [])} busy={false}
+        {open?.stage ? <RuleForm key={open.stage} stage={open.stage} name={stages.find((s) => s.slug === open.stage)?.name} groups={open.rules.find((r) => r.stage === open.stage)?.requirements ?? requirementsFor(open.stage, [])} busy={false}
           onSave={(requirements) => setOpen({ ...open, stage: undefined, rules: [...open.rules.filter((r) => r.stage !== open.stage), { stage: open.stage!, requirements }] })} />
           : open && <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); const body = { name: open.name, rules: open.rules }; act.mutate(() => (open.id ? api(`/rule-sets/${open.id}`, { method: "PATCH", body }) : post("/rule-sets", body))); }}>
             <DialogHeader><DialogTitle>{open.id ? t("แก้ชุดกฎ", "Edit rule set") : t("เพิ่มชุดกฎ", "Add rule set")}</DialogTitle><DialogDescription className="text-base">{t("ขั้นที่ไม่กำหนดใช้กฎเดิมของแต่ละโปรเจกต์", "Stages you do not set keep each project's own rules")}</DialogDescription></DialogHeader>
             <Field name="set-name" label={t("ชื่อชุดกฎ", "Rule set name")} maxLength={80} value={open.name} onChange={(e) => setOpen({ ...open, name: e.target.value })} />
-            <div>{open.rules.map((r) => <Line key={r.stage} main={<Two top={stageName(r.stage)} sub={say(r.requirements)} />}><TextButton type="button" onClick={() => setOpen({ ...open, stage: r.stage })}>{t("แก้", "Edit")}</TextButton><TextButton type="button" onClick={() => setOpen({ ...open, rules: open.rules.filter((x) => x !== r) })}>{t("เอาออก", "Remove")}</TextButton></Line>)}</div>
-            {open.rules.length < STAGE_SLUGS.length && <Pick label={t("เพิ่มขั้น", "Add a stage")} placeholder={t("เลือกขั้น", "Choose a stage")} value={null} options={STAGE_SLUGS.filter((s) => !open.rules.some((r) => r.stage === s)).map((s) => ({ id: s, name: stageName(s), sub: s }))} onChange={(stage) => setOpen({ ...open, stage })} />}
+            <div>{open.rules.map((r) => <Line key={r.stage} main={<Two top={stageName(r.stage, stages.find((s) => s.slug === r.stage)?.name)} sub={say(r.requirements)} />}><TextButton type="button" onClick={() => setOpen({ ...open, stage: r.stage })}>{t("แก้", "Edit")}</TextButton><TextButton type="button" onClick={() => setOpen({ ...open, rules: open.rules.filter((x) => x !== r) })}>{t("เอาออก", "Remove")}</TextButton></Line>)}</div>
+            {stages.some((s) => !open.rules.some((r) => r.stage === s.slug)) && <Pick label={t("เพิ่มขั้น", "Add a stage")} placeholder={t("เลือกขั้น", "Choose a stage")} value={null} options={stages.filter((s) => !open.rules.some((r) => r.stage === s.slug)).map((s) => ({ id: s.slug, name: s.name, sub: s.slug }))} onChange={(stage) => setOpen({ ...open, stage })} />}
             <BigButton type="submit" disabled={act.isPending || !open.name.trim() || !open.rules.length}>{t("บันทึก", "Save")}</BigButton></form>}
       </DialogContent></Dialog></Panel>
   );

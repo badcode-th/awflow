@@ -1,13 +1,13 @@
 import type { Rule } from "@/lib/stages";
-import { effectiveRequirements, STAGE_SLUGS } from "@/lib/stages";
+import { effectiveRequirements } from "@/lib/stages";
 import type { User } from "./auth";
 import { audit } from "./audit";
 import { json, type Sql } from "./db";
 import { HttpError } from "./http";
 import { deliverIfComplete, notifyGateWaiters } from "./core";
 
-export const validRule = (rule: unknown, roles: Set<string>): rule is Rule => Boolean(
-  rule && typeof rule === "object" && STAGE_SLUGS.includes((rule as Rule).stage) &&
+export const validRule = (rule: unknown, roles: Set<string>, stages: Set<string>): rule is Rule => Boolean(
+  rule && typeof rule === "object" && stages.has((rule as Rule).stage) &&
   Array.isArray((rule as Rule).requirements) && (rule as Rule).requirements.length > 0 &&
   (rule as Rule).requirements.every((group) => Array.isArray(group) && group.length > 0 && group.every((role) => typeof role === "string" && roles.has(role))),
 );
@@ -40,7 +40,7 @@ export async function recheckProjectGates(q: Sql, projectId: string) {
   for (const gate of gates) { await deliverIfComplete(q, gate.id); await notifyGateWaiters(q, gate.id); }
 }
 
-export function requireValidRule(rule: unknown, roles: Set<string>) {
-  if (!validRule(rule, roles)) throw new HttpError(400, "ทุกขั้นต้องมีผู้อนุมัติอย่างน้อยหนึ่งบทบาท");
+export function requireValidRule(rule: unknown, roles: Set<string>, stages: Set<string>) {
+  if (!validRule(rule, roles, stages)) throw new HttpError(400, "ทุกขั้นต้องมีผู้อนุมัติอย่างน้อยหนึ่งบทบาท");
   return rule;
 }
