@@ -1,5 +1,5 @@
 import type { Requirement, Rule, StageInfo } from "./stages";
-import type { SnapshotEvent, SnapshotQuestionItem, WorkSnapshot } from "../../packages/connector/src/protocol";
+import type { SnapshotCommit, SnapshotEvent, SnapshotPush, SnapshotQuestionItem, SnapshotRepo, WorkSnapshot } from "../../packages/connector/src/protocol";
 
 /** username แยกคนที่ชื่อซ้ำกัน */
 export interface Person { id: string; name: string; username: string }
@@ -52,13 +52,22 @@ export interface WorkItem {
   stage: string | null; lastActivity: string | null; owner: string | null; responsible: string | null; questions: number; question: QuestionItem | null; gate: GateItem | null; machine: string | null; updatedAt: string;
 }
 export interface WorkEvent extends Omit<SnapshotEvent, "at"> { at: string | null; source: "aidlc" | "connector"; machine: string | null }
+export type RepoItem = SnapshotRepo;
+/** url เป็น null เมื่อยังไม่ push หรือไม่รู้ที่อยู่เว็บของ repo */
+export interface CommitItem extends SnapshotCommit { url: string | null }
+export interface WorkPush extends Omit<SnapshotPush, "sha" | "commits"> { repoUrl: string | null; host: SnapshotRepo["host"]; url: string | null; findUrl: string | null; commits: (SnapshotPush["commits"][number] & { url: string | null })[] }
+export interface WorkRequest { repo: string; host: SnapshotRepo["host"]; number: number; branch: string | null; merged: boolean; url: string | null }
 export interface WorkDetail extends WorkItem {
-  units: Required<WorkSnapshot["units"][number]>[]; trace: WorkSnapshot["trace"];
+  units: (Omit<WorkSnapshot["units"][number], "commits"> & { commits: CommitItem[] })[];
+  /** null เมื่อตัวเชื่อมไม่ได้ส่งข้อมูล Git มา */
+  pushes: WorkPush[] | null; requests: WorkRequest[]; trace: WorkSnapshot["trace"];
   description: string | null; scope: string | null; phases: WorkSnapshot["phases"]; docs: DocRef[]; openQuestions: string[]; issues: string[];
   decisions: { serial: number; stage: string; name: string; behalf: string | null; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; at: string }[];
   events: WorkEvent[];
 }
-export interface ProjectItem { id: string; name: string; demo: boolean; isAdmin: boolean; works: WorkItem[] }
+export interface ProjectItem { id: string; name: string; demo: boolean; isAdmin: boolean; works: WorkItem[];
+  /** null เมื่อยังไม่มีเครื่องไหนส่งรายการ repo มา */
+  repos: RepoItem[] | null }
 export interface Overview { gates: GateItem[]; works: WorkItem[]; chart: { day: string; approve: number; change: number }[]; waiting: RoleWait[] }
 /** เวลาที่เรื่องรอแต่ละบทบาทใน 30 วันล่าสุด */
 export interface RoleWait { role: string; open: number; oldest: string | null; done: number; medianHours: number | null }

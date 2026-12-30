@@ -60,7 +60,7 @@ export class Runner {
     try {
       const wikiPayload = sendWiki && wiki ? wikiBatch(wiki, this.wikiNeed) : undefined;
       const imagePayload = sendImages && images ? await imageBatch(this.d.root, images, this.imageNeed) : undefined;
-      const res = await this.d.sync({ aidlcVersion: scan.aidlcVersion, ...(this.d.build ? { build: this.d.build } : {}), stages: scan.stages, plan: scan.plan, works: hash === this.lastHash ? null : scan.works, events, ...(wikiPayload ? { wiki: wikiPayload } : {}), ...(imagePayload ? { images: imagePayload } : {}) });
+      const res = await this.d.sync({ aidlcVersion: scan.aidlcVersion, ...(this.d.build ? { build: this.d.build } : {}), stages: scan.stages, plan: scan.plan, repos: scan.repos, works: hash === this.lastHash ? null : scan.works, events, ...(wikiPayload ? { wiki: wikiPayload } : {}), ...(imagePayload ? { images: imagePayload } : {}) });
       this.lastHash = hash;
       if (sendWiki) this.wikiManifest = manifest;
       if (sendWiki) this.wikiNeed = new Set(res.wikiNeed ?? []);

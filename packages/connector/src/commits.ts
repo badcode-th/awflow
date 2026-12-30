@@ -1,16 +1,14 @@
 import { createHash } from "node:crypto";
-import { execFile as execFileCallback } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { promisify } from "node:util";
 import type { RootFs, IntentDetail } from "../../reader/src/index";
 import type { SnapshotCommit, SnapshotUnit } from "./protocol";
 import { redact } from "./redact";
+import { git, tryGit } from "./git";
+import type { LocalRepo } from "./repos";
 
-const execFile = promisify(execFileCallback);
 const MAX_PATHS = 200;
 const MAX_COMMITS = 20;
-const MAX_OUTPUT = 1024 * 1024;
 const MAX_MANIFEST = 1024 * 1024;
 const CACHE_MS = 30_000;
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
@@ -38,41 +36,28 @@ export function validGitPath(value: unknown): value is string {
   return !parts.includes("..");
 }
 
-// GIT_DIR และพวกเดียวกันอาจชี้ไป repo อื่น ส่วน lazy fetch ทำให้ partial clone ติดต่อเซิร์ฟเวอร์เอง
-const gitEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_"))), GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1" } as unknown as NodeJS.ProcessEnv;
-const gitArgs = ["--literal-pathspecs", "--no-pager", "--no-lazy-fetch", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
-
-async function git(root: string, args: string[]): Promise<string> {
-  const result = await execFile("git", [...gitArgs, ...args], {
-    cwd: root,
-    env: gitEnv,
-    shell: false,
-    timeout: 5_000,
-    maxBuffer: MAX_OUTPUT,
-    windowsHide: true,
-    encoding: "utf8",
-  });
-  return result.stdout;
-}
-
 function dateOf(value: string | null): string | null {
   if (!value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function manifestPaths(raw: unknown): string[] {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+/** ไฟล์ของ Unit แยกตาม repo ค่าว่างคือโฟลเดอร์โปรเจกต์ */
+function manifestPaths(raw: unknown): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   const writes = (raw as { writes?: unknown }).writes;
-  if (!Array.isArray(writes)) return [];
-  const out: string[] = [];
+  if (!Array.isArray(writes)) return out;
+  let n = 0;
   for (const write of writes) {
     if (!write || typeof write !== "object" || Array.isArray(write)) continue;
     const row = write as { path?: unknown; repo?: unknown };
-    if (row.repo !== undefined && row.repo !== "") continue;
+    if (row.repo !== undefined && typeof row.repo !== "string") continue;
     if (!validGitPath(row.path)) continue;
-    if (!out.includes(row.path)) out.push(row.path);
-    if (out.length >= MAX_PATHS) break;
+    const repo = !row.repo || row.repo === "." ? "" : row.repo, paths = out.get(repo) ?? [];
+    if (paths.includes(row.path)) continue;
+    out.set(repo, [...paths, row.path]);
+    if (++n >= MAX_PATHS) break;
   }
   return out;
 }
@@ -138,44 +123,55 @@ function copy(values: { commits: SnapshotCommit[]; uncommitted: string[] }) {
   return { commits: values.commits.map((commit) => ({ ...commit, files: [...commit.files] })), uncommitted: [...values.uncommitted] };
 }
 
-async function readUnit(root: string, input: UnitManifestInput): Promise<{ commits: SnapshotCommit[]; uncommitted: string[] }> {
-  const paths = manifestPaths(JSON.parse(input.fingerprint));
-  if (!paths.length || !dateOf(input.startedAt)) return { commits: [], uncommitted: [] };
-  const pathArgs = ["--", ...paths];
-  const since = `--since=${dateOf(input.startedAt)}`;
-  const log = parseLog(await git(root, ["log", "--full-history", "--no-ext-diff", "--no-textconv", "--no-show-signature", since, `--max-count=${MAX_COMMITS}`, "--format=%H%x00%an%x00%aI%x00%s", "--name-only", "-z", ...pathArgs]));
-  const commits = log.map((row) => ({
-    sha: row.sha,
-    subject: redact(row.subject).slice(0, 200),
-    author: redact(row.author.split("@")[0]).slice(0, 200),
-    at: dateOf(row.at)!,
-    files: row.files,
-  })).filter((row) => row.at);
-  const status = parseStatus(await git(root, ["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=all", "-z", ...pathArgs]));
-  return { commits, uncommitted: status };
+async function readUnit(root: string, input: UnitManifestInput, repos: LocalRepo[]): Promise<{ commits: SnapshotCommit[]; uncommitted: string[] }> {
+  const commits: SnapshotCommit[] = [], uncommitted: string[] = [];
+  const since = dateOf(input.startedAt);
+  if (!since) return { commits, uncommitted };
+  for (const [name, paths] of manifestPaths(JSON.parse(input.fingerprint))) {
+    const repo = repos.find((r) => (name ? r.name === name && !r.root : r.root)), dir = name ? repo?.dir : root;
+    if (!dir || (name && repo?.state !== "ok")) continue;
+    const pathArgs = ["--", ...paths];
+    const log = parseLog(await git(dir, ["log", "--full-history", "--no-ext-diff", "--no-textconv", "--no-show-signature", `--since=${since}`, `--max-count=${MAX_COMMITS}`, "--format=%H%x00%an%x00%aI%x00%s", "--name-only", "-z", ...pathArgs]));
+    const local = log.length && repo?.remote ? new Set((await tryGit(dir, ["rev-list", "--max-count=5000", "HEAD", "--not", `--remotes=${repo.remote}`])).split("\n")) : null;
+    commits.push(...log.map((row) => ({
+      sha: row.sha,
+      subject: redact(row.subject).slice(0, 200),
+      author: redact(row.author.split("@")[0]).slice(0, 200),
+      at: dateOf(row.at)!,
+      files: row.files,
+      ...(repo ? { repo: repo.name, pushed: Boolean(local && !local.has(row.sha)) } : {}),
+    })).filter((row) => row.at));
+    const status = parseStatus(await git(dir, ["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=all", "-z", ...pathArgs]));
+    uncommitted.push(...status.map((file) => (name ? `${name}/${file}` : file)));
+  }
+  // เครื่องเว็บรับได้ไม่เกินเท่านี้ต่อ Unit
+  return { commits: commits.sort((a, b) => b.at.localeCompare(a.at)).slice(0, MAX_COMMITS), uncommitted: uncommitted.slice(0, MAX_PATHS) };
 }
 
-export async function collectCommits(root: string, manifests: UnitManifestInput[]): Promise<Map<string, { commits: SnapshotCommit[]; uncommitted: string[] }>> {
+export async function collectCommits(root: string, manifests: UnitManifestInput[], repos: LocalRepo[] = []): Promise<Map<string, { commits: SnapshotCommit[]; uncommitted: string[] }>> {
   const values = new Map<string, { commits: SnapshotCommit[]; uncommitted: string[] }>();
   const inputs = manifests.slice(0, MAX_PATHS);
-  const signature = JSON.stringify({ git: await readGitSignal(root), manifests: inputs.map(({ unit, path: manifestPath, fingerprint, startedAt }) => ({ unit, path: manifestPath, fingerprint, startedAt })) });
-  const old = cache.get(root);
+  if (!inputs.length) return values;
+  const signals = await Promise.all([root, ...repos.filter((r) => !r.root && r.state === "ok").map((r) => r.dir)].map(readGitSignal));
+  const signature = JSON.stringify({ git: signals, repos: repos.map((r) => [r.name, r.dir, r.remote]), manifests: inputs });
+  // หลายงานใช้โฟลเดอร์เดียวกัน จึงจำแยกตามงาน
+  const key = `${root}\0${inputs.map((x) => x.path).join("\0")}`, old = cache.get(key);
   if (old && Date.now() - old.checkedAt < CACHE_MS && old.signature === signature) {
     for (const [unit, value] of old.values) values.set(unit, copy(value));
     return values;
   }
   try {
-    for (const input of inputs) values.set(input.unit, await readUnit(root, input));
+    for (const input of inputs) values.set(input.unit, await readUnit(root, input, repos));
   } catch {
     values.clear();
   }
-  cache.set(root, { checkedAt: Date.now(), signature, values: new Map([...values].map(([unit, value]) => [unit, copy(value)])) });
+  cache.set(key, { checkedAt: Date.now(), signature, values: new Map([...values].map(([unit, value]) => [unit, copy(value)])) });
   return values;
 }
 
 const constructionPart = (value: string) => value.replaceAll("\\", "/").split("/").lastIndexOf("construction");
 
-export async function addCommits(root: string, fs: RootFs, d: IntentDetail, units: SnapshotUnit[]): Promise<SnapshotUnit[]> {
+export async function addCommits(root: string, fs: RootFs, d: IntentDetail, units: SnapshotUnit[], repos: LocalRepo[] = []): Promise<SnapshotUnit[]> {
   const manifests: UnitManifestInput[] = [];
   const startedAt = d.events.map((event) => event.timestamp).filter((at): at is string => Boolean(at)).sort()[0] ?? null;
   for (const unit of units) {
@@ -194,6 +190,6 @@ export async function addCommits(root: string, fs: RootFs, d: IntentDetail, unit
       // A manifest being written or malformed is not allowed to stop sync.
     }
   }
-  const found = await collectCommits(root, manifests);
+  const found = await collectCommits(root, manifests, repos);
   return units.map((unit) => ({ ...unit, ...(found.has(unit.name) ? copy(found.get(unit.name)!) : { commits: [], uncommitted: [] }) }));
 }

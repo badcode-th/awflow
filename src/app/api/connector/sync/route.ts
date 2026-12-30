@@ -6,6 +6,7 @@ import { requireMachine } from "@/server/machine";
 import { scheduleWebhookSend } from "@/server/webhooks";
 import { saveStages } from "@/server/stages";
 import { saveInstalled } from "@/server/plan";
+import { saveRepos } from "@/server/repos";
 import { syncWiki } from "@/server/wiki";
 import { expireAccounts } from "@/server/expiry";
 import { syncImages } from "@/server/images";
@@ -18,6 +19,7 @@ export const POST = handle(async (req): Promise<SyncResponse> => {
   await sql("update machines set aidlc_version=$2,connector_build=$3 where id=$1", [m.id, b.aidlcVersion ?? null, build]);
   await saveStages(sql, m.project_id, b.stages);
   await saveInstalled(sql, m.project_id, m.id, b.stages, b.plan);
+  await saveRepos(sql, m.id, b.repos);
   if (Array.isArray(b.works)) await ingest(m.project_id, m.id, b.works);
   if (Array.isArray(b.events)) await addEvents(m.project_id, m.id, b.events);
   // เอกสารที่รับไม่ได้ต้องไม่ขวางคำสั่งที่รอส่งถึง agent

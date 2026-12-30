@@ -16,6 +16,8 @@ import { roleSettings, rolesFor, usedDelegation } from "./roles";
 import { webhookView } from "./webhooks";
 import { mailStatus } from "./mail";
 import { imagePaths } from "./images";
+import { commitLink, machineRepos, reposOf, workGit } from "./repos";
+import type { RepoWeb } from "@/lib/git-links";
 import { expectedConnectorBuild, outdated } from "./connector-build";
 
 const ONLINE = "coalesce(m.last_seen_at > now() - interval '60 seconds' and m.revoked_at is null, false)";
@@ -61,7 +63,7 @@ function toItem(g: GateJoin, ds: DecisionRow[], user: User): GateItem {
 }
 const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
 
-export function workUnits(value: unknown): WorkDetail["units"] {
+export function workUnits(value: unknown, repos: Map<string, RepoWeb> = new Map()): WorkDetail["units"] {
   if (!Array.isArray(value)) return [];
   return value.filter((unit): unit is Record<string, unknown> => Boolean(unit) && typeof unit === "object" && !Array.isArray(unit)).map((unit) => {
     const safeFile = (file: unknown): file is string => typeof file === "string" && file.length <= 1000 && !file.includes("\0") && !file.startsWith(":") && !/^([/\\]|[a-zA-Z]:[/\\])/.test(file) && !file.replaceAll("\\", "/").split("/").includes("..");
@@ -73,7 +75,7 @@ export function workUnits(value: unknown): WorkDetail["units"] {
         && typeof row.author === "string" && row.author.length <= 200 && !row.author.includes("@")
         && typeof row.at === "string" && !Number.isNaN(new Date(row.at).getTime())
         && Array.isArray(row.files) && row.files.every(safeFile);
-    }).map((commit) => ({ sha: commit.sha as string, subject: redact(commit.subject as string).slice(0, 200), author: commit.author as string, at: new Date(commit.at as string).toISOString(), files: (commit.files as string[]).slice(0, 200) })) : [];
+    }).map((commit) => ({ sha: commit.sha as string, subject: redact(commit.subject as string).slice(0, 200), author: commit.author as string, at: new Date(commit.at as string).toISOString(), files: (commit.files as string[]).slice(0, 200), ...(typeof commit.repo === "string" ? { repo: commit.repo.slice(0, 200), pushed: commit.pushed === true } : {}) })).map((commit) => ({ ...commit, url: commitLink(commit, repos) })) : [];
     const uncommitted = Array.isArray(unit.uncommitted) && unit.uncommitted.length <= 200 && unit.uncommitted.every(safeFile) ? unit.uncommitted : [];
     return { ...unit, commits, uncommitted } as WorkDetail["units"][number];
   });
@@ -131,7 +133,7 @@ function toWorkItem(r: { id: string; project_id: string; project: string; demo: 
     stage: d.currentStage?.slug ?? null, lastActivity: d.lastActivity, owner: d.owner, responsible: r.responsible, questions: d.openQuestions.length, question: null, gate: g, machine: r.machine, updatedAt: iso(r.updated_at)!,
   };
 }
-const WORKS = `select w.id,w.project_id,p.name as project,p.demo,w.data,w.updated_at,m.name as machine,ru.name as responsible from works w join projects p on p.id=w.project_id
+const WORKS = `select w.id,w.project_id,p.name as project,p.demo,w.data,w.updated_at,w.machine_id,m.name as machine,ru.name as responsible from works w join projects p on p.id=w.project_id
   left join members me on me.project_id=p.id and me.user_id=$1 left join users ru on ru.id=w.responsible_id left join machines m on m.id=w.machine_id`;
 
 export async function projects(user: User): Promise<ProjectItem[]> {
@@ -145,7 +147,8 @@ export async function projects(user: User): Promise<ProjectItem[]> {
     const open = questions.filter((x) => x.workId === item.id && !x.closedAt);
     return { ...item, questions: open.length ? open.reduce((n, x) => n + Math.max(1, x.count), 0) : item.questions, question: open[0] ?? null };
   });
-  return ps.map((p) => ({ id: p.id, name: p.name, demo: p.demo, isAdmin: p.is_admin, works: works.filter((w) => w.projectId === p.id) }));
+  const repos = await reposOf(ps.map((p) => p.id));
+  return ps.map((p) => ({ repos: repos.get(p.id) ?? null, id: p.id, name: p.name, demo: p.demo, isAdmin: p.is_admin, works: works.filter((w) => w.projectId === p.id) }));
 }
 
 export async function overview(user: User, projectId: string | null): Promise<Overview> {
@@ -235,10 +238,11 @@ export async function workDetail(user: User, id: string): Promise<WorkDetail> {
   const local = await sql<{ id: string; stage: string | null; kind: string; body: string; at: Date; machine: string | null }>(
     "select e.*, m.name as machine from connector_events e left join machines m on m.id=e.machine_id where e.work_id=$1 order by e.at desc limit 100", [id]);
   const questions = (await questionItems(user)).filter((x) => x.workId === id && !x.closedAt);
+  const repos = await machineRepos(r.machine_id);
   const base = toWorkItem(r, gates.filter((g) => !g.closedAt));
   return {
     ...base, questions: questions.length ? questions.reduce((n, x) => n + Math.max(1, x.count), 0) : base.questions, question: questions[0] ?? null,
-    description: d.description, scope: d.scope, phases: d.phases, docs: d.docs, openQuestions: d.openQuestions, issues: d.issues, units: workUnits(d.units), trace: d.trace ?? [],
+    description: d.description, scope: d.scope, phases: d.phases, docs: d.docs, openQuestions: d.openQuestions, issues: d.issues, units: workUnits(d.units, repos), ...workGit(d, repos), trace: d.trace ?? [],
     decisions: ds.map((x) => ({ serial: x.serial, stage: x.stage, name: x.user_name, behalf: x.behalf_of, roles: x.roles, kind: x.kind, note: x.note, version: x.version, at: iso(x.created_at)! })),
     events: [
       ...d.events.map((e) => ({ id: e.id, at: iso(e.at), type: e.type, stage: e.stage, text: e.text, source: "aidlc" as const, machine: null })),

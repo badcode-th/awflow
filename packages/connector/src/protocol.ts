@@ -78,6 +78,44 @@ export interface SnapshotCommit {
   author: string;
   at: string;
   files: string[];
+  /** ชื่อใน SnapshotRepo ไม่มีเมื่อเป็นตัวเชื่อมรุ่นเก่า */
+  repo?: string;
+  /** commit อยู่บน remote แล้วตามที่ git บนเครื่องรู้ */
+  pushed?: boolean;
+}
+/** repo หนึ่งของโปรเจกต์ web ไม่มีชื่อผู้ใช้หรือรหัสผ่าน */
+export interface SnapshotRepo {
+  name: string;
+  /** ที่อยู่เทียบกับโฟลเดอร์โปรเจกต์ */
+  path: string;
+  /** มีโฟลเดอร์ aidlc/ */
+  docs: boolean;
+  code: boolean;
+  /** missing คืออยู่ในรายการของ AI-DLC แต่ยังไม่ได้ clone บนเครื่องนี้ */
+  state: "ok" | "no-git" | "missing";
+  web: string | null;
+  /** null เมื่อไม่รู้ว่าเป็นเว็บแบบไหน จึงทำลิงก์ได้แค่หน้า repo */
+  host: "github" | "gitlab" | null;
+  branch: string | null;
+}
+/** branch หนึ่งของงานที่ถูก push แล้ว */
+export interface SnapshotPush {
+  repo: string;
+  branch: string;
+  sha: string | null;
+  at: string | null;
+  /** chat คือเห็นผล git push ในแชตของ agent, aidlc คือบันทึกของ AI-DLC, git คือพบ commit ของงานบน remote */
+  source: "chat" | "aidlc" | "git";
+  merged: boolean;
+  commits: { sha: string; subject: string; author: string; at: string }[];
+}
+/** merge request ของ GitLab หรือ pull request ของ GitHub */
+export interface SnapshotRequest {
+  repo: string;
+  number: number;
+  branch: string | null;
+  /** true เมื่อเห็น commit ที่ merge แล้ว นอกนั้นไม่รู้ว่าเปิดหรือปิดอยู่ */
+  merged: boolean;
 }
 export interface SnapshotUnit {
   name: string;
@@ -117,6 +155,9 @@ export interface WorkSnapshot {
   closed: SnapshotClosed[];
   units: SnapshotUnit[];
   trace: SnapshotTrace[];
+  /** ไม่มีเมื่อเป็นตัวเชื่อมรุ่นเก่าหรือเปิดด้วย --no-commits */
+  pushes?: SnapshotPush[];
+  requests?: SnapshotRequest[];
 }
 export interface DeliveryJob {
   id: string;
@@ -167,6 +208,7 @@ export interface SyncRequest {
   stages?: InstalledStage[];
   /** ขั้นที่เปิดใน aidlc/scopes/awflow.md เป็น null เมื่อยังไม่มีไฟล์ */
   plan?: string[] | null;
+  repos?: SnapshotRepo[];
   works: WorkSnapshot[] | null;
   events: ConnectorEvent[];
   wiki?: WikiSync;

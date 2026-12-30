@@ -4,12 +4,14 @@ import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promis
 import { homedir } from "node:os";
 import path from "node:path";
 import { loadStageDefs, RootFs, scanWorkspace, type AuditEvent, type IntentDetail } from "../../reader/src/index";
-import type { InstalledStage, SnapshotClosed, SnapshotDoc, SnapshotGate, SnapshotQuestion, SnapshotQuestionItem, WorkSnapshot } from "./protocol";
+import type { InstalledStage, SnapshotRepo, SnapshotClosed, SnapshotDoc, SnapshotGate, SnapshotQuestion, SnapshotQuestionItem, WorkSnapshot } from "./protocol";
 import { said } from "./chats";
 import { installedStages, readPlan } from "./plan-file";
 import { redact } from "./redact";
 import { buildTrace, buildUnits } from "./units";
 import { addCommits } from "./commits";
+import { collectPushes } from "./pushes";
+import { findRepos, forWeb } from "./repos";
 
 export { redact };
 const MAX_DOC = 512 * 1024;
@@ -66,11 +68,35 @@ export async function readBindings(root: string): Promise<Map<string, Binding>> 
   return out;
 }
 
+/** ทุกแชตที่ผูกกับงานนี้ ไม่ใช่แค่อันล่าสุด */
+async function chatsOf(root: string): Promise<Map<string, string[]>> {
+  const dir = path.join(root, "aidlc", ".aidlc-engine", "sessions"), out = new Map<string, string[]>();
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    const m = /^([0-9a-f-]{36})\.binding\.json$/.exec(name);
+    if (m) try {
+      const b = JSON.parse(await readFile(path.join(dir, name), "utf8")) as { space?: string; intent?: string | null };
+      if (b.space && b.intent) out.set(`${b.space}/${b.intent}`, [...(out.get(`${b.space}/${b.intent}`) ?? []), m[1]]);
+    } catch { /* ไฟล์กำลังถูกเขียน รอบหน้าอ่านใหม่ */ }
+  }
+  return out;
+}
+
+/** ชื่อ repo ที่ AI-DLC บันทึกไว้กับงานใน intents.json */
+async function namedRepos(fs: RootFs, spaces: string[]): Promise<string[]> {
+  const out = new Set<string>();
+  for (const space of spaces) try {
+    const rows = JSON.parse((await fs.readText(`aidlc/spaces/${space}/intents/intents.json`)).text) as { repos?: unknown }[];
+    for (const row of Array.isArray(rows) ? rows : []) if (Array.isArray(row?.repos)) for (const r of row.repos) if (typeof r === "string") out.add(r);
+  } catch { /* ไม่มีรายการหรือกำลังถูกเขียน */ }
+  return [...out].sort();
+}
+
 export interface QuestionRef { id: string; type: string; stage: string | null; unit: string | null; chat: string | null; askedAt: string | null }
 export interface Scan {
   aidlcVersion: string | null;
   stages: InstalledStage[];
   plan: string[] | null;
+  repos: SnapshotRepo[];
   works: WorkSnapshot[];
   sessions: Map<string, string>;
   questionRefs: Map<string, QuestionRef>;
@@ -82,7 +108,8 @@ export async function snapshot(root: string, options: { turns?: TurnStore; commi
   const { snapshot: snap, details } = await scanWorkspace(fs, { preferredHarness: ".claude", cli: null });
   const defs = snap.selectedInstallation ? (await loadStageDefs(fs, snap.selectedInstallation)).defs : [];
   const perUnit = defs.filter((x) => x.phase === "construction" && x.forEach === "unit-of-work").map((x) => x.slug);
-  const bindings = await readBindings(root);
+  const bindings = await readBindings(root), chats = await chatsOf(root);
+  const repos = await findRepos(root, await namedRepos(fs, [...new Set([...details.values()].map((d) => d.space))]));
   const turns = options.turns ?? fileTurnStore();
   const sessions = new Map<string, string>();
   const questionRefs = new Map<string, QuestionRef>();
@@ -108,13 +135,14 @@ export async function snapshot(root: string, options: { turns?: TurnStore; commi
     const builtUnits = await buildUnits(fs, d, perUnit);
     const units = options.commits === false
       ? builtUnits.map(({ commits: _commits, uncommitted: _uncommitted, ...unit }) => unit as typeof builtUnits[number])
-      : await addCommits(root, fs, d, builtUnits);
+      : await addCommits(root, fs, d, builtUnits, repos);
+    const pushed = options.commits === false ? null : await collectPushes(root, d, units, repos, chats.get(key) ?? []);
     const trace = await buildTrace(fs, d);
-    works.push(toWork(d, docs, gates, questions.map(({ question }) => question), ledger.closed, Boolean(session), chat, units, trace));
+    works.push({ ...toWork(d, docs, gates, questions.map(({ question }) => question), ledger.closed, Boolean(session), chat, units, trace), ...pushed });
   }
   const inst = snap.installations.find((i) => i.harnessDir === snap.selectedInstallation);
   const stages = installedStages(defs);
-  return { aidlcVersion: inst?.frameworkVersion ?? null, stages, plan: await readPlan(fs), works, sessions, questionRefs, gateRefs };
+  return { aidlcVersion: inst?.frameworkVersion ?? null, stages, plan: await readPlan(fs), repos: repos.map(forWeb).map((r) => (options.commits === false ? { ...r, web: null, host: null, branch: null } : r)), works, sessions, questionRefs, gateRefs };
 }
 
 async function readDocs(fs: RootFs, d: IntentDetail): Promise<SnapshotDoc[]> {
