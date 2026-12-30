@@ -30,7 +30,7 @@ export function ReadinessCard({ gate: g, reviews }: { gate: GateDetail; reviews:
           {stageName(d.stage)} {d.removed ? <>{d.name} {t("ถูกลบหรือย้าย", "was deleted or moved")}</> : <Link href={docHref(g.workId, d.path)} className={link}>{d.name}</Link>} <Link href={`/gates/${d.gateId}`} className={link}>{t("ฉบับที่อนุมัติ", "Approved version")}</Link></span>)} />}
       </ul>}
       {passed.length > 0 && <p className="text-[15px] text-muted-foreground">{t("ตรวจแล้ว", "Checked:")} {passed.join(", ")}</p>}
-      {missing.length > 0 && <p className="text-[15px] text-muted-foreground">{t("ไม่มีข้อมูลให้ตรวจ", "Nothing to check for:")} {missing.join(", ")}</p>}
+      {missing.length > 0 && <p className="text-[15px] text-muted-foreground">{t("ระบบยังไม่ได้ตรวจเพราะไม่มีข้อมูล อ่านเองก่อนอนุมัติ:", "Not checked, no data. Read these yourself:")} {missing.join(", ")}</p>}
     </section>
   );
 }

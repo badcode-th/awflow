@@ -32,20 +32,28 @@ function Review({ latest }: { latest: GateDetail }) {
   const doc = read.docs.find((d) => d.path === path) ?? read.docs[0];
   const count = (d: GateDetail["docs"][number]) => latest.comments.filter((c) => c.path === d.path && c.sha === d.sha).length;
   const changed = doc?.previous !== null && doc?.previous !== undefined;
+  // ชื่อที่คนอ่านเข้าใจ ใช้หัวข้อแรกของเอกสาร ไม่มีจึงใช้ชื่อไฟล์
+  const title = (d: GateDetail["docs"][number]) => /^#\s+(.+)$/m.exec(d.text)?.[1].replace(`: ${read.work}`, "").trim() || d.name.replace(/\.md$/, "");
+  const state = (d: GateDetail["docs"][number]) => (d.previous === null ? t("เหมือนเดิม", "Unchanged") : d.previous === "" ? t("ใหม่", "New") : t("มีการแก้", "Changed"));
+  const moved = read.hasPrevious ? read.docs.filter((d) => d.previous !== null) : [];
   return (
     <>
       <PageHead back={{ href: "/", label: t("งานของฉัน", "My work") }} title={<>{gateName(latest)} {latest.demo && <DemoTag />}</>}
         sub={<Meta><Link className="text-foreground underline underline-offset-3" href={`/works/${latest.workId}`}>{latest.work}</Link>{latest.owner && <span>{t("เจ้าของงาน", "Owner")}{" "}{latest.owner}</span>}{latest.round > 1 && <span>{t("แก้มาแล้ว", "Revised")}{" "}{latest.round - 1}{" "}{t("รอบ", latest.round === 2 ? "time" : "times")}</span>}</Meta>} />
       <div className="grid items-start gap-5 lg:grid-cols-[180px_minmax(0,1fr)] xl:grid-cols-[180px_minmax(0,1fr)_240px]">
-        <nav aria-label={t("เอกสารในขั้นนี้", "Documents in this stage")}>
+        {read.docs.length > 1 && <label className="grid gap-1 lg:hidden"><span className="text-[15px] text-muted-foreground">{t("เอกสาร", "Document")}</span>
+          <select className="h-11 w-full min-w-0 rounded-md border bg-background px-2 text-base" value={doc?.path} onChange={(e) => { setPath(e.target.value); setPlain(false); }}>{read.docs.map((d) => <option key={d.path} value={d.path}>{title(d)}{read.hasPrevious ? ` (${state(d)})` : ""}</option>)}</select></label>}
+        <nav aria-label={t("เอกสารในขั้นนี้", "Documents in this stage")} className="hidden lg:block">
           <h2 className="sr-only">{t("เอกสาร", "Documents")}</h2>
           <ul className="grid gap-1">{read.docs.map((d) => (
             <li key={d.path}><button type="button" onClick={() => { setPath(d.path); setPlain(false); }} aria-current={d === doc} className={cn("min-h-11 w-full rounded-md px-3 py-2 text-left wrap-anywhere hover:bg-muted", d === doc && "bg-secondary! font-medium")}>
-              {d.name}{count(d) > 0 && <span className="block text-sm font-normal">{count(d)}{" "}{t("ความเห็น", count(d) === 1 ? "comment" : "comments")}</span>}{read.hasPrevious && <span className="block text-sm font-normal text-muted-foreground">{d.previous === null ? t("เหมือนเดิม", "Unchanged") : d.previous === "" ? t("ใหม่", "New") : t("มีการแก้", "Changed")}</span>}
+              {title(d)}{count(d) > 0 && <span className="block text-sm font-normal">{count(d)}{" "}{t("ความเห็น", count(d) === 1 ? "comment" : "comments")}</span>}{read.hasPrevious && <span className="block text-sm font-normal text-muted-foreground">{state(d)}</span>}
             </button></li>
           ))}</ul>
         </nav>
         <Panel className="rounded-md border px-5 py-6 md:px-8 md:py-7">
+          <p className="mb-4 font-medium">{t(`กำลังตัดสินขั้น ${gateName(latest)} ของ ${latest.work} มีเอกสาร ${read.docs.length} ฉบับ`, `You are deciding ${gateName(latest)} for ${latest.work}. Documents: ${read.docs.length}`)}
+            {moved.length > 0 && <span className="block font-normal text-muted-foreground">{t("เปลี่ยนจากรอบก่อน: ", "Changed since last time: ")}{moved.map(title).join(", ")}</span>}</p>
           <ReadinessCard gate={latest} reviews={reviews} />
           {latest.context && <details className="mb-6 border-y"><summary className="min-h-11 cursor-pointer py-2.5">{t("ข้อความจาก agent ตอนที่ถาม", "What the agent said when it asked")}</summary><div className="pb-5"><Doc text={latest.context} /></div></details>}
           {latest.kind !== "plan" && CODE_STAGES.has(latest.stage) && <p className="mb-6 text-wait">{t("ที่นี่มีแค่เอกสารสรุป ดูโค้ดใน merge request ก่อนอนุมัติ", "Only the summary is here. Read the code in the merge request before you approve")}</p>}

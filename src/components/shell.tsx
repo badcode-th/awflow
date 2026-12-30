@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, CircleQuestionMark, FolderOpen, KeyRound, ScrollText, Users, Scale, History, ChevronDown, Languages, LogOut, ShieldCheck, SquareCheckBig, type LucideIcon } from "lucide-react";
+import { CircleQuestionMark, FolderOpen, KeyRound, ChevronDown, Languages, LogOut, SquareCheckBig, type LucideIcon, Settings } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Bell } from "@/components/bell";
 import { Logo } from "@/components/logo";
@@ -11,7 +11,7 @@ import { useUrl } from "@/components/paged";
 import { Pick } from "@/components/pick";
 import { TwoStep } from "@/components/two-step";
 import {
-  Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem,
+  Sidebar, SidebarContent, SidebarGroup, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem,
   SidebarProvider, SidebarTrigger, useSidebar,
 } from "@/components/ui/sidebar";
 import { api, post } from "@/lib/api";
@@ -44,7 +44,7 @@ function Frame({ me, children }: { me: ShellMe; children: React.ReactNode }) {
   return (
     <ProjectContext value={{ project, keep: (xs) => (project ? xs.filter((x) => x.projectId === project) : xs) }}>
       <SidebarProvider>
-        <Menu system={me.isAdmin} auditor={me.isAuditor} settings={(adminOf.find((p) => p.id === project) ?? adminOf[0])?.id ?? null} />
+        <Menu system={me.isAdmin} auditor={me.isAuditor} settings={adminOf.length > 0} />
         <SidebarInset className="min-w-0">
           <header className="flex items-center gap-3 border-b px-3 py-1 md:px-6">
             <SidebarTrigger className="size-11 md:hidden" aria-label={t("เปิดเมนู", "Open menu")} />
@@ -57,6 +57,7 @@ function Frame({ me, children }: { me: ShellMe; children: React.ReactNode }) {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-44">
                 <DropdownMenuItem className="min-h-10 text-base" render={<Link href="/account" />}><KeyRound />{t("บัญชีของฉัน", "My account")}</DropdownMenuItem>
+                <DropdownMenuItem className="min-h-10 text-base" render={<Link href="/guide" />}><CircleQuestionMark />{t("คู่มือ", "Guide")}</DropdownMenuItem>
                 <DropdownMenuItem className="min-h-10 text-base" onClick={switchLang}><Languages />{lang() === "th" ? "English" : "ไทย"}</DropdownMenuItem>
                 <DropdownMenuItem className="min-h-10 text-base" onClick={async () => { await post("/auth/logout"); router.replace("/login"); router.refresh(); }}><LogOut />{t("ออกจากระบบ", "Sign out")}</DropdownMenuItem>
               </DropdownMenuContent>
@@ -69,34 +70,29 @@ function Frame({ me, children }: { me: ShellMe; children: React.ReactNode }) {
   );
 }
 
-function Menu({ settings, system, auditor }: { settings: string | null; system: boolean; auditor: boolean }) {
+function Menu({ settings, system, auditor }: { settings: boolean; system: boolean; auditor: boolean }) {
   const { keep } = useProject();
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => api<GateItem[]>("/inbox") });
   const asked = useQuery({ queryKey: ["questions"], queryFn: () => api<QuestionItem[]>("/questions") });
   const status = useQuery({ queryKey: ["status"], queryFn: () => api<StatusView>("/status") });
-  const mine = keep(inbox.data ?? []).filter((g) => g.mine).length + keep(asked.data ?? []).filter(toAnswer).length;
+  const mine = keep(inbox.data ?? []).filter((g) => g.mine).length + keep(asked.data ?? []).filter(toAnswer).length + keep(status.data?.stuck ?? []).length;
   return (
     <Sidebar>
       <SidebarHeader className="px-4 pt-4 pb-1"><Link href="/" className="flex min-h-11 items-center px-2"><Logo /></Link></SidebarHeader>
       <SidebarContent>
-        <Group items={[["/", t("งานของฉัน", "My work"), SquareCheckBig, mine], ["/projects", t("โปรเจกต์", "Projects"), FolderOpen], ["/history", t("ประวัติ", "History"), History], ["/guide", t("คู่มือ", "Guide"), CircleQuestionMark]]} />
-        {(settings || system || auditor) && <Group label={auditor ? t("ตรวจสอบ", "Audit") : t("ผู้ดูแล", "Admin")} items={[
-          ...(settings ? [["/status", t("สถานะระบบ", "System status"), Activity, status.data?.stuck.length], [`/settings/${settings}`, t("สิทธิ์และเครื่อง", "Access and machines"), ShieldCheck]] satisfies Item[] : []),
-          ...(system ? [["/people", t("บัญชีผู้ใช้", "Accounts"), Users], ["/org", t("กฎกลาง", "Organisation rules"), Scale]] satisfies Item[] : []),
-          ...(system || auditor ? [["/audit", t("บันทึกตรวจสอบ", "Audit log"), ScrollText]] satisfies Item[] : []),
-        ]} />}
+        <Group items={[["/", t("งานของฉัน", "My work"), SquareCheckBig, mine], ["/projects", t("โปรเจกต์", "Projects"), FolderOpen],
+          ...(settings || system || auditor ? [["/settings", t("ตั้งค่า", "Settings"), Settings] satisfies Item] : [])]} />
       </SidebarContent>
     </Sidebar>
   );
 }
 type Item = [href: string, text: string, icon: LucideIcon, count?: number];
-function Group({ label, items }: { label?: string; items: Item[] }) {
+function Group({ items }: { items: Item[] }) {
   const path = usePathname();
   const { setOpenMobile } = useSidebar();
-  const under: Record<string, string[]> = { "/": ["/gates", "/questions"], "/projects": ["/works", "/docs"] };
+  const under: Record<string, string[]> = { "/": ["/gates", "/questions"], "/projects": ["/works", "/docs", "/history"], "/settings": ["/people", "/org", "/audit"] };
   return (
     <SidebarGroup className="px-3 py-1">
-      {label && <SidebarGroupLabel className="mt-3 text-[13px]">{label}</SidebarGroupLabel>}
       <SidebarMenu>
         {items.map(([href, text, Icon, count]) => (
           <SidebarMenuItem key={href}>

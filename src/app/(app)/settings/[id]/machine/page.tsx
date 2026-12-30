@@ -32,7 +32,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const [message, setMessage] = useState<Message | null>(null), [copied, setCopied] = useState<boolean | null>(null), [change, setChange] = useState(false), [busy, setBusy] = useState(false), [now, setNow] = useState(0);
   useEffect(() => { const x = setInterval(() => setNow(Date.now()), 5_000); return () => clearInterval(x); }, []);
   const agent: Agent = url.get("agent") === "codex" ? "codex" : "claude", machineId = url.get("machine"), a = AGENTS[agent];
-  const back = { href: `/settings/${id}?tab=machines`, label: t("สิทธิ์และเครื่อง", "Access and machines") };
+  const back = { href: `/settings/${id}?tab=machines`, label: t("ตั้งค่าโปรเจกต์", "Project settings") };
   return <Load q={q}>{(p) => {
     if (p.demo) return <Empty title={t("โปรเจกต์ตัวอย่างไม่ใช้เครื่องจริง", "The sample project does not use real machines")} />;
     const members = p.members.filter((m) => !m.disabled), find = (x?: string | null) => members.find((m) => m.id === x)?.id;

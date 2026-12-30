@@ -18,7 +18,7 @@ export default function Page() {
   const me = useMe(), { project } = useProject(), [url] = useUrl(), find = url.get("q") ?? "";
   return (
     <>
-      <PageHead title={t("โปรเจกต์", "Projects")} action={me.data?.isAdmin && <LinkButton href="/projects/new">{t("เพิ่มโปรเจกต์", "Add project")}</LinkButton>} />
+      <PageHead title={t("โปรเจกต์", "Projects")} action={<div className="flex flex-wrap gap-2"><LinkButton variant="outline" href="/history">{t("ประวัติการอนุมัติ", "Approval history")}</LinkButton>{me.data?.isAdmin && <LinkButton href="/projects/new">{t("เพิ่มโปรเจกต์", "Add project")}</LinkButton>}</div>} />
       <Load q={q}>{(all) => {
         if (!all.length) return <FirstRun />;
         const ps = all.filter((p) => !project || p.id === project).map((p) => ({ ...p, shown: matches(p.name, find) ? p.works : p.works.filter((w) => matches(`${p.name} ${w.label}`, find)) })).filter((p) => matches(p.name, find) || p.shown.length);
@@ -31,7 +31,7 @@ export default function Page() {
                 <div className="flex flex-wrap items-center gap-3">
                   <h2 className="text-lg font-semibold"><Link href={`/projects/${p.id}`} className="hover:underline">{p.name}</Link></h2>{p.demo && <DemoTag />}
                   <Link href={`/docs/${p.id}`} className="ml-auto text-[15px] underline underline-offset-3">{t("เอกสาร", "Documents")}</Link>
-                  {p.isAdmin && <Link href={`/settings/${p.id}`} className="text-[15px] underline underline-offset-3">{t("สิทธิ์และเครื่อง", "Access and machines")}</Link>}
+                  {p.isAdmin && <Link href={`/settings/${p.id}`} className="text-[15px] underline underline-offset-3">{t("ตั้งค่าโปรเจกต์", "Project settings")}</Link>}
                 </div>
                 <RepoLine id={p.id} repos={p.repos} />
                 {!p.works.length && <p className="mt-2 text-muted-foreground">{t("ยังไม่มีงาน", "No work yet")}{p.isAdmin && !p.demo && <> <Link href={`/settings/${p.id}/machine`} className="text-foreground underline underline-offset-3">{t("เพิ่มเครื่องและตั้งค่า agent", "Add a machine and set up the agent")}</Link></>}</p>}

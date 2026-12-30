@@ -32,6 +32,13 @@ export const POST = handle(async () => {
       ],
     }];
   }
+  // วันที่ในชุดตัวอย่างตายตัว เลื่อนมาเป็นวันนี้ จะได้ไม่ดูเป็นงานค้าง
+  const recent = new Date(Date.now() - 2 * 3_600_000).toISOString();
+  for (const w of works) {
+    w.lastActivity = recent;
+    for (const g of w.gates) if (g.key === "demo") g.openedAt = recent;
+    for (const x of w.questions) if (x.key === "demo-question") x.askedAt = recent;
+  }
   const id = newId();
   await tx(async (q) => {
     const roles = (await roleSettings(q)).roles;

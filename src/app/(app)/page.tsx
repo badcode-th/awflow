@@ -5,6 +5,7 @@ import { FirstRun } from "@/components/first-run";
 import { GateRow } from "@/components/gate-list";
 import { Paged, UrlFind, useUrl } from "@/components/paged";
 import { QuestionRow } from "@/components/question-list";
+import { Stuck } from "@/components/stuck";
 import { useProject } from "@/components/shell";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
@@ -34,6 +35,7 @@ export default function Page() {
       return (
         <>
           <PageHead title={waiting ? t(`มี ${waiting} เรื่องรอคุณ`, `${waiting} waiting for you`) : t("ไม่มีเรื่องรอคุณ", "Nothing is waiting for you")} />
+          <Stuck />
           {!all.length && bare && <div className="grid justify-items-start gap-3"><p className="text-muted-foreground">{t(`${bare.name} ยังไม่มีเครื่องส่งงานเข้ามา`, `No machine has sent work to ${bare.name} yet`)}</p><LinkButton href={`/settings/${bare.id}/machine`}>{t("เพิ่มเครื่อง", "Add machine")}</LinkButton></div>}
           {(all.length > 8 || find) && <UrlFind label={t("ค้นหางาน ขั้น หรือโปรเจกต์", "Search work, stage or project")} />}
           {find && !shown.length && <Empty title={t("ไม่พบรายการที่ค้นหา", "Nothing found")} />}

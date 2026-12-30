@@ -21,6 +21,6 @@ export function RuleForm({ stage, name, groups, busy, onSave, onClear }: { stage
   return <><DialogHeader><DialogTitle>{t("ผู้อนุมัติขั้น", "Approvers for")}{" "}{stageName(stage, name)}</DialogTitle><DialogDescription className="text-base">{t("เรื่องที่รออยู่และยังไม่มีใครกดจะใช้กฎใหม่ทันที", "Applies at once to items nobody has decided yet")}</DialogDescription></DialogHeader>
     {gs.map((g, i) => <Checks key={i} legend={gs.length > 1 ? t(`กลุ่มที่ ${i + 1} ต้องมีหนึ่งคนจาก`, `Group ${i + 1}, one person from`) : t("ใครอนุมัติได้ คนใดคนหนึ่งก็พอ", "Who can approve. Any one of them is enough")} value={g} onChange={(v) => setGs(gs.map((x, j) => (j === i ? v : x)))} />)}
     {gs.length < 3 && <BigButton variant="outline" onClick={() => setGs([...gs, []])}>{t("ต้องให้อีกฝ่ายผ่านด้วย", "Another group must approve too")}</BigButton>}
-    {full.length > 0 && <p aria-live="polite">{t("ผ่านเมื่อ", "Passes when")} <span className="font-medium">{sayRule(full)}</span> {t("กด Approve", full.length === 1 && full[0].length === 1 ? "approves" : "approve")}</p>}
+    {full.length > 0 && <p aria-live="polite">{t("ผ่านเมื่อ", "Passes when")} <span className="font-medium">{sayRule(full)}</span> {t("กดอนุมัติ", full.length === 1 && full[0].length === 1 ? "approves" : "approve")}</p>}
     <BigButton disabled={busy || !full.length} onClick={() => onSave(full)}>{t("บันทึก", "Save")}</BigButton>{onClear && <BigButton variant="outline" disabled={busy} onClick={onClear}>{t("เอาออกจากกฎกลาง", "Remove from organisation rules")}</BigButton>}</>;
 }

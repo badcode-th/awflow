@@ -33,7 +33,7 @@ export function WorkLoop({ w }: { w: WorkDetail }) {
     <div className="grid gap-12">
       {here >= 0 && <Panel>
         <h2 className="text-lg font-semibold">{t("วงของขั้นนี้:", "This stage:")}{" "}{stageName(plan[here].slug, plan[here].name)}</h2>
-        <p className="mb-5 text-muted-foreground">{t("วนจนกว่าคนจะกด Approve แล้วจึงไปขั้นถัดไป", "Repeats until someone approves, then moves on")}</p>
+        <p className="mb-5 text-muted-foreground">{t("วนจนกว่าคนจะกดอนุมัติ แล้วจึงไปขั้นถัดไป", "Repeats until someone approves, then moves on")}</p>
         <div className="flex flex-col items-center gap-3 lg:flex-row lg:gap-5">
           {prev && <><Side top={t("ผ่านมาแล้ว", "Finished")} name={stageName(prev.slug, prev.name)} /><Way /></>}
           <Loop label={t(`รอบ ${rounds.length + 1} ตอนนี้อยู่ที่${STEPS[step].label}`, `Round ${rounds.length + 1}, now at: ${STEPS[step].label}`)} nodes={STEPS} current={step} urgent={!!w.gate?.mine || (!w.gate && w.questions > 0)}
@@ -41,7 +41,7 @@ export function WorkLoop({ w }: { w: WorkDetail }) {
             <p className="text-2xl font-semibold">{t("รอบ", "Round")}{" "}{rounds.length + 1}</p>
             <p className="text-[15px] leading-snug">{w.gate ? gateLabel(w.gate).text : w.questions ? t("agent รอคำตอบในแชต", "The agent is waiting for an answer in the chat") : t("agent กำลังทำ", "The agent is working")}</p>
           </Loop>
-          <Way text="Approve" /><Side top={t("ขั้นถัดไป", "Next stage")} name={next ? stageName(next.slug, next.name) : t("จบงาน", "End")} />
+          <Way text={t("อนุมัติ", "Approve")} /><Side top={t("ขั้นถัดไป", "Next stage")} name={next ? stageName(next.slug, next.name) : t("จบงาน", "End")} />
         </div>
         {rounds.length > 0 && <ol className="mt-6 max-w-3xl divide-y border-y">{rounds.map((r, i) => (
           <li key={r.id} className="py-2.5"><p><span className="font-medium">{t("รอบ", "Round")}{" "}{i + 1}{" "}{t("ถูกขอแก้ไข", "had changes requested")}</span> <span className="text-muted-foreground">{fmtAt(r.at)}</span></p>{r.text && <p className="line-clamp-4 wrap-anywhere">{reason(r.text)}</p>}</li>

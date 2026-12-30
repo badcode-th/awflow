@@ -19,15 +19,17 @@ import { toAnswer } from "@/lib/questions";
 import type { WorkDetail } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
-const TABS = [["stages", t("เอกสาร", "Documents")], ["loop", t("วงรอบ", "Loop")], ["units", t("Unit", "Units")], ["git", t("งานที่ push", "Pushed work")], ["trace", t("ข้อกำหนด", "Requirements")], ["log", t("บันทึก", "Log")]] as const;
+const TABS = [["stages", t("เอกสาร", "Documents")], ["progress", t("ความคืบหน้า", "Progress")], ["log", t("บันทึก", "Log")]] as const;
+/** ที่อยู่แท็บเดิม ลิงก์ที่ส่งกันไว้ยังพามาถูกที่ */
+const OLD = ["loop", "units", "git", "trace"] as const;
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const q = useQuery({ queryKey: ["work", id], queryFn: () => api<WorkDetail>(`/works/${id}`) });
-  const [chosen, setTab] = useTab(TABS.map(([k]) => k)), [url] = useUrl(), doc = url.get("doc");
+  const [chosen, setTab] = useTab([...TABS.map(([k]) => k), ...OLD]), [url] = useUrl(), doc = url.get("doc");
   return (
     <Load q={q}>{(w) => {
-      const tabs = TABS.filter(([k]) => (k !== "units" || w.units.length) && (k !== "trace" || w.trace.length)), tab = tabs.some(([k]) => k === chosen) ? chosen : "stages";
+      const tab = OLD.some((k) => k === chosen) ? "progress" : chosen;
       return <>
         <PageHead title={<>{w.label} {w.demo && <DemoTag />}</>} back={{ href: `/projects/${w.projectId}`, label: w.project }}
           sub={<Meta><span>{t("ผ่าน", "Done")}{" "}{w.completed}{" "}{t("จาก", "of")}{" "}{w.planned}{" "}{t("ขั้น", "stages")}</span>{w.owner && <span>{t("เจ้าของงาน", "Owner")}{" "}{w.owner}</span>}{w.responsible && <span>{t("คนดูแล", "Responsible")}{" "}{w.responsible}</span>}<span>{t("ล่าสุด", "Last update")}{" "}{fmtAt(w.lastActivity)}</span><OpenRequests w={w} /></Meta>}
@@ -37,12 +39,19 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
             <ul>{w.openQuestions.slice(0, 5).map((x, i) => <li key={i} className="line-clamp-3 whitespace-pre-line">{x}</li>)}</ul>
             <p className="mt-1 text-[15px]">{t("ข้อนี้ตอบจากเว็บไม่ได้ ให้เจ้าของงานตอบในแชต", "This one cannot be answered here. Ask the owner to answer in the chat")}</p></section>
         )}
-        <Tabs label={t("มุมมองของงาน", "Work views")} value={tab} onChange={setTab} tabs={tabs} />
-        {tab === "stages" ? doc ? <WorkDoc w={w} path={doc} /> : <WorkStages w={w} /> : tab === "loop" ? <WorkLoop w={w} /> : tab === "units" ? <WorkUnits units={w.units} /> : tab === "git" ? <WorkGit w={w} /> : tab === "trace" ? <WorkTrace rows={w.trace} units={w.units} /> : <WorkLog w={w} />}
+        <Tabs label={t("มุมมองของงาน", "Work views")} value={tab} onChange={setTab} tabs={TABS} />
+        {tab === "stages" ? doc ? <WorkDoc w={w} path={doc} /> : <WorkStages w={w} /> : tab === "log" ? <WorkLog w={w} /> : <div className="grid gap-10">
+          <Section title={t("วงรอบ", "Loop")}><WorkLoop w={w} /></Section>
+          {w.units.length > 0 && <Section title={t("Unit", "Units")}><WorkUnits units={w.units} /></Section>}
+          <Section title={t("งานที่ push", "Pushed work")}><WorkGit w={w} /></Section>
+          {w.trace.length > 0 && <Section title={t("ข้อกำหนด", "Requirements")}><WorkTrace rows={w.trace} units={w.units} /></Section>}
+        </div>}
       </>;
     }}</Load>
   );
 }
+
+const Section = ({ title, children }: { title: string; children: React.ReactNode }) => <section className="min-w-0"><h2 className="mb-3 border-b pb-2 text-lg font-semibold">{title}</h2>{children}</section>;
 
 /** อันเดียวเปิดได้เลย หลายอันไปดูรวมในแท็บ */
 function OpenRequests({ w }: { w: WorkDetail }) {

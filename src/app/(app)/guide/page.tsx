@@ -38,9 +38,9 @@ function usePlaces() {
   const me = useMe().data, { project } = useProject();
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
   const mine = (projects.data ?? []).filter((p) => p.isAdmin), p = mine.find((x) => x.id === project) ?? mine.find((x) => !x.demo) ?? mine[0];
-  return { settings: (tab?: string) => p ? `/settings/${p.id}${tab ? `?tab=${tab}` : ""}` : null, addMachine: p && !p.demo ? `/settings/${p.id}/machine` : null, status: p ? "/status" : null, system: (path: string) => me?.isAdmin ? path : null, audit: me?.isAdmin || me?.isAuditor ? "/audit" : null };
+  return { settings: (tab?: string) => p ? `/settings/${p.id}${tab ? `?tab=${tab}` : ""}` : null, addMachine: p && !p.demo ? `/settings/${p.id}/machine` : null, status: p ? "/" : null, system: (path: string) => me?.isAdmin ? path : null, audit: me?.isAdmin || me?.isAuditor ? "/audit" : null };
 }
-const Access = ({ to }: { to: string | null }) => <Go to={to}>{t("สิทธิ์และเครื่อง", "Access and machines")}</Go>;
+const Access = ({ to }: { to: string | null }) => <Go to={to}>{t("ตั้งค่าโปรเจกต์", "Project settings")}</Go>;
 
 function Start() {
   return <>
@@ -49,7 +49,7 @@ function Start() {
         <li>{t("dev เริ่มงานในแชตของ agent บนเครื่องตัวเอง ไม่ได้เริ่มจากเว็บ", "A developer starts work in the agent's chat on their own machine, not on the web")}</li>
         <li>{t("ตัวเชื่อมบนเครื่องนั้นส่งสถานะและเอกสารขึ้นเว็บทุก 3 วินาที", "The connector on that machine sends progress and documents to the web every 3 seconds")}</li>
         <li>{t("เมื่อถึงขั้นที่ต้องอนุมัติ เรื่องจะขึ้นใน", "When a stage needs approval it appears in")} <Go to="/">{t("งานของฉัน", "My work")}</Go></li>
-        <li>{t("ผู้อนุมัติอ่านแล้วกด Approve หรือขอแก้ไข", "Approvers read it, then approve or request changes")}</li>
+        <li>{t("ผู้อนุมัติอ่านแล้วกดอนุมัติ หรือขอแก้ไข", "Approvers read it, then approve or request changes")}</li>
         <li>{t("ผลเข้าแชตเดิม แล้ว agent ทำต่อเอง", "The result goes into the same chat and the agent continues")}</li>
       </Steps>
     </Part>
@@ -84,11 +84,11 @@ function Approve() {
         <li>{t("ดูด้านบนว่าพร้อมส่งต่อหรือยัง ถ้ามีเรื่องที่ควรดูก่อน กดลิงก์ไปดูได้ ส่วนนี้ช่วยเตือนเท่านั้น คุณยังเป็นคนตัดสินใจ", "See at the top whether it is ready to hand over. Links lead to anything worth a look first. It only advises, the decision is yours")}</li>
         <li>{t("อ่านเอกสารให้ครบทุกไฟล์ ถ้าเคยขอแก้ หน้านี้แสดงส่วนที่เปลี่ยนให้ก่อน", "Read every document. If changes were requested before, what changed is shown first")}</li>
         <li>{t("ถ้าอยากให้แก้เฉพาะจุด กดรูปความเห็นข้างย่อหน้า แล้วบันทึกความเห็น", "To comment on one spot, press the comment icon beside the paragraph and save")}</li>
-        <li>{t("กด Approve ถ้าผ่าน หรือกด ขอแก้ไข แล้วเขียนว่าอยากให้แก้อะไร", "Press Approve if it is right, or Request changes and say what should change")}</li>
+        <li>{t("กดอนุมัติ ถ้าผ่าน หรือกด ขอแก้ไข แล้วเขียนว่าอยากให้แก้อะไร", "Press Approve if it is right, or Request changes and say what should change")}</li>
       </Steps>
       <List>
-        <li>{t("ความเห็นในเอกสารส่งให้ agent เฉพาะตอนกดขอแก้ไข ถ้ากด Approve ความเห็นจะไม่ถูกส่ง", "Comments reach the agent only when you request changes. If you approve, they are not sent")}</li>
-        <li>{t("ขอแก้ไขส่งทันทีที่คนเดียวกด ส่วน Approve ส่งเมื่อครบทุกฝ่ายที่ขั้นนั้นต้องการ", "One person's change request is sent at once. Approval is sent when every required group has approved")}</li>
+        <li>{t("ความเห็นในเอกสารส่งให้ agent เฉพาะตอนกดขอแก้ไข ถ้ากดอนุมัติ ความเห็นจะไม่ถูกส่ง", "Comments reach the agent only when you request changes. If you approve, they are not sent")}</li>
+        <li>{t("ขอแก้ไขส่งทันทีที่คนเดียวกด ส่วนการอนุมัติ ส่งเมื่อครบทุกฝ่ายที่ขั้นนั้นต้องการ", "One person's change request is sent at once. Approval is sent when every required group has approved")}</li>
         <li>{t("ถ้าเอกสารเปลี่ยนก่อนถึง agent ผลเดิมจะไม่นับ ต้องอ่านและกดใหม่", "If the documents change before the agent gets the result, it no longer counts. Read and decide again")}</li>
         <li>{t("ขั้นเขียนโค้ดมีเฉพาะเอกสารสรุป ให้ดูโค้ดใน merge request ก่อนกด", "For code stages only the summary is here. Read the code in the merge request first")}</li>
         <li>{t("ตามค่าเริ่มต้น เจ้าของงานอนุมัติงานตัวเองไม่ได้ และหนึ่งคนนับได้บทบาทเดียวต่อเรื่อง", "By default owners cannot approve their own work, and one person counts for one role per decision")}</li>
@@ -167,7 +167,7 @@ function Machine() {
       <p>{t("เปิด", "Open")} <Go to="/account">{t("บัญชีของฉัน", "My account")}</Go> {t("แล้วเลือกที่เครื่องของคุณ", "and choose for each machine")}</p>
       <Terms items={[
         [t("ทุกอย่างที่ทีมส่งมา", "Everything the team sends"), t("ค่าเริ่มต้น เข้า agent ได้เลย", "The default. Goes straight to the agent")],
-        [t("ให้ฉันดูก่อนถ้ามีข้อความพิมพ์เอง", "Show me first when someone typed text"), t("คำขอแก้ไขและคำตอบที่พิมพ์เองจะรอคุณ ส่วน Approve เข้าได้เลย", "Change requests and typed answers wait for you. Approvals go straight in")],
+        [t("ให้ฉันดูก่อนถ้ามีข้อความพิมพ์เอง", "Show me first when someone typed text"), t("คำขอแก้ไขและคำตอบที่พิมพ์เองจะรอคุณ ส่วนการอนุมัติ เข้าได้เลย", "Change requests and typed answers wait for you. Approvals go straight in")],
         [t("ให้ฉันดูก่อนทุกครั้ง", "Always show me first"), t("ทุกข้อความจากคนอื่นรอคุณกด ส่งให้ agent", "Every message from others waits until you press Send to agent")],
       ]} />
     </Part>
@@ -196,7 +196,7 @@ function Project() {
     </Part>
     <Part title={t("เปิดปิดขั้น", "Turn stages on or off")}>
       <Steps>
-        <li>{t("เปิด", "Open")} <Access to={go.settings("stages")} /> {t("แท็บ ขั้นตอนงาน เลือกขั้นที่ใช้ แล้วกดบันทึก", "then Stages, choose the ones to use and save")}</li>
+        <li>{t("เปิด", "Open")} <Access to={go.settings("stages")} /> {t("แท็บ ขั้นสูง เลือกขั้นที่ใช้ แล้วกดบันทึก", "then Stages, choose the ones to use and save")}</li>
         <li>{t("ถ้ามีคำเตือนว่าขั้นหนึ่งต้องใช้เอกสารจากขั้นที่ปิดอยู่ ให้เปิดขั้นนั้นหรือยอมรับว่าจะไม่มีเอกสาร", "If a stage is marked as needing documents from one that is off, turn that one on or accept that the documents will be missing")}</li>
         <li>{t("ให้ dev รันในโฟลเดอร์โปรเจกต์ แล้ว commit ไฟล์ตามที่คำสั่งบอก", "Ask a developer to run this in the project folder and commit the files it names")}<Cmd text={`node ${CONNECTOR} plan`} /></li>
         <li>{t("ดูในแท็บเดิมว่าเครื่องขึ้น ใช้แผนล่าสุด", "Check on the same tab that the machine says Up to date")}</li>
@@ -211,8 +211,8 @@ function Project() {
     </Part>
     <Part title={t("ดูแลต่อ", "Day to day")}>
       <List>
-        <li><Go to={go.status}>{t("สถานะระบบ", "System status")}</Go> {t("บอกผลที่ยังไม่ถึง agent และเครื่องที่ออฟไลน์", "shows results that have not reached the agent and machines that are offline")}</li>
-        <li>{t("แท็บ แจ้งเตือน ส่งเรื่องเข้า Slack, Mattermost หรือระบบของทีม", "The Notifications tab sends events to Slack, Mattermost or your own system")}</li>
+        <li><Go to={go.status}>{t("งานของฉัน", "My work")}</Go> {t("บอกผลที่ยังไม่ถึง agent ส่วนเครื่องที่ออฟไลน์ดูในตั้งค่าโปรเจกต์", "shows results that have not reached the agent. Offline machines are in Project settings")}</li>
+        <li>{t("แท็บ ขั้นสูง ส่งแจ้งเตือนเข้า Slack, Mattermost หรือระบบของทีม", "The Advanced tab sends events to Slack, Mattermost or your own system")}</li>
         <li>{t("นำคนออกจากโปรเจกต์จะตัดเครื่องของเขา และหยุดผลที่เขากดแต่ยังไม่ถึง agent", "Removing a person disconnects their machines and stops their decisions that have not reached the agent")}</li>
       </List>
     </Part>
@@ -225,7 +225,7 @@ function Rules() {
   const go = usePlaces(), design = stageName(DESIGN), usual = requirementsFor(DESIGN, []), org = [{ stage: DESIGN, requirements: [["QA"]] }];
   return <>
     <Part title={t("กฎคืออะไร", "What a rule is")}>
-      <p>{t("กฎบอกว่า ขั้นนี้ใครต้องกด Approve ก่อน agent จะไปต่อ ทุกขั้นมีกฎเริ่มต้นให้แล้ว ถ้าตรงกับทีม ไม่ต้องตั้งอะไร", "A rule says who must approve a stage before the agent goes on. Every stage already has one. If it suits your team, there is nothing to set")}</p>
+      <p>{t("กฎบอกว่า ขั้นนี้ใครต้องกดอนุมัติ ก่อน agent จะไปต่อ ทุกขั้นมีกฎเริ่มต้นให้แล้ว ถ้าตรงกับทีม ไม่ต้องตั้งอะไร", "A rule says who must approve a stage before the agent goes on. Every stage already has one. If it suits your team, there is nothing to set")}</p>
     </Part>
     <Part title={t(`ตัวอย่าง ขั้น${design}`, `Example: ${design}`)}>
       <p>{t("กฎเริ่มต้นคือ", "The starting rule is")} <span className="font-medium">{sayRule(usual)}</span></p>
@@ -364,8 +364,8 @@ function Fix() {
   return <Part title={t("อาการและวิธีแก้", "Problems and what to do")}>
     <Terms items={[
       [t("ไม่เห็นโปรเจกต์เลย", "You see no projects"), t("ขอให้ผู้ดูแลโปรเจกต์เพิ่มชื่อคุณ", "Ask a project admin to add you")],
-      [t("ไม่มีปุ่ม Approve", "There is no Approve button"), t("บทบาทของคุณไม่ได้ดูแลขั้นนั้น เป็นงานของคุณเอง หรือคุณกดไปแล้ว ข้อความในกล่องอนุมัติบอกว่าเป็นข้อไหน", "Your role does not cover the stage, it is your own work, or you already decided. The approval box says which")],
-      [t("กดแล้ว agent ไม่ทำต่อ", "You decided but the agent does not continue"), <>{t("ดูข้อความในกล่องอนุมัติ ถ้ารอเครื่อง ให้ดูหัวข้อ เครื่องขึ้นออฟไลน์ ด้านล่าง ถ้าส่งไม่สำเร็จ กด ส่งอีกครั้ง ผู้ดูแลดูรวมได้ที่", "Read the approval box. If it waits for the machine, see The machine is offline below. If sending failed, press Send again. Admins see them all in")} <Go to={go.status}>{t("สถานะระบบ", "System status")}</Go></>],
+      [t("ไม่มีปุ่มอนุมัติ", "There is no Approve button"), t("บทบาทของคุณไม่ได้ดูแลขั้นนั้น เป็นงานของคุณเอง หรือคุณกดไปแล้ว ข้อความในกล่องอนุมัติบอกว่าเป็นข้อไหน", "Your role does not cover the stage, it is your own work, or you already decided. The approval box says which")],
+      [t("กดแล้ว agent ไม่ทำต่อ", "You decided but the agent does not continue"), <>{t("ดูข้อความในกล่องอนุมัติ ถ้ารอเครื่อง ให้ดูหัวข้อ เครื่องขึ้นออฟไลน์ ด้านล่าง ถ้าส่งไม่สำเร็จ กด ส่งอีกครั้ง ผู้ดูแลดูรวมได้ที่", "Read the approval box. If it waits for the machine, see The machine is offline below. If sending failed, press Send again. Admins see them all in")} <Go to={go.status}>{t("งานของฉัน", "My work")}</Go></>],
       [t("AI-DLC ยังไม่บันทึกผล", "AI-DLC has not recorded the result"), t("เปิดแชตดูว่า agent ถามอะไรต่อไหม ตรวจก่อนกดส่งอีกครั้ง จะได้ไม่ส่งซ้ำ", "Open the chat and see if the agent asked something else. Check before sending again so it is not sent twice")],
       [t("งานหยุดกลางทางหลังส่งเข้าแชต", "Work stops halfway after it is sent to the chat"), t("เปิด agent ในโฟลเดอร์นั้นด้วยตัวเองหนึ่งครั้งแล้วยอมรับ trust แท็บ บันทึก ของงานบอกคำสั่งที่เครื่องไม่อนุญาต", "Open the agent in that folder yourself once and accept the trust prompt. The work's Log tab lists commands the machine did not allow")],
       [t("เครื่องขึ้นออฟไลน์", "The machine is offline"), <>{t("เครื่องไม่ได้ติดต่อเว็บเกิน 1 นาที ดูก่อนว่าเครื่องเปิดอยู่ ไม่ได้หลับ และต่อเน็ตได้ ถ้ายังไม่หาย ให้เจ้าของเครื่องบอก agent", "It has not contacted the web for over a minute. See that the machine is on, awake and online. If that is not it, the machine owner tells the agent")}<AskAgent text={askCheck()} label={t("ข้อความเช็กตัวเชื่อม", "the check message")} command={`node ${CONNECTOR} on`} /></>],
