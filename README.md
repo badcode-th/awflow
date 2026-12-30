@@ -35,7 +35,7 @@ You need Node.js 22 and Claude Code. The connector only pairs in a folder where 
 In awflow, open the project's settings and choose **Add machine**. The page takes you through it:
 
 1. Say whose machine it is, and whether it uses Claude Code or Codex.
-2. Install AI-DLC and set it up in the project folder.
+2. Install AI-DLC, turn on Git in the project folder if it is not on yet, and set up AI-DLC there. Codex needs Git. Claude Code works without it, but commits are then not shown.
 3. Copy the connect command and run it inside the project folder.
 4. See that the connector is in contact, AI-DLC was found, and the agent's chat was found once the first work starts.
 
