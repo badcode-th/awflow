@@ -1,4 +1,5 @@
 /** หาแชตเดิมบนเครื่อง ทั้งของ Claude Code และ Codex อ่านอย่างเดียว */
+import { execFile } from "node:child_process";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -33,13 +34,27 @@ async function search(session: string): Promise<Chat | null> {
   return null;
 }
 
-/** หน้าต่างแชตนี้ยังเปิดอยู่ไหม อ่านจากรายการที่ Claude Code จดไว้เอง อ่านไม่ได้หรือเป็น Codex ถือว่าไม่เปิด */
+/**
+ * หน้าต่างแชตนี้ยังเปิดอยู่ไหม อ่านไม่ได้ถือว่าไม่เปิด
+ * Claude Code จดรายการแชตที่เปิดไว้เอง ส่วน Codex ดูจากโปรแกรมที่ยังถือไฟล์แชตไว้ (ใช้ lsof จึงเช็กไม่ได้บน Windows)
+ */
 export async function chatOpen(session: string): Promise<boolean> {
+  const chat = await findChat(session);
+  if (chat?.agent === "codex") return held(chat.file);
   const dir = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), ".claude"), "sessions");
   for (const name of await list(dir)) if (name.endsWith(".json")) try {
     const s = JSON.parse(await readFile(path.join(dir, name), "utf8")) as { sessionId?: string; kind?: string; pid?: number };
     if (s.sessionId === session && s.kind === "interactive" && s.pid && alive(s.pid)) return true;
   } catch { /* ไฟล์กำลังถูกเขียนหรือถูกลบ */ }
+  return false;
+}
+// งานที่ทำเบื้องหลังอาจไม่มี /usr/sbin ใน PATH จึงลองที่อยู่เต็มด้วย lsof จบด้วยรหัส 1 เมื่อไม่มีใครเปิดไฟล์
+async function held(file: string): Promise<boolean> {
+  for (const command of ["lsof", "/usr/sbin/lsof"]) {
+    const found = await new Promise<boolean | null>((resolve) => execFile(command, ["-t", "--", file], { timeout: 10_000 }, (error, out) =>
+      resolve((error as NodeJS.ErrnoException | null)?.code === "ENOENT" ? null : out.trim() !== "")));
+    if (found !== null) return found;
+  }
   return false;
 }
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };

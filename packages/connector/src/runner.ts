@@ -105,7 +105,7 @@ export class Runner {
     catch (e) { if ((e as { status?: number }).status === 400) return false; throw e; }
     this.waiting.add(job.id);
     this.d.log(say(`${key}: แชตยังเปิดอยู่ รอปิดก่อนจึงส่ง`, `${key}: the chat is still open, sending after it is closed`));
-    this.d.notice?.(say(`มีผลจากเว็บรอส่ง ${key} ปิดแชตของงานนี้แล้วจะส่งให้เอง จากนั้นเปิดกลับด้วย claude --resume`, `An answer from the web is waiting for ${key}. Close that chat and it is sent. Then reopen it with claude --resume`));
+    this.d.notice?.(say(`มีผลจากเว็บรอส่ง ${key} ปิดแชตของงานนี้แล้วจะส่งให้เอง จากนั้นเปิดกลับด้วย claude --resume หรือ codex resume`, `An answer from the web is waiting for ${key}. Close that chat and it is sent. Then reopen it with claude --resume or codex resume`));
     return true;
   }
 

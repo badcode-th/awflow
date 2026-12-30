@@ -1,4 +1,4 @@
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, cpSync, openSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -245,4 +245,15 @@ test("รู้ว่าแชตเปิดอยู่จากรายก�
   put("1.json", { sessionId: "open", kind: "interactive", pid: process.pid });
   put("2.json", { sessionId: "gone", kind: "interactive", pid: 2 ** 22 + 12345 });
   expect([await chatOpen("open"), await chatOpen("gone"), await chatOpen("other")]).toEqual([true, false, false]);
+});
+test.skipIf(process.platform !== "darwin")("แชต Codex ถือว่าเปิดเมื่อมีโปรแกรมถือไฟล์แชตไว้", async () => {
+  const home = tmp(), day = path.join(home, "sessions", "2026", "12", "30"), id = "01a2c785-ab10-7f51-84e0-35323fa423a1";
+  mkdirSync(day, { recursive: true });
+  const file = path.join(day, `rollout-2026-12-30T22-15-56-${id}.jsonl`);
+  writeFileSync(file, "{}\n");
+  vi.stubEnv("CODEX_HOME", home);
+  expect(await chatOpen(id)).toBe(false);
+  const fd = openSync(file, "a");
+  try { expect(await chatOpen(id)).toBe(true); } finally { closeSync(fd); }
+  expect(await chatOpen(id)).toBe(false);
 });
