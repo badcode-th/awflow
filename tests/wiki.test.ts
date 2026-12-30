@@ -6,6 +6,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { SyncRequest } from "../packages/connector/src/protocol";
 import { Runner } from "../packages/connector/src/runner";
 import { scanWiki, wikiBatch } from "../packages/connector/src/wiki";
+import { docHref, nameDocs } from "../src/lib/work-docs";
 import { headings, linksIn, resolveCode, resolveLink } from "../src/lib/wiki";
 import { wikiDoc, wikiIndex, wikiSearch, syncWiki } from "../src/server/wiki";
 import { sql } from "../src/server/db";
@@ -115,4 +116,12 @@ test("a sample project made before this feature gets its documents", async () =>
   await sql("insert into projects (id,name,demo) values ('d','D',true)");
   expect((await wikiIndex("d")).docs.length).toBeGreaterThan(20);
   expect((await wikiIndex("p")).docs).toEqual([]);
+});
+
+test("a work's documents are told apart by title or Unit", () => {
+  const at = "aidlc/spaces/default/intents/x", ref = (p: string, stage: string) => ({ path: `${at}/${p}`, name: p.split("/").at(-1)!, stage, sha: "a" });
+  const docs = [ref("ideation/intent-capture/intent-statement.md", "intent-capture"), ref("construction/cart/functional-design/business-rules.md", "functional-design"), ref("construction/pay/functional-design/business-rules.md", "functional-design"), ref("construction/build-and-test/results.md", "build-and-test")];
+  const titles = new Map([[docs[0].path, "ขอบเขตงาน: ตะกร้า"], [docs[1].path, "กติกาของ cart"], [docs[2].path, "Business rules"]]);
+  expect(nameDocs(docs, titles, "ตะกร้า").map((d) => [d.title, d.unit])).toEqual([["ขอบเขตงาน", null], ["กติกาของ cart", null], ["Business rules", "pay"], ["results", null]]);
+  expect(new URL(docHref("w1", docs[0].path, "ก ข"), "http://x").searchParams.get("doc")).toBe(docs[0].path);
 });

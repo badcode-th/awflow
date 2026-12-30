@@ -44,6 +44,6 @@ export const WikiText = memo(function WikiText({ text, from, paths, link, images
   return <div className="doc"><Markdown remarkPlugins={[remarkGfm, wikiLinks({ from, paths, link, ids: new Map(headings(text).map((h) => [h.line, h.id])) })]} components={{
     // ภาพนอกโปรเจกต์แสดงแค่ชื่อ จะได้ไม่เรียกเว็บอื่น
     img: ({ src, alt }) => { const path = typeof src === "string" ? findImage(src, from, images) : null; return path ? <img src={imageUrl(path)} alt={alt ?? ""} loading="lazy" className="my-2 max-w-full border" /> : <span className="missing">{alt}</span>; },
-    a: ({ href = "", children }) => href.startsWith("/docs/") ? <Link href={href}>{children}</Link> : href.startsWith("#") ? <a href={href}>{children}</a> : !/^(https?:|mailto:)/i.test(href) ? <span className="missing">{children}</span> : <a href={href} target="_blank" rel="noreferrer">{children}</a>,
+    a: ({ href = "", children }) => /^\/(docs|works)\//.test(href) ? <Link href={href}>{children}</Link> : href.startsWith("#") ? <a href={href}>{children}</a> : !/^(https?:|mailto:)/i.test(href) ? <span className="missing">{children}</span> : <a href={href} target="_blank" rel="noreferrer">{children}</a>,
   }}>{text}</Markdown></div>;
 });

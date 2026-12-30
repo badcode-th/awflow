@@ -2,8 +2,9 @@
 import { use } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Tabs, useTab } from "@/components/paged";
+import { Tabs, useTab, useUrl } from "@/components/paged";
 import { DemoTag, LinkButton, Load, Meta, PageHead } from "@/components/bits";
+import { WorkDoc } from "@/components/work-docs";
 import { WorkGit } from "@/components/work-git";
 import { Out } from "@/components/repos";
 import { WorkLog } from "@/components/work-log";
@@ -23,7 +24,7 @@ const TABS = [["stages", t("เอกสาร", "Documents")], ["loop", t("ว�
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const q = useQuery({ queryKey: ["work", id], queryFn: () => api<WorkDetail>(`/works/${id}`) });
-  const [chosen, setTab] = useTab(TABS.map(([k]) => k));
+  const [chosen, setTab] = useTab(TABS.map(([k]) => k)), [url] = useUrl(), doc = url.get("doc");
   return (
     <Load q={q}>{(w) => {
       const tabs = TABS.filter(([k]) => (k !== "units" || w.units.length) && (k !== "trace" || w.trace.length)), tab = tabs.some(([k]) => k === chosen) ? chosen : "stages";
@@ -37,7 +38,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
             <p className="mt-1 text-[15px]">{t("ข้อนี้ตอบจากเว็บไม่ได้ ให้เจ้าของงานตอบในแชต", "This one cannot be answered here. Ask the owner to answer in the chat")}</p></section>
         )}
         <Tabs label={t("มุมมองของงาน", "Work views")} value={tab} onChange={setTab} tabs={tabs} />
-        {tab === "stages" ? <WorkStages w={w} /> : tab === "loop" ? <WorkLoop w={w} /> : tab === "units" ? <WorkUnits units={w.units} /> : tab === "git" ? <WorkGit w={w} /> : tab === "trace" ? <WorkTrace rows={w.trace} units={w.units} /> : <WorkLog w={w} />}
+        {tab === "stages" ? doc ? <WorkDoc w={w} path={doc} /> : <WorkStages w={w} /> : tab === "loop" ? <WorkLoop w={w} /> : tab === "units" ? <WorkUnits units={w.units} /> : tab === "git" ? <WorkGit w={w} /> : tab === "trace" ? <WorkTrace rows={w.trace} units={w.units} /> : <WorkLog w={w} />}
       </>;
     }}</Load>
   );

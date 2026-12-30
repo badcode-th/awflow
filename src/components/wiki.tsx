@@ -113,13 +113,16 @@ function Page({ project, path, docs, images }: { project: string; path: string; 
   const q = useQuery({ queryKey: ["wiki-doc", project, path], queryFn: () => api<WikiDoc>(`/projects/${project}/wiki/doc?${new URLSearchParams({ path })}`), refetchInterval: 15_000 });
   return <Load q={q}>{(d) => <Article key={d.path} project={project} d={d} docs={docs} images={images} />}</Load>;
 }
-function Article({ project, d, docs, images }: { project: string; d: WikiDoc; docs: WikiItem[]; images: string[] }) {
-  const paths = useMemo(() => docs.map((x) => x.path), [docs]), heads = useMemo(() => headings(d.text).filter((h) => h.depth < 4), [d.text]);
-  // หน้านี้โหลดเนื้อหาทีหลัง เบราว์เซอร์จึงเลื่อนไปหัวข้อเองไม่ได้
+/** เนื้อหาโหลดทีหลัง เบราว์เซอร์จึงเลื่อนไปหัวข้อเองไม่ได้ */
+export function useHeadingLink() {
   useEffect(() => {
     const go = () => { const id = safeDecode(location.hash.slice(1)); if (id) document.getElementById(`h-${id}`)?.scrollIntoView(); else window.scrollTo(0, 0); };
     go(); window.addEventListener("hashchange", go); return () => window.removeEventListener("hashchange", go);
   }, []);
+}
+function Article({ project, d, docs, images }: { project: string; d: WikiDoc; docs: WikiItem[]; images: string[] }) {
+  const paths = useMemo(() => docs.map((x) => x.path), [docs]), heads = useMemo(() => headings(d.text).filter((h) => h.depth < 4), [d.text]);
+  useHeadingLink();
   return (
     <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_200px]">
       <article className="min-w-0">
@@ -137,6 +140,6 @@ function Article({ project, d, docs, images }: { project: string; d: WikiDoc; do
 /** ที่อยู่แบบอ่านง่าย ชื่องานแทนชื่อโฟลเดอร์ */
 const where = (path: string, work?: string | null) => path.split("/").map((x, i, all) => (all[i - 1] === "intents" ? work ?? x : i === all.length - 1 ? x : stageName(x, x))).filter((_, i) => !["aidlc", "spaces", "default", "intents"].includes(path.split("/")[i])).join(" / ");
 const safeDecode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
-const Outline = ({ heads }: { heads: ReturnType<typeof headings> }) => (
+export const Outline = ({ heads }: { heads: ReturnType<typeof headings> }) => (
   <ul className="pb-3">{heads.map((h) => <li key={h.id} style={{ paddingLeft: `${(h.depth - 1) * 0.75}rem` }}><a href={`#${encodeURIComponent(h.id)}`} className="block py-1 text-[15px] leading-snug wrap-anywhere hover:underline max-xl:py-2.5">{h.text}</a></li>)}</ul>
 );

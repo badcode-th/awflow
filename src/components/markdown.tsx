@@ -9,7 +9,7 @@ import { t } from "@/lib/i18n";
 export { blocks };
 
 /** ตัวเลือกคำถามของ AI-DLC (A. B. C.) อยู่คนละบรรทัด แต่ Markdown จะรวมเป็นย่อหน้าเดียว */
-const choices = (s: string) => s.replace(/\n(?=[A-Z]\. )/g, "  \n");
+export const choices = (s: string) => s.replace(/\n(?=[A-Z]\. )/g, "  \n");
 
 /** react-markdown ไม่แปลง HTML ดิบ เอกสารจึงแทรกสคริปต์ไม่ได้ และไม่โหลดรูปจากที่อื่น */
 export const Doc = memo(function Doc({ text }: { text: string }) {
