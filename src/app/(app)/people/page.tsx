@@ -3,13 +3,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, Empty, Load, PageHead, Pill, TableBox, Two } from "@/components/bits";
+import { BigButton, Empty, Load, PageHead, Pill, TableBox, Two, ReadOnly } from "@/components/bits";
 import { KindField } from "@/components/kind-field";
 import { Field } from "@/components/login-form";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Pager, UrlFind, useUrl } from "@/components/paged";
 import { pageFrom } from "@/lib/pages";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useMe } from "@/components/first-run";
 import { api, post } from "@/lib/api";
 import { fmtAt, fmtDay } from "@/lib/format";
 import type { AccountItem, Paged } from "@/lib/types";
@@ -19,10 +20,10 @@ const SIZE = 25;
 export default function Page() {
   const [url, setUrl] = useUrl(), page = pageFrom(url.get("page")), find = url.get("q") ?? "";
   const q = useQuery({ queryKey: ["users", find, page], placeholderData: keepPreviousData, queryFn: () => api<Paged<AccountItem>>(`/users?${new URLSearchParams({ q: find, page: String(page), size: String(SIZE) })}`) }), qc = useQueryClient();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(false), ro = !!useMe().data?.isAuditor;
   const add = useMutation({ mutationFn: (b: unknown) => post("/users", b), onError: (e) => { toast.error(e.message); }, onSuccess: () => { setAdding(false); toast.success(t("สร้างบัญชีแล้ว", "Account created")); }, onSettled: () => qc.invalidateQueries() });
   return (
-    <>
+    <ReadOnly on={ro}>
       <PageHead title={t("บัญชีผู้ใช้", "Accounts")} action={<BigButton onClick={() => setAdding(true)}>{t("สร้างบัญชี", "Create account")}</BigButton>} />
       <UrlFind label={t("ค้นหาชื่อ ชื่อผู้ใช้ หรือโปรเจกต์", "Search name, username or project")} />
       <Load q={q}>{(d) => { const xs = d.items; return <div data-paged className={`scroll-mt-4 ${q.isPlaceholderData ? "opacity-60" : ""}`}>
@@ -41,6 +42,6 @@ export default function Page() {
           <KindField value="member" /><Field name="expiresOn" label={t("ใช้ได้ถึงวันที่ เว้นว่างได้", "Works until, optional")} type="date" required={false} />
           <BigButton type="submit" disabled={add.isPending}>{t("สร้างบัญชี", "Create account")}</BigButton></form>
       </DialogContent></Dialog>
-    </>
+    </ReadOnly>
   );
 }

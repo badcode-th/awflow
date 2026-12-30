@@ -26,14 +26,14 @@ type WorkData = Omit<WorkSnapshot, "docs"> & { docs: DocRef[] };
 
 const GATES = `select g.*, w.project_id, p.name as project, p.demo,
     case when p.demo or not coalesce(os.lock_owner,false) then p.owner_can_approve else false end as owner_can_approve,
-    case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles, w.data->>'label' as work, coalesce(me.roles,'[]') as my_roles,
+    case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles, w.data->>'label' as work, coalesce(me.roles,'[]') as my_roles, coalesce(me.is_admin,false) as my_admin,
     ${WORK_OWNER_IDS_SQL} as owner_ids,
     m.name as machine, ${ONLINE} as online, m.last_seen_at,
     (select row_to_json(x) from (select id,kind,status,error,sent_at,confirmed_at,digest,chat_open,send_now from deliveries where gate_id=g.id order by (digest=g.digest) desc,created_at desc limit 1) x) as delivery,
     coalesce(os.role_renames,'{}') as role_renames
   from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id left join org_settings os on os.id=true
   left join members me on me.project_id=p.id and me.user_id=$1 left join machines m on m.id=w.session_machine_id`;
-type GateJoin = GateRow & { project: string; demo: boolean; work: string; my_roles: string[]; my_behalf_of: string | null; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; machine: string | null; online: boolean; last_seen_at: Date | null; delivery: (GateItem["delivery"] & { digest: string; chat_open: boolean; send_now: boolean }) | null; role_renames: Record<string, string> };
+type GateJoin = GateRow & { project: string; demo: boolean; work: string; my_roles: string[]; my_admin: boolean; my_behalf_of: string | null; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; machine: string | null; online: boolean; last_seen_at: Date | null; delivery: (GateItem["delivery"] & { digest: string; chat_open: boolean; send_now: boolean }) | null; role_renames: Record<string, string> };
 
 async function decisionsOf(ids: string[]) {
   return ids.length ? sql<DecisionRow>("select * from decisions where gate_id = any($1::text[]) order by serial", [ids]) : [];
@@ -56,6 +56,7 @@ function toItem(g: GateJoin, ds: DecisionRow[], user: User): GateItem {
     openedAt: iso(g.opened_at)!, closedAt: iso(g.closed_at), outcome: g.outcome, docCount: g.docs.length,
     approvals: approvals.map((a) => ({ roles: a.roles, by: a.by && { name: a.by.name, at: iso(a.by.at)! } })),
     canDecide: !user.is_auditor && !g.closed_at && !live && matches,
+    canRetry: !user.is_auditor && (g.my_admin || g.my_roles.length > 0),
     mine: !user.is_auditor && !g.closed_at && !live && matches && !owner && !used && after > before,
     blocked: owner && matches ? "owner" : used ? "used" : null,
     delivery: g.delivery && { id: g.delivery.id, kind: g.delivery.kind, status: g.delivery.status, error: g.delivery.error, sent_at: g.delivery.sent_at, confirmed_at: g.delivery.confirmed_at, chatOpen: g.delivery.status === "queued" && g.delivery.chat_open && !g.delivery.send_now },

@@ -23,7 +23,7 @@ export function Stuck() {
     <Panel><h2 className="mb-1 text-lg font-semibold">{t("กดแล้วแต่ agent ยังไม่ได้รับ", "Decided, but the agent has not received it")}</h2>
       <Paged items={items}>{(rows) => rows.map((g) => <div key={g.id} className="flex flex-wrap items-center gap-4 border-b py-2">
         <div className="min-w-60 flex-1"><Two top={<Link href={`/gates/${g.id}`} className="underline decoration-zinc-300 underline-offset-4">{g.work}</Link>} sub={`${stageName(g.stage)}${g.delivery?.error ? `: ${msg(g.delivery.error)}` : ""}`} /></div><Pill {...gateLabel(g)} />
-        {g.delivery?.status === "failed" && <BigButton variant="outline" disabled={retry.isPending} onClick={() => retry.mutate(g.delivery!.id)}>{t("ส่งอีกครั้ง", "Send again")}</BigButton>}</div>)}</Paged>
+        {g.canRetry && g.delivery?.status === "failed" && <BigButton variant="outline" disabled={retry.isPending} onClick={() => retry.mutate(g.delivery!.id)}>{t("ส่งอีกครั้ง", "Send again")}</BigButton>}</div>)}</Paged>
     </Panel>
   );
 }

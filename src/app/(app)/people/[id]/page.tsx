@@ -3,7 +3,7 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, Head, Line, Load, Meta, PageHead, Panel, Pill, Two } from "@/components/bits";
+import { BigButton, Head, Line, Load, Meta, PageHead, Panel, Pill, Two, ReadOnly } from "@/components/bits";
 import { useMe } from "@/components/first-run";
 import { KindField, kindOf } from "@/components/kind-field";
 import { Paged, Tabs, useTab } from "@/components/paged";
@@ -27,7 +27,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const reset = useMutation({ mutationFn: () => api(`/users/${id}/totp`, { method: "DELETE" }), onError: (e) => { toast.error(e.message); }, onSuccess: () => { setOpen(null); toast.success(t("ล้างแล้ว", "Reset")); }, onSettled: () => qc.invalidateQueries() });
   const self = me.data?.id === id;
   return (
-    <Load q={q}>{(u) => <>
+    <Load q={q}>{(u) => <ReadOnly on={!!me.data?.isAuditor}>
       <PageHead back={{ href: "/people", label: t("บัญชีผู้ใช้", "Accounts") }} title={u.name} sub={<Meta><span>{u.username}</span><span>{u.disabledAt ? t(`ปิดบัญชีเมื่อ ${fmtAt(u.disabledAt)}`, `Disabled ${fmtAt(u.disabledAt)}`) : u.lastSeenAt ? t(`ใช้ล่าสุด ${fmtAt(u.lastSeenAt)}`, `Last used ${fmtAt(u.lastSeenAt)}`) : t("ยังไม่เคยเข้า", "Never signed in")}</span></Meta>}
         action={u.disabledAt && <BigButton disabled={act.isPending} onClick={() => save({ disabled: false, expiresOn: null }, t("เปิดบัญชีแล้ว เครื่องต้องจับคู่ใหม่", "Account enabled. Machines must be paired again"))}>{t("เปิดบัญชีอีกครั้ง", "Enable account")}</BigButton>} />
       <Tabs label={t("ส่วนของหน้านี้", "Sections")} value={tab} onChange={setTab} tabs={[["details", t("ข้อมูลบัญชี", "Details")], ["work", t("โปรเจกต์และงาน", "Projects and work"), u.projects.length], ["access", t("เครื่องและการเข้าใช้", "Machines and access")]]} />
@@ -57,7 +57,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
           <p className="text-muted-foreground">{t("ประวัติการอนุมัติยังเป็นชื่อเดิม", "The approval history keeps their name")}</p>
           <BigButton disabled={act.isPending} onClick={() => save({ disabled: true }, t("ปิดบัญชีแล้ว", "Account disabled"))}>{t("ปิดบัญชี", "Disable account")}</BigButton></>}
       </DialogContent></Dialog>
-    </>}</Load>
+    </ReadOnly>}</Load>
   );
 }
 function Edit({ u, self, busy, onSave }: { u: AccountDetail; self: boolean; busy: boolean; onSave: (b: Record<string, unknown>) => void }) {

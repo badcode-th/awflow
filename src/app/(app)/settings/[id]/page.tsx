@@ -2,7 +2,7 @@
 import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, Check, DemoTag, Empty, Head, Line, LinkButton, Load, Meta, PageHead, Panel, Pill, TextButton, Two } from "@/components/bits";
+import { BigButton, Check, DemoTag, Empty, Head, Line, LinkButton, Load, Meta, PageHead, Panel, Pill, TextButton, Two, ReadOnly } from "@/components/bits";
 import { Find, Pick } from "@/components/pick";
 import { Paged, Tabs, useTab } from "@/components/paged";
 import { StageGroups } from "@/components/stage-groups";
@@ -36,7 +36,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const patch = (body: unknown) => api(`/projects/${id}`, { method: "PATCH", body });
   const hit = (m: Member) => matches(`${m.name} ${m.username} ${m.roles.join(" ")}`, find);
   return (
-    <Load q={q}>{(p) => { const tab = chosen === "stages" || chosen === "notify" ? "advanced" : chosen; return <>
+    <Load q={q}>{(p) => { const tab = chosen === "stages" || chosen === "notify" ? "advanced" : chosen; return <ReadOnly on={!!me.data?.isAuditor}>
       <PageHead title={t("ตั้งค่าโปรเจกต์", "Project settings")} back={{ href: "/settings", label: t("ตั้งค่า", "Settings") }} sub={<Meta><span>{p.name}</span>{p.demo && <DemoTag />}</Meta>} />
       <Tabs label={t("ส่วนของหน้านี้", "Sections")} value={tab} onChange={setTab} tabs={[["people", t("คน", "People"), p.members.length], ["machines", t("เครื่อง", "Machines"), p.machines.length], ["rules", t("กฎการอนุมัติ", "Approval rules")], ["advanced", t("ขั้นสูง", "Advanced")]]} />
       {tab === "machines" && <><Panel><Head title={t("เครื่อง", "Machines")} action={!p.demo && <LinkButton href={`/settings/${id}/machine`}>{t("เพิ่มเครื่อง", "Add machine")}</LinkButton>} />
@@ -73,7 +73,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
           {open?.kind === "revoke" && <><DialogHeader><DialogTitle>{t("ยกเลิกเครื่อง", "Disconnect")}{" "}{open.name}?</DialogTitle><DialogDescription className="text-base">{t("เครื่องนี้จะส่งข้อมูลและรับผลอนุมัติไม่ได้อีก ถ้าจะใช้ใหม่ต้องจับคู่อีกครั้ง", "This machine can no longer send data or receive approvals. Pair it again to use it")}</DialogDescription></DialogHeader><BigButton disabled={act.isPending} onClick={() => save(() => api(`/machines/${open.id}`, { method: "DELETE" }))}>{t("ยกเลิกเครื่องนี้", "Disconnect this machine")}</BigButton></>}
         </DialogContent>
       </Dialog>
-    </>; }}</Load>
+    </ReadOnly>; }}</Load>
   );
 }
 function MemberForm({ m, busy, onSave, onRemove }: { m: Member; busy: boolean; onSave: (x: { roles: string[]; isAdmin: boolean }) => void; onRemove: () => void }) {

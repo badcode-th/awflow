@@ -15,7 +15,7 @@ export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api<Me>("
 
 export function FirstRun() {
   const me = useMe();
-  if (me.data && !me.data.isAdmin) return <Empty title={t("คุณยังไม่ได้อยู่ในโปรเจกต์ใด", "You are not in any project yet")}>{t("ขอให้ผู้ดูแลเพิ่มชื่อคุณในหน้าสิทธิ์และเครื่อง", "Ask an admin to add you in Access and machines")}</Empty>;
+  if (me.data && !me.data.isAdmin) return <Empty title={t("คุณยังไม่ได้อยู่ในโปรเจกต์ใด", "You are not in any project yet")}>{t("ขอให้ผู้ดูแลโปรเจกต์เพิ่มคุณในตั้งค่าโปรเจกต์", "Ask a project admin to add you in Project settings")}</Empty>;
   return <><PageHead title={t("เพิ่มโปรเจกต์แรก", "Add your first project")} /><AddProject /></>;
 }
 export function AddProject() {

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, Check, Choose, Head, Line, Load, PageHead, Panel, TextButton, Two } from "@/components/bits";
+import { BigButton, Check, Choose, Head, Line, Load, PageHead, Panel, TextButton, Two, ReadOnly } from "@/components/bits";
 import { ApiTokens } from "@/components/api-tokens";
 import { Roles } from "@/components/roles";
 import { DocTemplates } from "@/components/doc-templates";
@@ -12,6 +12,7 @@ import { StageGroups } from "@/components/stage-groups";
 import { RuleForm } from "@/components/rule-form";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { useMe } from "@/components/first-run";
 import { api } from "@/lib/api";
 import { sayRule } from "@/lib/stages";
 import { useStages } from "@/lib/use-stages";
@@ -25,13 +26,13 @@ const KEEP = [["0", t("ตลอดไป", "Forever")], ["90", t("90 วัน"
 export default function Page() {
   const q = useQuery({ queryKey: ["org"], queryFn: () => api<OrgRules>("/org") });
   const qc = useQueryClient(), [tab, setTab] = useTab(["security", "approvers", "advanced", "roles", "templates", "api"]);
-  const extra = useStages(), [stage, setStage] = useState<string | null>(null);
+  const me = useMe(), ro = !!me.data?.isAuditor, extra = useStages(), [stage, setStage] = useState<string | null>(null);
   const save = useMutation({ mutationFn: (body: OrgRules) => api("/org", { method: "PATCH", body }), onError: (e) => { toast.error(e.message); }, onSuccess: () => { setStage(null); toast.success(t("บันทึกแล้ว", "Saved")); }, onSettled: () => qc.invalidateQueries() });
   return (
     <Load q={q}>{(o) => {
       const at = tab === "roles" ? "approvers" : tab === "templates" || tab === "api" ? "advanced" : tab;
       const rule = o.rules.find((r) => r.stage === stage), others = o.rules.filter((r) => r.stage !== stage);
-      return <>
+      return <ReadOnly on={ro}>
         <PageHead title={t("กฎกลาง", "Organisation rules")} sub={<p className="text-muted-foreground">{t("ใช้กับทุกโปรเจกต์ โปรเจกต์เพิ่มให้เข้มขึ้นได้ แต่ลดไม่ได้", "Apply to every project. A project can be stricter, never looser")}</p>} />
         <Tabs label={t("ส่วนของหน้านี้", "Sections")} value={at} onChange={setTab} tabs={[["security", t("ความปลอดภัย", "Security")], ["approvers", t("บทบาทและผู้อนุมัติ", "Roles and approvers")], ["advanced", t("ขั้นสูง", "Advanced")]]} />
         {at === "security" && <><Panel><Head title={t("กันอนุมัติกันเอง", "Separation of duties")} />
@@ -44,7 +45,7 @@ export default function Page() {
           <Check label={t("ทุกคนต้องยืนยันตัวตนสองชั้น", "Everyone must use two-step sign-in")} sub={t("คุณต้องเปิดของตัวเองในหน้าบัญชีของฉันก่อน", "Turn on your own in My account first")} checked={o.requireTotp} disabled={save.isPending} onChange={(requireTotp) => save.mutate({ ...o, requireTotp })} />
           <form key={o.allowedNetworks.join()} className="grid max-w-md gap-2 pt-2" onSubmit={(e) => { e.preventDefault(); save.mutate({ ...o, allowedNetworks: String(new FormData(e.currentTarget).get("networks")).split(/[\s,]+/).filter(Boolean) }); }}>
             <label htmlFor="networks">{t("เข้าได้เฉพาะจาก IP เหล่านี้ บรรทัดละหนึ่งรายการ เว้นว่างคือทุกที่", "Allow sign-in only from these IP addresses, one per line. Empty means anywhere")}</label>
-            <Textarea id="networks" name="networks" rows={3} spellCheck={false} defaultValue={o.allowedNetworks.join("\n")} placeholder={"203.0.113.7\n10.0.0.0/8"} className="font-mono text-base" />
+            <Textarea id="networks" readOnly={ro} name="networks" rows={3} spellCheck={false} defaultValue={o.allowedNetworks.join("\n")} placeholder={"203.0.113.7\n10.0.0.0/8"} className="font-mono text-base" />
             <BigButton type="submit" variant="outline" className="justify-self-start" disabled={save.isPending}>{t("บันทึก IP", "Save addresses")}</BigButton>
           </form>
         </Panel>
@@ -55,11 +56,11 @@ export default function Page() {
           <StageGroups extra={extra}>{(s, name) => { const r = o.rules.find((x) => x.stage === s); return <Line key={s} main={<Two top={name} sub={r ? sayRule(r.requirements) : t("ให้แต่ละโปรเจกต์กำหนดเอง", "Each project decides")} />}><TextButton aria-label={t(`ตั้งกฎกลางขั้น ${name}`, `Organisation rule for ${name}`)} onClick={() => setStage(s)}>{r ? t("แก้", "Edit") : t("ตั้งกฎ", "Set rule")}</TextButton></Line>; }}</StageGroups>
         </Panel>
         </>}
-        {at === "advanced" && <><RuleSets /><DocTemplates /><ApiTokens /></>}
+        {at === "advanced" && <><RuleSets /><DocTemplates />{!ro && <ApiTokens />}</>}
         <Dialog open={!!stage} onOpenChange={(x) => !x && setStage(null)}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           {stage && <RuleForm key={stage} stage={stage} name={extra.find((s) => s.slug === stage)?.name} groups={rule?.requirements ?? [[]]} busy={save.isPending} onSave={(requirements) => save.mutate({ ...o, rules: [...others, { stage, requirements }] })} onClear={rule && (() => save.mutate({ ...o, rules: others }))} />}
         </DialogContent></Dialog>
-      </>;
+      </ReadOnly>;
     }}</Load>
   );
 }

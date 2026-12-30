@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, Head, Line, Panel, Pill } from "@/components/bits";
+import { BigButton, Head, Line, Panel, Pill, useReadOnly } from "@/components/bits";
 import { AskAgent, Cmd, CONNECTOR } from "@/components/connector-help";
 import { askSync } from "@/lib/agent-ask";
 import { api } from "@/lib/api";
@@ -15,6 +15,7 @@ const phaseName = (phase: string | null) => PHASES.find(([name]) => name.toLower
 
 /** เปิดปิดขั้นของโปรเจกต์ เว็บเก็บค่าไว้ แล้วคำสั่ง plan เขียนลงโปรเจกต์ */
 export function StagePlan({ p }: { p: ProjectAdmin }) {
+  const ro = useReadOnly();
   const { stages, on: saved } = p.plan, all = stages.map((s) => s.slug), start = saved?.filter((s) => all.includes(s)) ?? all;
   const [edit, setEdit] = useState<string[] | null>(null), qc = useQueryClient();
   const on = new Set(edit ?? start), changed = !saved || on.size !== start.length || start.some((s) => !on.has(s));
@@ -32,7 +33,7 @@ export function StagePlan({ p }: { p: ProjectAdmin }) {
           <label key={s.slug} className="flex min-h-11 cursor-pointer items-center justify-between gap-4 py-2"><span className={on.has(s.slug) ? "" : "text-muted-foreground"}>{stageName(s.slug, s.name)}
             {lost.length > 0 && <span className="block text-[15px] text-wait">{t(`ต้องใช้เอกสารจาก ${lost.map(names).join(", ")} ซึ่งปิดอยู่`, `Needs documents from ${lost.map(names).join(", ")}, which is off`)}</span>}
             {org && <span className="block text-[15px] text-wait">{t("กฎกลางกำหนดผู้อนุมัติขั้นนี้ไว้ ถ้าปิดจะไม่มีการอนุมัติขั้นนี้", "Organisation rules set approvers for this stage. While it is off nobody approves it")}</span>}</span>
-            <input type="checkbox" role="switch" checked={on.has(s.slug)} disabled={save.isPending} onChange={() => flip(s.slug)} className="relative h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full border border-muted-foreground bg-muted transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-[18px] before:rounded-full before:bg-muted-foreground before:transition-transform checked:border-foreground checked:bg-foreground checked:before:translate-x-5 checked:before:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" /></label>); })}</div></fieldset>)}
+            <input type="checkbox" role="switch" checked={on.has(s.slug)} disabled={save.isPending || ro} onChange={() => flip(s.slug)} className="relative h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full border border-muted-foreground bg-muted transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-[18px] before:rounded-full before:bg-muted-foreground before:transition-transform checked:border-foreground checked:bg-foreground checked:before:translate-x-5 checked:before:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" /></label>); })}</div></fieldset>)}
       <div className="flex flex-wrap items-center gap-3 pt-4"><BigButton disabled={!changed || !on.size || save.isPending} onClick={() => save.mutate()}>{t(`บันทึก เปิด ${on.size} ขั้น`, `Save, ${on.size} on`)}</BigButton>
         {edit && <BigButton variant="outline" disabled={save.isPending} onClick={() => setEdit(null)}>{t("ยกเลิก", "Cancel")}</BigButton>}
         {!on.size && <span className="text-wait">{t("ต้องเปิดอย่างน้อยหนึ่งขั้น", "Turn on at least one stage")}</span>}</div>

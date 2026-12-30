@@ -9,6 +9,7 @@ import { Pick } from "@/components/pick";
 import { ReviewStats } from "@/components/review-stats";
 import { useProject } from "@/components/shell";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useMe } from "@/components/first-run";
 import { api } from "@/lib/api";
 import { toCsv } from "@/lib/csv";
 import { bangkokDay, fmtAt } from "@/lib/format";
@@ -27,6 +28,7 @@ const received = (h: HistoryItem): Label => h.delivery === "confirmed" ? { text:
   : h.delivery === "stale" ? { text: t("ไม่ได้ใช้ผลนี้", "Not used"), tone: "plain" } : h.delivery ? { text: t("ยังไม่ยืนยัน", "Not confirmed"), tone: "plain" } : { text: t("รอบทบาทอื่น", "Waiting for other roles"), tone: "plain" };
 
 export default function Page() {
+  const me = useMe();
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
   const { project } = useProject(), extra = useStages(), [url, setUrl] = useUrl(), [saving, setSaving] = useState(false);
   const page = pageFrom(url.get("page")), range = RANGES.find(([v]) => v === url.get("range"))?.[0] ?? "all", kind = KINDS.find(([v]) => v === url.get("kind"))?.[0] ?? "all", person = url.get("person"), stage = url.get("stage"), find = url.get("q");
@@ -73,7 +75,7 @@ export default function Page() {
         )}
         <Pager page={page} size={SIZE} total={d.total} onPage={(n) => setUrl({ page: n })} />
       </div>}</Load>
-      {projects.data?.some((x) => x.isAdmin) && <ReviewStats />}
+      {(me.data?.isAuditor || projects.data?.some((x) => x.isAdmin)) && <ReviewStats />}
     </>
   );
 }

@@ -11,7 +11,8 @@ const validRule = (r: unknown, roles: Set<string>, stages: Set<string>): r is Ru
 const validShape = (b: Record<string, unknown>): boolean => Object.keys(b).every((x) => ["rules", "lockOwner", "lockRoles", "idleMinutes", "confirmPassword", "requireTotp", "allowedNetworks", "auditKeepDays"].includes(x));
 
 export const GET = handle(async () => {
-  await requireUser();
+  const viewer = await requireUser();
+  if (!viewer.is_admin && !viewer.is_auditor) throw new HttpError(403, "เฉพาะผู้ดูแลระบบเท่านั้น");
   const [r] = await sql<{ rules: Rule[]; lock_owner: boolean; lock_roles: boolean; idle_minutes: number | null; confirm_password: boolean; require_totp: boolean; allowed_networks: string[] | null; audit_keep_days: number | null }>("select rules,lock_owner,lock_roles,idle_minutes,confirm_password,require_totp,allowed_networks,audit_keep_days from org_settings where id=true");
   return { rules: r?.rules ?? [], lockOwner: r?.lock_owner ?? false, lockRoles: r?.lock_roles ?? false, idleMinutes: r?.idle_minutes ?? null, confirmPassword: r?.confirm_password ?? false, requireTotp: Boolean(r?.require_totp), allowedNetworks: Array.isArray(r?.allowed_networks) ? r.allowed_networks : [], auditKeepDays: r?.audit_keep_days ?? null };
 });

@@ -13,6 +13,8 @@ export interface GateItem {
   openedAt: string; closedAt: string | null; outcome: string | null; docCount: number;
   approvals: { roles: Requirement; by: { name: string; at: string } | null }[];
   canDecide: boolean; mine: boolean;
+  /** ส่งผลที่ค้างซ้ำได้ไหม: ผู้ดูแลโปรเจกต์หรือคนที่มีบทบาท */
+  canRetry: boolean;
   /** ทำไมคนที่มีบทบาทตรงถึงกดอนุมัติไม่ได้: เป็นเจ้าของงาน หรือใช้สิทธิ์ของตัวเองกับฉบับนี้ไปแล้ว */
   blocked: "owner" | "used" | null;
   /** ชื่อคนที่มอบบทบาทให้ ถ้าคนนี้กดได้เพราะรับมอบเท่านั้น */

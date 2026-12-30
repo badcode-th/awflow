@@ -1,4 +1,5 @@
 "use client";
+import { createContext, useContext } from "react";
 import Link from "next/link";
 import { cn } from "cn";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -16,10 +17,21 @@ export function Pill({ text, tone }: Label) {
 }
 export const DemoTag = () => <span className="text-sm font-normal text-muted-foreground">{t("(ตัวอย่าง)", "(sample)")}</span>;
 
+/** หน้าดูอย่างเดียว (ผู้ตรวจสอบ) ปุ่มที่แก้ข้อมูลหายไป ช่องเลือกกดไม่ได้ */
+const ViewOnly = createContext(false);
+export function ReadOnly({ on, children }: { on: boolean; children: React.ReactNode }) {
+  return <ViewOnly.Provider value={on}>{on && <p className="rounded-sm bg-muted px-4 py-2 text-muted-foreground">{t("บัญชีผู้ตรวจสอบ ดูได้อย่างเดียว", "Auditor account, view only")}</p>}{children}</ViewOnly.Provider>;
+}
+export const useReadOnly = () => useContext(ViewOnly);
+
 export function LinkButton({ variant = "default", className, ...p }: React.ComponentProps<typeof Link> & { variant?: "default" | "outline" }) {
+  const ro = useReadOnly();
+  if (ro) return null;
   return <Link {...p} className={cn(buttonVariants({ variant }), "h-11 px-4 text-base md:h-10", className as string)} />;
 }
 export function BigButton({ className, ...p }: React.ComponentProps<typeof Button>) {
+  const ro = useReadOnly();
+  if (ro) return null;
   return <Button {...p} className={cn("h-11 px-4 text-base md:h-10", className as string)} />;
 }
 /** ข้อมูลประกอบ เว้นช่องแทนการคั่นด้วยเครื่องหมาย */
@@ -77,14 +89,16 @@ export function Line({ main, children }: { main: React.ReactNode; children?: Rea
   return <div className="flex flex-wrap items-center gap-4 border-b py-2"><div className="min-w-52 flex-1">{main}</div>{children}</div>;
 }
 export function Check({ label, sub, checked, disabled, onChange }: { label: string; sub?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
-  return <label className="flex min-h-11 items-start gap-2 py-2"><input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-foreground" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /><span>{label}{sub && <span className="block text-[15px] text-muted-foreground">{sub}</span>}</span></label>;
+  const ro = useReadOnly();
+  return <label className="flex min-h-11 items-start gap-2 py-2"><input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-foreground" checked={checked} disabled={disabled || ro} onChange={(e) => onChange(e.target.checked)} /><span>{label}{sub && <span className="block text-[15px] text-muted-foreground">{sub}</span>}</span></label>;
 }
 /** ตัวเลือกสั้นๆ พร้อมป้ายกำกับ options เรียงตามลำดับที่ให้มา */
 export function Choose({ label, value, options, onChange, className }: { label: string; value: string; options: readonly (readonly [string, string])[]; onChange: (v: string) => void; className?: string }) {
+  const ro = useReadOnly();
   return (
     <div className={cn("grid gap-1", className)}>
       <span aria-hidden className="text-[15px] text-muted-foreground">{label}</span>
-      <Select value={value} onValueChange={(v) => onChange(v as string)} items={Object.fromEntries(options)}>
+      <Select disabled={ro} value={value} onValueChange={(v) => onChange(v as string)} items={Object.fromEntries(options)}>
         <SelectTrigger aria-label={label} className="h-11! w-full min-w-40 text-base md:h-10!"><SelectValue /></SelectTrigger>
         <SelectContent>{options.map(([v, t]) => <SelectItem key={v} value={v} className="min-h-10 text-base">{t}</SelectItem>)}</SelectContent>
       </Select>
