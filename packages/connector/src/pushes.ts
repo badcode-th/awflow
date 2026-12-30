@@ -6,7 +6,7 @@ import { tryGit } from "./git";
 import { redact } from "./redact";
 import { webBase, type LocalRepo } from "./repos";
 
-const MAX_PUSHES = 30, MAX_COMMITS = 20, CACHE_MS = 30_000;
+const MAX_PUSHES = 100, MAX_COMMITS = 20, CACHE_MS = 30_000;
 type Commit = SnapshotPush["commits"][number];
 interface Merge { number: number; branch: string | null }
 
@@ -101,7 +101,9 @@ async function repoPushes(repo: LocalRepo & { remote: string }, started: string 
     const tip = await tryGit(dir, ["rev-parse", "-q", "--verify", `${prefix}${p.branch}`]);
     p.sha = tip || p.sha;
     if (p.sha && p.sha.length < 40) p.sha = (await tryGit(dir, ["rev-parse", "-q", "--verify", `${p.sha}^{commit}`])) || p.sha;
-    if (p.branch !== main && p.sha && upstream) {
+    // push ตรงเข้า branch หลัก ไม่มีอะไรต้อง merge ต่อ
+    if (p.branch === main) p.merged = true;
+    else if (p.sha && upstream) {
       p.merged = [...requests.values()].some((r) => r.merged && r.branch === p.branch) || await tryGit(dir, ["merge-base", p.sha, upstream]) === p.sha;
       if (!p.merged) addCommits(p, await log(dir, [`--max-count=${MAX_COMMITS}`, "--no-merges", p.sha, `^${upstream}`]));
     }

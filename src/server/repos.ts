@@ -54,14 +54,14 @@ export async function machineRepos(machineId: string | null): Promise<Map<string
 }
 
 export function workGit(data: { pushes?: SnapshotPush[]; requests?: SnapshotRequest[] }, repos: Map<string, RepoWeb>): { pushes: WorkPush[] | null; requests: WorkRequest[] } {
-  const pushes = rows(data.pushes, 30).flatMap((p): WorkPush[] => {
+  const pushes = rows(data.pushes, 100).flatMap((p): WorkPush[] => {
     const repo = text(p.repo, 200), branch = branchName(p.branch);
     if (!repo || !branch) return [];
     const at = repos.get(repo) ?? NONE;
     return [{ repo, repoUrl: at.web, host: at.host, branch, url: branchUrl(at, branch), findUrl: findRequestUrl(at, branch), at: date(p.at), source: p.source === "chat" || p.source === "aidlc" ? p.source : "git", merged: p.merged === true,
       commits: rows(p.commits, 20).flatMap((c) => (typeof c.sha === "string" && SHA.test(c.sha) && date(c.at) ? [{ sha: c.sha, subject: redact(String(c.subject ?? "")).slice(0, 200), author: String(c.author ?? "").split("@")[0].slice(0, 200), at: date(c.at)!, url: commitUrl(at, c.sha) }] : [])) }];
   });
-  const requests = rows(data.requests, 30).flatMap((r): WorkRequest[] => {
+  const requests = rows(data.requests, 100).flatMap((r): WorkRequest[] => {
     const repo = text(r.repo, 200), n = r.number;
     if (!repo || typeof n !== "number" || !Number.isSafeInteger(n) || n < 1) return [];
     const at = repos.get(repo) ?? NONE;

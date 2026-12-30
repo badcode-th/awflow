@@ -8,6 +8,7 @@ import { mergeOf } from "../packages/connector/src/pushes";
 import { findRepos, webBase } from "../packages/connector/src/repos";
 import { snapshot } from "../packages/connector/src/snapshot";
 import { branchUrl, commitUrl, findRequestUrl, requestUrl } from "../src/lib/git-links";
+import { gitRows } from "../src/lib/work-git";
 import { cleanRepos, commitLink, workGit } from "../src/server/repos";
 import { workUnits } from "../src/server/views";
 
@@ -141,7 +142,7 @@ test("work merged on GitLab is found from the merge commit, without any chat", a
   web.push("main"); git(dir, "branch", "-qD", "feat/cart");
   const w = (await snapshot(p.root)).works.find((x) => x.dir === p.dir)!;
   expect(w.requests).toEqual([{ repo: "web", number: 41, branch: "feat/cart", merged: true }]);
-  expect(w.pushes).toMatchObject([{ branch: "main", source: "git", commits: [{ sha }] }]);
+  expect(w.pushes).toMatchObject([{ branch: "main", source: "git", merged: true, commits: [{ sha }] }]);
 });
 
 test("the server drops unsafe addresses and names from a machine", () => {
@@ -151,4 +152,13 @@ test("the server drops unsafe addresses and names from a machine", () => {
   expect(workGit({ pushes: [{ repo: "x", branch: "a b" }, { repo: "x", branch: "../x" }] as never, requests: [{ repo: "x", number: "1/../../evil" }, { repo: "x", number: -1 }] as never }, repos)).toEqual({ pushes: [], requests: [] });
   expect(workGit({}, repos).pushes).toBeNull();
   expect(commitLink({ sha: "a".repeat(40) }, repos)).toBeNull();
+});
+
+test("each branch is one row with its request, and a reopened branch stays unmerged", () => {
+  const repos = new Map(["web", "api"].map((n) => [n, { web: `https://gitlab.example.com/shop/${n}`, host: "gitlab" as const }]));
+  const push = (repo: string, branch: string, merged = false) => ({ repo, branch, sha: null, at: null, source: "git" as const, merged, commits: [] });
+  const { pushes, requests } = workGit({ pushes: [push("web", "a", true), push("api", "a"), push("web", "main", true)], requests: [{ repo: "web", number: 1, branch: "a", merged: true }, { repo: "web", number: 2, branch: "a", merged: false }, { repo: "web", number: 3, branch: "b", merged: true }] }, repos);
+  expect(gitRows(pushes!, requests).map((r) => [r.repo, r.branch, r.requests.map((x) => x.number), r.merged])).toEqual([["web", "a", [1, 2], false], ["api", "a", [], false], ["web", "main", [], true], ["web", "b", [3], true]]);
+  const many = Array.from({ length: 60 }, (_, i) => push("web", `feat/${i}`));
+  expect(workGit({ pushes: many }, repos).pushes).toHaveLength(60);
 });

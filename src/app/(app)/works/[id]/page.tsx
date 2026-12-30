@@ -1,5 +1,6 @@
 "use client";
 import { use } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Tabs, useTab } from "@/components/paged";
 import { DemoTag, LinkButton, Load, Meta, PageHead } from "@/components/bits";
@@ -28,7 +29,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
       const tabs = TABS.filter(([k]) => (k !== "units" || w.units.length) && (k !== "trace" || w.trace.length)), tab = tabs.some(([k]) => k === chosen) ? chosen : "stages";
       return <>
         <PageHead title={<>{w.label} {w.demo && <DemoTag />}</>} back={{ href: `/projects/${w.projectId}`, label: w.project }}
-          sub={<Meta><span>{t("ผ่าน", "Done")}{" "}{w.completed}{" "}{t("จาก", "of")}{" "}{w.planned}{" "}{t("ขั้น", "stages")}</span>{w.owner && <span>{t("เจ้าของงาน", "Owner")}{" "}{w.owner}</span>}{w.responsible && <span>{t("คนดูแล", "Responsible")}{" "}{w.responsible}</span>}<span>{t("ล่าสุด", "Last update")}{" "}{fmtAt(w.lastActivity)}</span>{w.requests.slice(0, 2).map((r) => <Out key={`${r.repo}${r.number}`} href={r.url}>{requestName(r.host, r.number)} {r.repo}</Out>)}</Meta>}
+          sub={<Meta><span>{t("ผ่าน", "Done")}{" "}{w.completed}{" "}{t("จาก", "of")}{" "}{w.planned}{" "}{t("ขั้น", "stages")}</span>{w.owner && <span>{t("เจ้าของงาน", "Owner")}{" "}{w.owner}</span>}{w.responsible && <span>{t("คนดูแล", "Responsible")}{" "}{w.responsible}</span>}<span>{t("ล่าสุด", "Last update")}{" "}{fmtAt(w.lastActivity)}</span><OpenRequests w={w} /></Meta>}
           action={w.gate ? <LinkButton href={`/gates/${w.gate.id}`}>{w.gate.mine ? t("อ่านและตัดสินใจ", "Read and decide") : t("ดูขั้นที่รออนุมัติ", "See what is waiting")}</LinkButton> : w.question && <LinkButton href={`/questions/${w.question.id}`}>{toAnswer(w.question) ? t("ตอบคำถามของ agent", "Answer the agent") : t("ดูคำถามของ agent", "See the agent's question")}</LinkButton>} />
         {w.openQuestions.length > 0 && !w.question && !w.gate && (
           <section className="rounded-sm bg-wait-bg px-4 py-3 text-wait"><h2 className="font-semibold">{t("agent รอคำตอบในแชต", "The agent is waiting for an answer in the chat")}</h2>
@@ -40,4 +41,13 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
       </>;
     }}</Load>
   );
+}
+
+/** อันเดียวเปิดได้เลย หลายอันไปดูรวมในแท็บ */
+function OpenRequests({ w }: { w: WorkDetail }) {
+  const open = w.requests.filter((r) => !r.merged);
+  if (!open.length) return null;
+  if (open.length === 1) return <Out href={open[0].url} quiet>{requestName(open[0].host, open[0].number)}</Out>;
+  const name = open.every((r) => r.host === "github") ? "PR" : "MR";
+  return <Link href={`/works/${w.id}?tab=git`} className="underline decoration-border underline-offset-3 hover:decoration-current">{t(`${name} ${open.length} รายการ`, `${open.length} ${name}s`)}</Link>;
 }

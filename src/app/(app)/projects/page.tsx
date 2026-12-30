@@ -33,7 +33,7 @@ export default function Page() {
                   <Link href={`/docs/${p.id}`} className="ml-auto text-[15px] underline underline-offset-3">{t("เอกสาร", "Documents")}</Link>
                   {p.isAdmin && <Link href={`/settings/${p.id}`} className="text-[15px] underline underline-offset-3">{t("สิทธิ์และเครื่อง", "Access and machines")}</Link>}
                 </div>
-                <RepoLine repos={p.repos} />
+                <RepoLine id={p.id} repos={p.repos} />
                 {!p.works.length && <p className="mt-2 text-muted-foreground">{t("ยังไม่มีงาน", "No work yet")}{p.isAdmin && !p.demo && <> <Link href={`/settings/${p.id}/machine`} className="text-foreground underline underline-offset-3">{t("เพิ่มเครื่องและตั้งค่า agent", "Add a machine and set up the agent")}</Link></>}</p>}
                 {p.shown.length > 0 && <WorkRows works={p.shown.slice(0, FEW)} />}
                 {p.shown.length > FEW && <Link href={`/projects/${p.id}${find && !matches(p.name, find) ? `?${new URLSearchParams({ q: find })}` : ""}`} className="inline-flex min-h-11 items-center underline underline-offset-3">{t(`ดูทั้งหมด ${p.shown.length} งาน`, `See all ${p.shown.length}`)}</Link>}
