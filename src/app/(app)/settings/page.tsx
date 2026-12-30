@@ -12,7 +12,7 @@ export default function Page() {
   const me = useMe();
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
   const status = useQuery({ queryKey: ["status"], queryFn: () => api<StatusView>("/status") });
-  const look = !!(me.data?.isAdmin || me.data?.isAuditor), mine = (projects.data ?? []).filter((p) => p.isAdmin || me.data?.isAuditor), mail = status.data?.mail;
+  const look = !!(me.data?.isAdmin || me.data?.isAuditor), mine = (projects.data ?? []).filter((p) => p.isAdmin || look), mail = status.data?.mail;
   const org = [
     ...(look ? [["/people", t("บัญชีผู้ใช้", "Accounts"), t("สร้าง ปิด และดูบัญชี", "Create, disable and view accounts")], ["/org", t("กฎกลาง", "Organisation rules"), t("ความปลอดภัยและกฎที่ใช้กับทุกโปรเจกต์", "Security and rules for every project")]] : []),
     ...(look ? [["/audit", t("บันทึกตรวจสอบ", "Audit log"), t("ใครทำอะไรเมื่อไร", "Who did what, and when")]] : []),

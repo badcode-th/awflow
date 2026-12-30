@@ -61,7 +61,7 @@ function Review({ latest }: { latest: GateDetail }) {
           {reviews.length > 0 && <div id="ai-review" className="scroll-mt-6">{reviews.map((r) => <AiReview key={r.path} review={r} unit={reviews.length > 1 ? r.unit : null} />)}</div>}
           {!doc && <p className="text-muted-foreground">{t("ขั้นนี้ไม่มีเอกสารให้อ่าน ถามเจ้าของงานก่อนอนุมัติ", "This stage has no documents. Ask the owner before you approve")}</p>}
           {changed && doc.previous && <button type="button" className="mb-4 min-h-11 text-[15px] text-muted-foreground underline underline-offset-3" onClick={() => setPlain(!plain)}>{plain ? t("แสดงส่วนที่เปลี่ยน", "Show changes") : t("ดูฉบับเต็มและใส่ความเห็น", "Show full text and comment")}</button>}
-          {doc && (changed && doc.previous && !plain ? <DocDiff before={doc.previous} after={doc.text} /> : <CommentedDoc key={doc.path + doc.sha} gate={latest.id} doc={doc} comments={latest.comments} open={!latest.closedAt} />)}
+          {doc && (changed && doc.previous && !plain ? <DocDiff before={doc.previous} after={doc.text} /> : <CommentedDoc key={doc.path + doc.sha} gate={latest.id} doc={doc} comments={latest.comments} open={!latest.closedAt && latest.canComment} />)}
         </Panel>
         <ApprovalBox gate={latest} digest={read.digest} version={read.version} outdated={outdated} onRefresh={() => { setRead(latest); setPlain(false); }} />
       </div>

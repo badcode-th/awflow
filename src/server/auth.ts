@@ -150,11 +150,13 @@ export async function requireUser() {
 }
 
 export interface Membership { is_admin: boolean; roles: string[] }
+/** ผู้ดูแลระบบและผู้ตรวจสอบเปิดดูได้ทุกโปรเจกต์ การแก้และอนุมัติยังต้องเป็นสมาชิก */
+export const seesAll = (user: Pick<User, "is_admin" | "is_auditor">) => Boolean(user.is_admin || user.is_auditor);
 /** ไม่บอกว่าโปรเจกต์มีอยู่ ถ้าคนถามไม่มีสิทธิ์ */
 export async function requireMember(projectId: string, user: User): Promise<Membership> {
   const [m] = await sql<Membership>("select is_admin, roles from members where project_id=$1 and user_id=$2", [projectId, user.id]);
-  // ผู้ตรวจสอบดูได้ทุกโปรเจกต์ การเขียนถูกกันไว้แล้วใน requireUser
-  if (!m && user.is_auditor && (await sql("select 1 from projects where id=$1", [projectId])).length) return { is_admin: false, roles: [] };
+  // เส้นทางที่แก้ข้อมูลต้องเช็คสมาชิกหรือ requireProjectAdmin เอง ค่านี้ให้แค่อ่าน
+  if (!m && seesAll(user) && (await sql("select 1 from projects where id=$1", [projectId])).length) return { is_admin: false, roles: [] };
   if (!m) throw new HttpError(404, "ไม่พบข้อมูล หรือคุณไม่มีสิทธิ์ดู");
   return m;
 }

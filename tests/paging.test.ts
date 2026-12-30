@@ -33,17 +33,17 @@ beforeEach(async () => {
   await startSession("boss");
 });
 
-test("ประวัติแบ่งหน้าไม่ซ้ำไม่ขาด และนับเฉพาะโปรเจกต์ที่ดูได้", async () => {
+test("ประวัติแบ่งหน้าไม่ซ้ำไม่ขาด ผู้ดูแลระบบเห็นทุกโปรเจกต์", async () => {
   const pages = await Promise.all([1, 2, 3, 4].map((n) => history(`page=${n}&size=25`)));
-  expect(pages.map((p) => p.body.items.length)).toEqual([25, 25, 10, 0]);
-  expect(new Set(pages.flatMap((p) => p.body.items.map((x) => x.serial))).size).toBe(60);
-  expect(pages[0].body.total).toBe(60);
-  expect(pages[0].body.people.map((x) => x.username)).toEqual(["boss", "user7"]);
+  expect(pages.map((p) => p.body.items.length)).toEqual([25, 25, 11, 0]);
+  expect(new Set(pages.flatMap((p) => p.body.items.map((x) => x.serial))).size).toBe(61);
+  expect(pages[0].body.total).toBe(61);
+  expect(pages[0].body.people.map((x) => x.username)).toEqual(["boss", "out", "user7"]);
 });
 
 test("กรองประวัติรวมกันได้ และเครื่องหมายพิเศษไม่กลายเป็นตัวแทนทุกคำ", async () => {
   expect((await history("kind=change&person=boss")).body.total).toBe(6);
-  expect((await history("project=hidden")).body.total).toBe(0);
+  expect((await history("project=hidden")).body.total).toBe(1);
   expect((await history("stage=code-generation")).body.total).toBe(0);
   expect((await history(`q=${encodeURIComponent("100%_DONE refund")}`)).body.total).toBe(60);
   expect((await history(`q=${encodeURIComponent("100%x")}`)).body.total).toBe(0);

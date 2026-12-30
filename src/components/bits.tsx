@@ -19,8 +19,8 @@ export const DemoTag = () => <span className="text-sm font-normal text-muted-for
 
 /** หน้าดูอย่างเดียว (ผู้ตรวจสอบ) ปุ่มที่แก้ข้อมูลหายไป ช่องเลือกกดไม่ได้ */
 const ViewOnly = createContext(false);
-export function ReadOnly({ on, children }: { on: boolean; children: React.ReactNode }) {
-  return <ViewOnly.Provider value={on}>{on && <p className="rounded-sm bg-muted px-4 py-2 text-muted-foreground">{t("บัญชีผู้ตรวจสอบ ดูได้อย่างเดียว", "Auditor account, view only")}</p>}{children}</ViewOnly.Provider>;
+export function ReadOnly({ on, note, children }: { on: boolean; note?: string; children: React.ReactNode }) {
+  return <ViewOnly.Provider value={on}>{on && <p className="rounded-sm bg-muted px-4 py-2 text-muted-foreground">{note ?? t("บัญชีผู้ตรวจสอบ ดูได้อย่างเดียว", "Auditor account, view only")}</p>}{children}</ViewOnly.Provider>;
 }
 export const useReadOnly = () => useContext(ViewOnly);
 

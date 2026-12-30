@@ -2,7 +2,7 @@ import "server-only";
 import { t } from "@/lib/i18n";
 import type { SnapshotQuestion, SnapshotQuestionItem, WorkSnapshot } from "../../packages/connector/src/protocol";
 import type { AnswerInput, Person, QuestionDetail, QuestionItem } from "@/lib/types";
-import { newId, type User } from "./auth";
+import { newId, seesAll, type User } from "./auth";
 import { json, sql, tx, type Sql } from "./db";
 import { HttpError } from "./http";
 import { WORK_OWNER_IDS_SQL } from "./ownership";
@@ -15,7 +15,7 @@ type QuestionRow = {
   id: string; work_id: string; project_id: string; project: string; demo: boolean; type: string;
   stage: string | null; unit: string | null; digest: string; context: string | null;
   items: SnapshotQuestionItem[]; version: number; asked_at: Date; closed_at: Date | null; outcome: string | null;
-  data: WorkSnapshot; work: string; my_roles: string[]; owner_ids: string[]; machine: string | null;
+  data: WorkSnapshot; work: string; my_roles: string[]; is_member: boolean; owner_ids: string[]; machine: string | null;
   online: boolean; last_seen_at: Date | null;
   answer: { id: string; serial: number; name: string; at: Date; status: "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; chat_open: boolean; send_now: boolean } | null;
 };
@@ -23,7 +23,7 @@ type QuestionRow = {
 const iso = (v: Date | string | null | undefined) => v ? new Date(v).toISOString() : null;
 const ONLINE = "coalesce(m.last_seen_at > now() - interval '60 seconds' and m.revoked_at is null, false)";
 const QUESTIONS = `select q.*, w.project_id, p.name as project, p.demo, w.data, w.data->>'label' as work,
-    coalesce(me.roles,'[]') as my_roles, ${WORK_OWNER_IDS_SQL} as owner_ids, m.name as machine,
+    coalesce(me.roles,'[]') as my_roles, me.user_id is not null as is_member, ${WORK_OWNER_IDS_SQL} as owner_ids, m.name as machine,
     ${ONLINE} as online, m.last_seen_at,
     (select row_to_json(x) from (
       select id,serial,user_name as name,created_at as at,status,error,chat_open,send_now
@@ -43,13 +43,13 @@ const asQuestion = (r: QuestionRow, user: User): QuestionItem => ({
   machine: r.machine, online: r.online, lastSeenAt: iso(r.last_seen_at),
 });
 
-export async function questionItems(user: User) {
-  const rows = await sql<QuestionRow>(`${QUESTIONS} where q.closed_at is null and (me.user_id is not null or $2::boolean) order by q.asked_at,q.id`, [user.id, Boolean(user.is_auditor)]);
+export async function questionItems(user: User, all = Boolean(user.is_auditor)) {
+  const rows = await sql<QuestionRow>(`${QUESTIONS} where q.closed_at is null and (me.user_id is not null or $2::boolean) order by q.asked_at,q.id`, [user.id, all]);
   return Promise.all(rows.map(async (r) => { const roles = await rolesFor(sql, r.project_id, user.id); return asQuestion({ ...r, my_roles: roles.effective }, user); }));
 }
 
 export async function questionDetail(user: User, id: string): Promise<QuestionDetail> {
-  const [r] = await sql<QuestionRow>(`${QUESTIONS} where q.id=$2 and (me.user_id is not null or $3::boolean)`, [user.id, id, Boolean(user.is_auditor)]);
+  const [r] = await sql<QuestionRow>(`${QUESTIONS} where q.id=$2 and (me.user_id is not null or $3::boolean)`, [user.id, id, seesAll(user)]);
   if (!r) throw new HttpError(404, "ไม่พบคำถามนี้ หรือคุณไม่มีสิทธิ์ดู");
   const [given] = await sql<{ items: AnswerInput[] }>(
     "select items from answers where question_id=$1 and (digest=$2 or status='sent') order by created_at desc limit 1", [id, r.digest]);
@@ -57,7 +57,8 @@ export async function questionDetail(user: User, id: string): Promise<QuestionDe
   const forwards = await sql<{ from_name: string; to_name: string; note: string | null; created_at: Date }>("select from_name,to_name,note,created_at from question_forwards where question_id=$1 and question_version=$2 order by created_at", [id, r.version]);
   const candidates: Person[] = [];
   const people = await sql<Person>("select u.id,u.name,u.username from members m join users u on u.id=m.user_id where m.project_id=$1 and u.disabled_at is null and not u.is_auditor and u.id<>$2 order by u.name", [r.project_id, user.id]);
-  for (const person of people) {
+  // คนที่แค่เปิดดู ส่งคำถามต่อไม่ได้
+  for (const person of r.is_member && !user.is_auditor ? people : []) {
     const roles = await rolesFor(sql, r.project_id, person.id, r.owner_ids).then((x) => x.effective);
     if (roles.length || r.owner_ids.includes(person.id)) candidates.push(person);
   }

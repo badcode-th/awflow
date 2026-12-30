@@ -6,7 +6,7 @@ import { customStages } from "./stages";
 import { changedSince, stageGaps } from "@/lib/readiness";
 import { allStages, isBuiltIn, requirementsFor, resolveRole, stageName, type Rule } from "@/lib/stages";
 import type { DocRef, GateDetail, GateItem, HistoryPage, Person, MachineItem, Overview, ProjectAdmin, ProjectItem, StatusView, WebhookEvent, WorkDetail, WorkItem } from "@/lib/types";
-import { requireMember, requireProjectAdmin, type User } from "./auth";
+import { requireMember, requireProjectAdmin, seesAll, type User } from "./auth";
 import { approvalState, canSatisfy, type DecisionRow, type GateRow } from "./core";
 import { sql } from "./db";
 import { HttpError } from "./http";
@@ -26,14 +26,14 @@ type WorkData = Omit<WorkSnapshot, "docs"> & { docs: DocRef[] };
 
 const GATES = `select g.*, w.project_id, p.name as project, p.demo,
     case when p.demo or not coalesce(os.lock_owner,false) then p.owner_can_approve else false end as owner_can_approve,
-    case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles, w.data->>'label' as work, coalesce(me.roles,'[]') as my_roles, coalesce(me.is_admin,false) as my_admin,
+    case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles, w.data->>'label' as work, coalesce(me.roles,'[]') as my_roles, coalesce(me.is_admin,false) as my_admin, me.user_id is not null as is_member,
     ${WORK_OWNER_IDS_SQL} as owner_ids,
     m.name as machine, ${ONLINE} as online, m.last_seen_at,
     (select row_to_json(x) from (select id,kind,status,error,sent_at,confirmed_at,digest,chat_open,send_now from deliveries where gate_id=g.id order by (digest=g.digest) desc,created_at desc limit 1) x) as delivery,
     coalesce(os.role_renames,'{}') as role_renames
   from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id left join org_settings os on os.id=true
   left join members me on me.project_id=p.id and me.user_id=$1 left join machines m on m.id=w.session_machine_id`;
-type GateJoin = GateRow & { project: string; demo: boolean; work: string; my_roles: string[]; my_admin: boolean; my_behalf_of: string | null; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; machine: string | null; online: boolean; last_seen_at: Date | null; delivery: (GateItem["delivery"] & { digest: string; chat_open: boolean; send_now: boolean }) | null; role_renames: Record<string, string> };
+type GateJoin = GateRow & { project: string; demo: boolean; work: string; my_roles: string[]; my_admin: boolean; is_member: boolean; my_behalf_of: string | null; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; machine: string | null; online: boolean; last_seen_at: Date | null; delivery: (GateItem["delivery"] & { digest: string; chat_open: boolean; send_now: boolean }) | null; role_renames: Record<string, string> };
 
 async function decisionsOf(ids: string[]) {
   return ids.length ? sql<DecisionRow>("select * from decisions where gate_id = any($1::text[]) order by serial", [ids]) : [];
@@ -56,6 +56,7 @@ function toItem(g: GateJoin, ds: DecisionRow[], user: User): GateItem {
     openedAt: iso(g.opened_at)!, closedAt: iso(g.closed_at), outcome: g.outcome, docCount: g.docs.length,
     approvals: approvals.map((a) => ({ roles: a.roles, by: a.by && { name: a.by.name, at: iso(a.by.at)! } })),
     canDecide: !user.is_auditor && !g.closed_at && !live && matches,
+    canComment: !user.is_auditor && g.is_member,
     canRetry: !user.is_auditor && (g.my_admin || g.my_roles.length > 0),
     mine: !user.is_auditor && !g.closed_at && !live && matches && !owner && !used && after > before,
     blocked: owner && matches ? "owner" : used ? "used" : null,
@@ -83,8 +84,8 @@ export function workUnits(value: unknown, repos: Map<string, RepoWeb> = new Map(
   });
 }
 
-export async function gateItems(user: User, where = "g.closed_at is null", params: unknown[] = []): Promise<GateItem[]> {
-  const rows = await sql<GateJoin>(`${GATES} where ${user.is_auditor ? "true" : "me.user_id is not null"} and ${where} order by g.opened_at`, [user.id, ...params]);
+export async function gateItems(user: User, where = "g.closed_at is null", params: unknown[] = [], all = Boolean(user.is_auditor)): Promise<GateItem[]> {
+  const rows = await sql<GateJoin>(`${GATES} where ${all ? "true" : "me.user_id is not null"} and ${where} order by g.opened_at`, [user.id, ...params]);
   for (const row of rows) { const context = await rolesFor(sql, row.project_id, user.id, row.owner_ids, row.owner_can_approve); row.my_roles = context.effective; row.my_behalf_of = usedDelegation(context, [...new Set(row.requirements.flat())])?.name ?? null; }
   const ds = await decisionsOf(rows.map((r) => r.id));
   return rows.map((g) => toItem(g, ds, user));
@@ -108,7 +109,7 @@ async function readinessOf(g: GateJoin, data: WorkData): Promise<GateDetail["rea
 const rank = (p: string) => (/\/reviews\//.test(p) ? 2 : /-questions\.md$/.test(p) ? 1 : 0);
 
 export async function gateDetail(user: User, id: string): Promise<GateDetail> {
-  const [g] = await sql<GateJoin>(`${GATES} where g.id=$2 and ${user.is_auditor ? "true" : "me.user_id is not null"}`, [user.id, id]);
+  const [g] = await sql<GateJoin>(`${GATES} where g.id=$2 and ${seesAll(user) ? "true" : "me.user_id is not null"}`, [user.id, id]);
   if (!g) throw new HttpError(404, "ไม่พบเรื่องนี้ หรือคุณไม่มีสิทธิ์ดู");
   { const context = await rolesFor(sql, g.project_id, user.id, g.owner_ids, g.owner_can_approve); g.my_roles = context.effective; g.my_behalf_of = usedDelegation(context, [...new Set(g.requirements.flat())])?.name ?? null; }
   const ds = await decisionsOf([id]);
@@ -157,10 +158,10 @@ const WORKS = `select w.id,w.project_id,p.name as project,p.demo,w.data,w.update
 export async function projects(user: User): Promise<ProjectItem[]> {
   const ps = await sql<{ id: string; name: string; demo: boolean; is_admin: boolean }>(
     `select p.id,p.name,p.demo,coalesce(m.is_admin,false) as is_admin from projects p left join members m on m.project_id=p.id and m.user_id=$1
-     where ${user.is_auditor ? "true" : "m.user_id is not null"} order by p.created_at`, [user.id]);
-  const gates = await gateItems(user);
-  const questions = await questionItems(user);
-  const works = (await sql(`${WORKS} where ${user.is_auditor ? "true" : "me.user_id is not null"} order by w.last_activity desc nulls last`, [user.id])).map((w) => {
+     where ${seesAll(user) ? "true" : "m.user_id is not null"} order by p.created_at`, [user.id]);
+  const gates = await gateItems(user, undefined, undefined, seesAll(user));
+  const questions = await questionItems(user, seesAll(user));
+  const works = (await sql(`${WORKS} where ${seesAll(user) ? "true" : "me.user_id is not null"} order by w.last_activity desc nulls last`, [user.id])).map((w) => {
     const item = toWorkItem(w, gates);
     const open = questions.filter((x) => x.workId === item.id && !x.closedAt);
     return { ...item, questions: open.length ? open.reduce((n, x) => n + Math.max(1, x.count), 0) : item.questions, question: open[0] ?? null };
@@ -170,14 +171,14 @@ export async function projects(user: User): Promise<ProjectItem[]> {
 }
 
 export async function overview(user: User, projectId: string | null): Promise<Overview> {
-  if (projectId && !user.is_auditor) await requireMember(projectId, user);
+  if (projectId && !seesAll(user)) await requireMember(projectId, user);
   const pick = <T extends { projectId: string }>(xs: T[]) => (projectId ? xs.filter((x) => x.projectId === projectId) : xs);
   const works = pick((await projects(user)).flatMap((p) => p.works)).filter((w) => !["complete", "archived"].includes(w.lifecycle));
-  const gates = pick(await gateItems(user));
+  const gates = pick(await gateItems(user, undefined, undefined, seesAll(user)));
   const days = await sql<{ day: string; kind: string; n: number }>(
     `select to_char(d.created_at at time zone 'Asia/Bangkok','YYYY-MM-DD') as day, d.kind, count(*)::int as n
      from decisions d join gates g on g.id=d.gate_id join works w on w.id=g.work_id left join members me on me.project_id=w.project_id and me.user_id=$1
-     where d.created_at > now() - interval '15 days' and (${user.is_auditor ? "true" : "me.user_id is not null"}) and ($2::text is null or w.project_id=$2) group by 1,2`, [user.id, projectId]);
+     where d.created_at > now() - interval '15 days' and (${seesAll(user) ? "true" : "me.user_id is not null"}) and ($2::text is null or w.project_id=$2) group by 1,2`, [user.id, projectId]);
   const chart = Array.from({ length: 14 }, (_, i) => {
     const day = new Date(Date.now() + 7 * 36e5 - (13 - i) * 864e5).toISOString().slice(0, 10);
     const n = (k: string) => days.find((d) => d.day === day && d.kind === k)?.n ?? 0;
@@ -200,9 +201,9 @@ const median = (values: number[]) => {
 async function roleWaiting(user: User, projectId: string | null): Promise<Overview["waiting"]> {
   const settings = await roleSettings(sql);
   const projects = await sql<{ id: string; demo: boolean }>(`select p.id,p.demo from projects p left join members m on m.project_id=p.id and m.user_id=$1
-    where (${user.is_auditor ? "true" : "m.user_id is not null"}) and ($2::text is null or p.id=$2) order by p.id`, [user.id, projectId]);
+    where (${seesAll(user) ? "true" : "m.user_id is not null"}) and ($2::text is null or p.id=$2) order by p.id`, [user.id, projectId]);
   const real = projects.some((project) => !project.demo);
-  const visible = user.is_auditor ? projects : projects.filter((project) => projectId || !real || !project.demo);
+  const visible = seesAll(user) ? projects : projects.filter((project) => projectId || !real || !project.demo);
   if (!visible.length) return settings.roles.map((role) => ({ role, open: 0, oldest: null, done: 0, medianHours: null }));
   const ids = visible.map((project) => project.id);
   const gates = await sql<WaitingGate>(`select g.id,g.requirements,g.digest,g.opened_at,g.closed_at,w.project_id,p.demo,
@@ -248,7 +249,7 @@ async function roleWaiting(user: User, projectId: string | null): Promise<Overvi
 }
 
 export async function workDetail(user: User, id: string): Promise<WorkDetail> {
-  const [r] = await sql(`${WORKS} where w.id=$2 and (${user.is_auditor ? "true" : "me.user_id is not null"})`, [user.id, id]);
+  const [r] = await sql(`${WORKS} where w.id=$2 and (${seesAll(user) ? "true" : "me.user_id is not null"})`, [user.id, id]);
   if (!r) throw new HttpError(404, "ไม่พบงานนี้ หรือคุณไม่มีสิทธิ์ดู");
   const d = r.data as WorkData;
   const gates = await gateItems(user, "w.id=$2", [id]);
@@ -272,7 +273,7 @@ export async function workDetail(user: User, id: string): Promise<WorkDetail> {
 export async function workDoc(user: User, id: string, path: string) {
   const [r] = await sql<{ body: string }>(
     `select v.body from doc_versions v join works w on w.id=v.work_id left join members me on me.project_id=w.project_id and me.user_id=$1
-     cross join lateral jsonb_array_elements(w.data->'docs') x where w.id=$2 and v.path=$3 and x->>'path'=v.path and x->>'sha'=v.sha and (${user.is_auditor ? "true" : "me.user_id is not null"})`, [user.id, id, path]);
+     cross join lateral jsonb_array_elements(w.data->'docs') x where w.id=$2 and v.path=$3 and x->>'path'=v.path and x->>'sha'=v.sha and (${seesAll(user) ? "true" : "me.user_id is not null"})`, [user.id, id, path]);
   if (!r) throw new HttpError(404, "ไม่พบเอกสารนี้");
   return { text: r.body };
 }
@@ -280,7 +281,7 @@ export async function workDoc(user: User, id: string, path: string) {
 export interface HistoryFilter { q?: string | null; kind?: "approve" | "change" | null; person?: string | null; stage?: string | null; project?: string | null; from?: string | null; before?: number | null }
 export async function history(user: User, f: HistoryFilter = {}, page: PageQuery = { limit: 25, offset: 0 }): Promise<HistoryPage> {
   const from = "from decisions d join gates g on g.id=d.gate_id join works w on w.id=g.work_id join projects p on p.id=w.project_id left join members me on me.project_id=p.id and me.user_id=$1";
-  const seen = user.is_auditor ? "true" : "me.user_id is not null";
+  const seen = seesAll(user) ? "true" : "me.user_id is not null";
   const params: unknown[] = [user.id], where = [seen];
   const add = (column: string, value: unknown) => { if (value) { params.push(value); where.push(`${column}$${params.length}`); } };
   add("d.kind=", f.kind); add("d.user_id=", f.person); add("g.stage=", f.stage); add("p.id=", f.project); add("d.created_at>=", f.from); add("d.serial<", f.before);
@@ -311,7 +312,7 @@ export async function status(user: User): Promise<StatusView> {
 }
 
 export async function projectAdmin(user: User, id: string): Promise<ProjectAdmin> {
-  if (!user.is_auditor) await requireProjectAdmin(id, user);
+  if (!seesAll(user)) await requireProjectAdmin(id, user);
   const [p] = await sql("select p.id,p.name,p.demo,p.plan,p.installed_stages,p.rules,p.owner_can_approve,p.one_many_roles,coalesce(os.rules,'[]') as org_rules,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles,os.idle_minutes,coalesce(os.confirm_password,false) as confirm_password,coalesce(os.require_totp,false) as require_totp,coalesce(os.allowed_networks,'[]') as allowed_networks,os.audit_keep_days,coalesce(os.role_renames,'{}') as role_renames from projects p left join org_settings os on os.id=true where p.id=$1", [id]);
   const members = await sql(`select u.id,u.name,u.username,m.is_admin as "isAdmin",m.roles,u.disabled_at is not null as disabled,
       (select count(*)::int from machines mm where mm.project_id=$1 and mm.owner_id=u.id and mm.revoked_at is null) as machines

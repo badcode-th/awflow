@@ -75,7 +75,7 @@ export default function Page() {
         )}
         <Pager page={page} size={SIZE} total={d.total} onPage={(n) => setUrl({ page: n })} />
       </div>}</Load>
-      {(me.data?.isAuditor || projects.data?.some((x) => x.isAdmin)) && <ReviewStats />}
+      {(me.data?.isAuditor || me.data?.isAdmin || projects.data?.some((x) => x.isAdmin)) && <ReviewStats />}
     </>
   );
 }

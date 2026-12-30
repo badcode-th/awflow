@@ -36,7 +36,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const patch = (body: unknown) => api(`/projects/${id}`, { method: "PATCH", body });
   const hit = (m: Member) => matches(`${m.name} ${m.username} ${m.roles.join(" ")}`, find);
   return (
-    <Load q={q}>{(p) => { const tab = chosen === "stages" || chosen === "notify" ? "advanced" : chosen; return <ReadOnly on={!!me.data?.isAuditor}>
+    <Load q={q}>{(p) => { const tab = chosen === "stages" || chosen === "notify" ? "advanced" : chosen; return <ReadOnly on={!!me.data && !p.members.some((m) => m.id === me.data.id && m.isAdmin)} note={me.data?.isAuditor ? undefined : t("ดูได้อย่างเดียว ต้องเป็นผู้ดูแลโปรเจกต์นี้จึงจะแก้ได้", "View only. You must be an admin of this project to change it")}>
       <PageHead title={t("ตั้งค่าโปรเจกต์", "Project settings")} back={{ href: "/settings", label: t("ตั้งค่า", "Settings") }} sub={<Meta><span>{p.name}</span>{p.demo && <DemoTag />}</Meta>} />
       <Tabs label={t("ส่วนของหน้านี้", "Sections")} value={tab} onChange={setTab} tabs={[["people", t("คน", "People"), p.members.length], ["machines", t("เครื่อง", "Machines"), p.machines.length], ["rules", t("กฎการอนุมัติ", "Approval rules")], ["advanced", t("ขั้นสูง", "Advanced")]]} />
       {tab === "machines" && <><Panel><Head title={t("เครื่อง", "Machines")} action={!p.demo && <LinkButton href={`/settings/${id}/machine`}>{t("เพิ่มเครื่อง", "Add machine")}</LinkButton>} />
