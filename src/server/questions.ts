@@ -167,15 +167,24 @@ export function answerMessage(items: SnapshotQuestionItem[], answers: AnswerInpu
 }
 
 async function notifyQuestionWaiters(q: Sql, questionId: string) {
+  const state = await questionWaiters(q, questionId);
+  if (!state) return;
+  if (state.answered) return readPrefix(q, "question", `${questionId}:`);
+  for (const userId of state.userIds) await notify(q, userId, "question", `${questionId}:${state.question.version}`, state.question.work, `/questions/${questionId}`);
+}
+
+/** ใครตอบคำถามนี้ได้ คืน null เมื่อปิดแล้วหรือเป็นตัวอย่าง answered คือมีคนตอบแล้ว รอส่งถึง agent */
+export async function questionWaiters(q: Sql, questionId: string) {
   const [question] = await q<QuestionRow & { demo: boolean; answered: boolean }>(`select q.*,w.project_id,p.demo,w.data,w.data->>'label' as work,${WORK_OWNER_IDS_SQL} as owner_ids,
       exists (select 1 from answers a where a.question_id=q.id and a.status in ('held','queued','sent','failed','confirmed')) as answered
     from questions q join works w on w.id=q.work_id join projects p on p.id=w.project_id where q.id=$1`, [questionId]);
-  if (!question || question.demo || question.closed_at) return;
-  if (question.answered) return readPrefix(q, "question", `${questionId}:`);
-  const members = await q<{ user_id: string }>("select m.user_id from members m join users u on u.id=m.user_id where m.project_id=$1 and u.disabled_at is null", [question.project_id]);
-  for (const { user_id } of members) {
-    if (question.owner_ids.includes(user_id) || (await rolesFor(q, question.project_id, user_id)).effective.length) await notify(q, user_id, "question", `${questionId}:${question.version}`, question.work, `/questions/${questionId}`);
+  if (!question || question.demo || question.closed_at) return null;
+  const userIds: string[] = [];
+  if (!question.answered) {
+    const members = await q<{ user_id: string }>("select m.user_id from members m join users u on u.id=m.user_id where m.project_id=$1 and u.disabled_at is null", [question.project_id]);
+    for (const { user_id } of members) if (question.owner_ids.includes(user_id) || (await rolesFor(q, question.project_id, user_id)).effective.length) userIds.push(user_id);
   }
+  return { question, answered: question.answered, userIds };
 }
 
 const isText = (x: unknown): x is string => typeof x === "string";

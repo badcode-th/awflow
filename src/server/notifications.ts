@@ -17,11 +17,13 @@ export async function notify(q: Sql, userId: string, kind: NoticeKind, ref: stri
 
 /** เรื่องจบแล้ว ให้ถือว่าอ่านแล้ว ของทุกคนหรือเฉพาะคนที่ระบุ */
 export async function readPrefix(q: Sql, kind: NoticeKind, prefix: string, userId: string | null = null) {
-  await q("update notifications set read_at=now() where kind=$1 and starts_with(ref,$2) and read_at is null and ($3::text is null or user_id=$3)", [kind, prefix, userId]);
+  // เตือนซ้ำของคนคนนั้นจบพร้อมเรื่องเดิม
+  const also = kind === "gate" || kind === "question" ? "reminder" : kind;
+  await q("update notifications set read_at=now() where kind in ($1,$4) and starts_with(ref,$2) and read_at is null and ($3::text is null or user_id=$3)", [kind, prefix, userId, also]);
 }
 
 const iso = (v: Date | string) => new Date(v).toISOString();
-export const NOTICE_KINDS = ["gate", "question", "held", "failed", "changed", "delegated", "handover"] as const satisfies readonly NoticeKind[];
+export const NOTICE_KINDS = ["gate", "question", "held", "failed", "changed", "delegated", "handover", "reminder", "overdue"] as const satisfies readonly NoticeKind[];
 export interface NoticeFilter { unread?: boolean; kind?: string | null; project?: string | null; q?: string | null }
 // แจ้งเตือนเก็บแค่ลิงก์กับรหัสอ้างอิง ชื่อขั้นและโปรเจกต์จึงหาจากเรื่องที่ลิงก์ไปถึง
 const FROM = `from notifications n
@@ -39,6 +41,8 @@ export async function notices(userId: string, f: NoticeFilter = {}, page: PageQu
   // ข้อความที่พักไว้จบได้หลายทาง (ส่ง ไม่ส่ง หมดอายุ ขั้นปิด) จึงตรวจจากสถานะจริงที่นี่ที่เดียว
   await sql(`update notifications n set read_at=now() where n.user_id=$1 and n.kind='held' and n.read_at is null
     and not exists (select 1 from deliveries d where d.id=n.ref and d.status='held') and not exists (select 1 from answers a where a.id=n.ref and a.status='held')`, [userId]);
+  await sql(`update notifications n set read_at=now() where n.user_id=$1 and n.kind in ('reminder','overdue') and n.read_at is null
+    and not exists (select 1 from gates g where n.href='/gates/'||g.id and g.closed_at is null) and not exists (select 1 from questions x where n.href='/questions/'||x.id and x.closed_at is null)`, [userId]);
   const params: unknown[] = [userId], where = ["n.user_id=$1"];
   if (f.unread) where.push("n.read_at is null");
   if (f.kind) { params.push(f.kind); where.push(`n.kind=$${params.length}`); }

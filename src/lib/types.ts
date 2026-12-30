@@ -119,7 +119,7 @@ export interface OrgRules { rules: Rule[]; lockOwner: boolean; lockRoles: boolea
   auditKeepDays: number | null }
 /** used คือจำนวนที่ถูกใช้อยู่ ทั้งคนและกฎ ลบได้เมื่อเป็น 0 */
 export interface OrgRole { name: string; used: number }
-export interface Notice { id: string; kind: "gate" | "question" | "held" | "failed" | "changed" | "delegated" | "handover"; body: string; href: string; at: string; readAt: string | null;
+export interface Notice { id: string; kind: "gate" | "question" | "held" | "failed" | "changed" | "delegated" | "handover" | "reminder" | "overdue"; body: string; href: string; at: string; readAt: string | null;
   /** ขั้นหรือคำถามที่แจ้งถึง ไม่มีเมื่อเป็นเรื่องอื่นหรือถูกลบไปแล้ว */
   gate: { stage: string; kind: string; unit: string | null } | null; question: { type: string; stage: string | null } | null; project: string | null;
   /** ขั้นหรือคำถามนั้นปิดไปแล้ว ไม่มีใครต้องทำอะไรต่อ */
@@ -135,7 +135,7 @@ export interface DocTemplate { name: string; body: string; updatedAt: string; up
 /** unread และ all นับทุกเรื่องของคนนั้น ส่วน total นับเฉพาะที่ตรงกับตัวกรอง */
 export interface Notices { unread: number; all: number; total: number; items: Notice[] }
 export interface Webhook { id: string; url: string; events: WebhookEvent[]; enabled: boolean; lastAt: string | null; lastError: string | null }
-export type WebhookEvent = "gate.opened" | "gate.closed" | "question.opened" | "delivery.failed";
+export type WebhookEvent = "gate.opened" | "gate.closed" | "question.opened" | "delivery.failed" | "waiting.reminder";
 export interface MachineItem { id: string; name: string; owner: string | null; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean; outdated: boolean;
   /** งานล่าสุดที่พบแชตของ agent บนเครื่องนี้ */
   workId: string | null }

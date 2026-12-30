@@ -256,6 +256,11 @@ const SCHEMA = [
   `alter table pair_codes add column if not exists machine_id text`,
   `alter table machines add column if not exists repos jsonb`,
   `alter table projects add column if not exists context_repos jsonb not null default '[]'`,
+  // เตือนเรื่องค้างครั้งเดียวต่อรอบ
+  `alter table gates add column if not exists reminded_at timestamptz`,
+  `alter table gates add column if not exists escalated_at timestamptz`,
+  `alter table questions add column if not exists reminded_at timestamptz`,
+  `alter table questions add column if not exists escalated_at timestamptz`,
 ] as const;
 const SCHEMA_TEXT = SCHEMA.join("\n");
 

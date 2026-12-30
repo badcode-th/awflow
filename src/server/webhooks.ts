@@ -12,7 +12,7 @@ import { newId } from "./auth";
 import { json, sql, tx, type Sql } from "./db";
 import { HttpError } from "./http";
 
-const EVENTS: WebhookEvent[] = ["gate.opened", "gate.closed", "question.opened", "delivery.failed"];
+const EVENTS: WebhookEvent[] = ["gate.opened", "gate.closed", "question.opened", "delivery.failed", "waiting.reminder"];
 const block = (...ranges: string[]) => {
   const list = new net.BlockList();
   for (const r of ranges) { const [ip, bits] = r.split("/"); list.addSubnet(ip, Number(bits), net.isIPv6(ip) ? "ipv6" : "ipv4"); }
@@ -64,14 +64,14 @@ export const maskedWebhookUrl = (value: string) => {
 };
 
 const link = (path: string) => (process.env.AWFLOW_URL ? new URL(path, process.env.AWFLOW_URL).toString() : path);
-const TITLE = (event: WebhookEvent, outcome?: string) => event === "gate.opened" ? t("รออนุมัติ", "Waiting for approval") : event === "question.opened" ? t("agent มีคำถาม", "The agent has a question") : event === "delivery.failed" ? t("ส่งผลให้ agent ไม่สำเร็จ", "A decision did not reach the agent")
+const TITLE = (event: WebhookEvent, outcome?: string, hours?: number) => event === "waiting.reminder" ? t(`ค้างเกิน ${hours} ชั่วโมง`, `Waiting for over ${hours} hours`) : event === "gate.opened" ? t("รออนุมัติ", "Waiting for approval") : event === "question.opened" ? t("agent มีคำถาม", "The agent has a question") : event === "delivery.failed" ? t("ส่งผลให้ agent ไม่สำเร็จ", "A decision did not reach the agent")
   : outcome === "approved" ? t("อนุมัติแล้ว", "Approved") : outcome === "changed" ? t("ขอแก้ไขแล้ว", "Changes requested") : t("ปิดแล้ว", "Closed");
 const line = (parts: (string | null)[]) => parts.filter(Boolean).join(", ").replace(/\s+/g, " ").slice(0, 1000);
 
 /** จดงานส่งไว้ใน transaction เดียวกับเหตุการณ์ ไม่มีเนื้อหาเอกสาร */
-export async function enqueueWebhook(q: Sql, projectId: string, event: WebhookEvent, data: { work: string; stage: string | null; unit: string | null; outcome?: string; href: string }) {
+export async function enqueueWebhook(q: Sql, projectId: string, event: WebhookEvent, data: { work: string; stage: string | null; unit: string | null; outcome?: string; hours?: number; href: string }) {
   const hooks = await q<{ id: string; project: string }>("select h.id,p.name as project from webhooks h join projects p on p.id=h.project_id where h.project_id=$1 and h.enabled and not p.demo and h.events @> to_jsonb($2::text)", [projectId, event]);
-  const stage = data.stage ? stageName(data.stage) : null, title = TITLE(event, data.outcome), url = link(data.href);
+  const stage = data.stage ? stageName(data.stage) : null, title = TITLE(event, data.outcome, data.hours), url = link(data.href);
   for (const h of hooks) await q("insert into webhook_jobs (id,webhook_id,event,payload) values ($1,$2,$3,$4)", [newId(), h.id, event,
     json({ project: h.project, work: data.work, stage: data.stage, title, url, text: `${line([title, data.work, stage, data.unit && `Unit ${data.unit}`, h.project])} ${url}` })]);
 }

@@ -237,15 +237,26 @@ export async function decide(gateId: string, user: User, input: { kind: "approve
 
 /** Recompute the inbox candidates inside the same transaction as the gate change. */
 export async function notifyGateWaiters(q: Sql, gateId: string) {
+  const state = await gateWaiters(q, gateId);
+  if (!state) return;
+  for (const { userId, mine } of state.members) {
+    if (mine) await notify(q, userId, "gate", `${gateId}:${state.gate.version}`, state.gate.work, `/gates/${gateId}`);
+    else await readPrefix(q, "gate", `${gateId}:`, userId);
+  }
+}
+
+/** ใครยังกดอนุมัติเรื่องนี้ได้ คืน null เมื่อไม่มีอะไรให้คนทำแล้ว (ปิดแล้ว ตัวอย่าง หรือรอส่งถึง agent) */
+export async function gateWaiters(q: Sql, gateId: string) {
   const [g] = await q<GateRow & { project_id: string; project: string; demo: boolean; work: string; owner_ids: string[]; owner_can_approve: boolean; one_many_roles: boolean; role_renames: RoleRenames }>(`select g.*,w.project_id,p.name as project,p.demo,w.data->>'label' as work,${WORK_OWNER_IDS_SQL} as owner_ids,
       case when p.demo or not coalesce(os.lock_owner,false) then p.owner_can_approve else false end as owner_can_approve,
       case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles,coalesce(os.role_renames,'{}') as role_renames
     from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id left join org_settings os on os.id=true where g.id=$1`, [gateId]);
-  if (!g || g.demo || g.closed_at) return;
+  if (!g || g.demo || g.closed_at) return null;
   const [live] = await q("select 1 from deliveries where gate_id=$1 and status in ('held','queued','sent','failed')", [gateId]);
   const decisions = await q<DecisionRow>("select * from decisions where gate_id=$1 order by serial", [gateId]);
   const members = await q<{ user_id: string; name: string }>(`select m.user_id,u.name from members m join users u on u.id=m.user_id
     where m.project_id=$1 and u.disabled_at is null`, [g.project_id]);
+  const out: { userId: string; mine: boolean }[] = [];
   for (const member of members) {
     const ctx = await rolesFor(q, g.project_id, member.user_id, g.owner_ids, g.owner_can_approve);
     const matches = g.requirements.some((r) => canSatisfy(r, ctx.effective, g.role_renames));
@@ -256,9 +267,9 @@ export async function notifyGateWaiters(q: Sql, gateId: string) {
     const before = approvalState(g, decisions, { oneManyRoles: g.one_many_roles, ownerCanApprove: g.owner_can_approve, ownerIds: g.owner_ids, excludedDelegators: g.owner_can_approve ? [] : g.owner_ids, roleRenames: g.role_renames }).filter((x) => x.by).length;
     const after = approvalState(g, [...decisions, fake], { oneManyRoles: g.one_many_roles, ownerCanApprove: g.owner_can_approve, ownerIds: g.owner_ids, excludedDelegators: g.owner_can_approve ? [] : g.owner_ids, roleRenames: g.role_renames }).filter((x) => x.by).length;
     const mine = !live && matches && !owner && !used && after > before;
-    if (mine) await notify(q, member.user_id, "gate", `${g.id}:${g.version}`, g.work, `/gates/${g.id}`);
-    else await readPrefix(q, "gate", `${g.id}:`, member.user_id);
+    out.push({ userId: member.user_id, mine });
   }
+  return { gate: g, live: Boolean(live), members: out };
 }
 
 /** งานที่เครื่องนี้ต้องส่งเข้าแชต */
