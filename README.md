@@ -165,3 +165,7 @@ A backup holds password hashes and every synced document. Keep it as safe as the
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 `packages/reader` is adapted from aidlc-ui (MIT).
+
+## License
+
+[MIT](LICENSE). `packages/reader` is adapted from aidlc-ui (MIT) and keeps its own [license](packages/reader/LICENSE).

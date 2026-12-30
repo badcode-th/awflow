@@ -149,3 +149,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 | `packages/connector` | ตัวเชื่อมบนเครื่องของ dev |
 | `packages/reader` | ตัวอ่านไฟล์ AI-DLC ดัดแปลงจาก aidlc-ui (MIT) |
 | `tests` | ชุดทดสอบ |
+
+## License
+
+[MIT](LICENSE) ส่วน `packages/reader` ดัดแปลงจาก aidlc-ui (MIT) และมี[ใบอนุญาตของตัวเอง](packages/reader/LICENSE)
