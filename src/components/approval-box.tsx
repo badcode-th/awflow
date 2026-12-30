@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BigButton } from "@/components/bits";
+import { DeliverySteps, deliveryStep } from "@/components/delivery-steps";
 import { NextItem } from "@/components/next-item";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,7 +32,7 @@ export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: {
             <ul className="hidden gap-2 xl:grid">{g.approvals.map((a) => (
         <li key={a.roles.join()} className="flex flex-wrap justify-between gap-x-3"><span className="font-medium">{a.roles.join(t(" หรือ ", " or "))}</span><span className={a.by ? "text-ok" : "text-muted-foreground"}>{a.by ? t(`${a.by.name} ผ่านแล้ว ${fmtAt(a.by.at)}`, `${a.by.name} approved ${fmtAt(a.by.at)}`) : t("ยังรออยู่", "Waiting")}</span></li>
       ))}</ul>
-      <div aria-live="polite">{state()}</div>
+      <div aria-live="polite">{g.delivery && <DeliverySteps done={deliveryStep(g.delivery.status)} />}{state()}</div>
       <p className="hidden text-sm text-muted-foreground xl:block">{t("ฉบับ", "Version")}{" "}{version}{" "}{t("รหัส", "code")}{" "}{digest.slice(0, 7)}{g.machine ? <><br />{t("เครื่อง", "Machine")}{" "}{g.machine} {g.online ? t("ออนไลน์", "Online") : t("ออฟไลน์", "Offline")}</> : !g.demo && <><br />{t("ไม่รู้ว่าแชตอยู่เครื่องไหน", "Unknown machine for this chat")}</>}</p>
     </aside>
   );

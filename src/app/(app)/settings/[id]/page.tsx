@@ -1,4 +1,5 @@
 "use client";
+import { CheckMachine } from "@/components/check-machine";
 import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -41,7 +42,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
       <Tabs label={t("ส่วนของหน้านี้", "Sections")} value={tab} onChange={setTab} tabs={[["people", t("คน", "People"), p.members.length], ["machines", t("เครื่อง", "Machines"), p.machines.length], ["rules", t("กฎการอนุมัติ", "Approval rules")], ["advanced", t("ขั้นสูง", "Advanced")]]} />
       {tab === "machines" && <><Panel><Head title={t("เครื่อง", "Machines")} action={!p.demo && <LinkButton href={`/settings/${id}/machine`}>{t("เพิ่มเครื่อง", "Add machine")}</LinkButton>} />
         {!p.machines.length && <p className="py-2 text-muted-foreground">{p.demo ? t("โปรเจกต์ตัวอย่างไม่ใช้เครื่องจริง", "The sample project does not use real machines") : t("ยังไม่มีเครื่อง", "No machines yet")}</p>}
-        <Paged items={p.machines} size={20}>{(rows) => rows.map((m) => <Line key={m.id} main={<Two top={m.name} sub={t(`${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`, `${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, last seen ${fmtAt(m.lastSeenAt)}`)} />}><OldConnector show={m.outdated} /><Pill text={m.online ? t("ออนไลน์", "Online") : t("ออฟไลน์", "Offline")} tone={m.online ? "ok" : "plain"} /><TextButton onClick={() => setOpen({ kind: "revoke", id: m.id, name: m.name })}>{t("ยกเลิก", "Disconnect")}</TextButton></Line>)}</Paged>
+        <Paged items={p.machines} size={20}>{(rows) => rows.map((m) => <Line key={m.id} main={<Two top={m.name} sub={t(`${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`, `${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, last seen ${fmtAt(m.lastSeenAt)}`)} />}><OldConnector show={m.outdated} /><Pill text={m.online ? t("ออนไลน์", "Online") : t("ออฟไลน์", "Offline")} tone={m.online ? "ok" : "plain"} /><CheckMachine projectId={id} machineId={m.id} /><TextButton onClick={() => setOpen({ kind: "revoke", id: m.id, name: m.name })}>{t("ยกเลิก", "Disconnect")}</TextButton></Line>)}</Paged>
         <UpdateConnector show={p.machines.some((m) => m.outdated)} />
       </Panel></>}
       {tab === "people" && <><Panel><Head title={t("คนในโปรเจกต์", "People")} action={(p.others.length > 0 || (me.data?.isAdmin && !p.demo)) && <BigButton onClick={() => setOpen({ kind: p.others.length ? "add" : "invite" })}>{t("เพิ่มคน", "Add person")}</BigButton>} />

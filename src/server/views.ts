@@ -186,7 +186,8 @@ export async function overview(user: User, projectId: string | null): Promise<Ov
   });
   const waiting = await roleWaiting(user, projectId);
   const questions = pick(await questionItems(user, seesAll(user)));
-  return { gates, questions, works, chart, waiting };
+  const speed = await deliverySpeed(user, projectId);
+  return { gates, questions, works, chart, waiting, speed };
 }
 
 type WaitingGate = Pick<GateRow, "id" | "requirements" | "digest" | "opened_at" | "closed_at"> & {
@@ -198,6 +199,18 @@ const median = (values: number[]) => {
   const xs = values.toSorted((a, b) => a - b), middle = Math.floor(xs.length / 2);
   return xs.length % 2 ? xs[middle] : (xs[middle - 1] + xs[middle]) / 2;
 };
+
+async function deliverySpeed(user: User, projectId: string | null): Promise<Overview["speed"]> {
+  const seen = seesAll(user) ? "true" : "me.user_id is not null";
+  const rows = await sql<{ chat: number | null; agent: number | null }>(`select extract(epoch from x.sent_at - x.created_at)::float8 as chat, extract(epoch from x.confirmed_at - x.created_at)::float8 as agent
+    from (select w.id as work_id,d.created_at,d.sent_at,d.confirmed_at from deliveries d join gates g on g.id=d.gate_id join works w on w.id=g.work_id
+          union all select w.id,a.created_at,a.sent_at,a.confirmed_at from answers a join questions q on q.id=a.question_id join works w on w.id=q.work_id) x
+    join works w on w.id=x.work_id join projects p on p.id=w.project_id left join members me on me.project_id=p.id and me.user_id=$1
+    where not p.demo and x.created_at > now() - interval '30 days' and ${seen} and ($2::text is null or p.id=$2)`, [user.id, projectId]);
+  // เวลาของเครื่องอาจช้ากว่าเซิร์ฟเวอร์ จึงไม่ให้ติดลบ
+  const chat = rows.flatMap((r) => (r.chat === null ? [] : [Math.max(0, r.chat)])), agent = rows.flatMap((r) => (r.agent === null ? [] : [Math.max(0, r.agent)]));
+  return { sent: chat.length, chatSeconds: median(chat), withinMinute: chat.filter((s) => s <= 60).length, confirmed: agent.length, agentSeconds: median(agent) };
+}
 
 async function roleWaiting(user: User, projectId: string | null): Promise<Overview["waiting"]> {
   const settings = await roleSettings(sql);

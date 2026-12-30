@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { BigButton, DemoTag, Load, Meta, PageHead, Panel, TextButton } from "@/components/bits";
 import { Doc } from "@/components/markdown";
 import { NextItem } from "@/components/next-item";
+import { DeliverySteps, deliveryStep } from "@/components/delivery-steps";
 import { Pick } from "@/components/pick";
 import { Textarea } from "@/components/ui/textarea";
 import { api, post } from "@/lib/api";
@@ -127,6 +128,7 @@ function Given({ q }: { q: QuestionDetail }) {
   return (
     <>
       <div aria-live="polite">
+        {a && !q.demo && <DeliverySteps done={deliveryStep(a.status)} />}
         {a?.status === "failed" ? <Note title={label.text} bad>{msg(a.error ?? "")}<br />{t("คำตอบยังอยู่ ลองส่งอีกครั้ง หรือให้เจ้าของงานตอบในแชต", "Your answer is kept. Send it again, or ask the owner to answer in the chat")}{q.canAnswer && <BigButton className="mt-3" disabled={retry.isPending} onClick={() => retry.mutate()}>{t("ส่งอีกครั้ง", "Send again")}</BigButton>}</Note>
           : a?.chatOpen && q.online ? <Note title={label.text}>{t("แชตของงานนี้ยังเปิดอยู่ ปิดเมื่อไรจะส่งคำตอบให้เอง", "The chat for this work is still open. The answer is sent once it is closed")}{q.canAnswer && <BigButton variant="outline" className="mt-3" disabled={retry.isPending} onClick={() => retry.mutate()}>{t("ส่งเลยโดยไม่รอ", "Send now")}</BigButton>}</Note>
           : a ? <Note title={label.text} ok={label.tone === "ok"}>{a.name}{" "}{t("ตอบเมื่อ", "answered")}{" "}{fmtAt(a.at)}{q.demo && a.status === "queued" && <><br />{t("นี่คือข้อมูลตัวอย่าง จึงไม่มีเครื่องมารับ", "This is sample data, so no machine will pick it up")}</>}<NextItem current={q.id} className="mt-3 flex w-fit" /></Note>

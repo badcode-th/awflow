@@ -3,6 +3,7 @@ import type { SnapshotQuestion, WorkSnapshot } from "../packages/connector/src/p
 import { ingest } from "@/server/core";
 import { json, sql } from "@/server/db";
 import { inRemindWindow, remindWaiting } from "@/server/reminders";
+import { overview } from "@/server/views";
 
 const hoursAgo = (n: number) => new Date(Date.now() - n * 36e5).toISOString();
 const work = (askedAt: string): WorkSnapshot => {
@@ -55,4 +56,13 @@ test("เตือนเฉพาะเวลาทำงานไทย", () =>
   expect([at("2026-12-31T08:00:00+07:00"), at("2026-12-31T19:59:00+07:00")]).toEqual([true, true]);
   expect([at("2026-12-31T02:00:00+07:00"), at("2026-12-31T20:00:00+07:00"), at("2027-01-02T10:00:00+07:00")]).toEqual([false, false, false]);
   expect(inRemindWindow(new Date("2027-01-02T02:00:00+07:00"), "always")).toBe(true);
+});
+
+test("ภาพรวมบอกเวลาจากกดจนถึงแชตและถึง agent", async () => {
+  await ingest("p", "m", [work(hoursAgo(1))]);
+  const [{ id }] = await sql<{ id: string }>("select id from questions");
+  await sql("insert into answers (id,question_id,user_id,user_name,digest,items,message,status,created_at,sent_at,confirmed_at) values ('a',$1,'po','po','q1','[]','m','confirmed',now()-interval '10 minutes',now()-interval '10 minutes'+interval '30 seconds',now()-interval '8 minutes')", [id]);
+  const d = await overview({ id: "boss", username: "boss", name: "boss", is_admin: false }, null);
+  expect(d.speed).toMatchObject({ sent: 1, withinMinute: 1, confirmed: 1 });
+  expect([Math.round(d.speed.chatSeconds!), Math.round(d.speed.agentSeconds!)]).toEqual([30, 120]);
 });

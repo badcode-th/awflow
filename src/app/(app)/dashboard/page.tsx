@@ -6,6 +6,7 @@ import { QuestionRow } from "@/components/question-list";
 import { ReviewStats } from "@/components/review-stats";
 import { useProject } from "@/components/shell";
 import { api } from "@/lib/api";
+import { hours } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { GateItem, Overview, QuestionItem } from "@/lib/types";
 
@@ -46,7 +47,21 @@ function Body({ d, now }: { d: Overview; now: number }) {
           : <ul className="divide-y border-y">{rows.slice(0, TOP).map((r) => ("gate" in r ? <GateRow key={r.gate.id} g={r.gate} /> : <QuestionRow key={r.question.id} q={r.question} />))}</ul>}
         {rows.length > TOP && <p className="mt-2 text-muted-foreground">{t(`และอีก ${rows.length - TOP} เรื่อง`, `and ${rows.length - TOP} more`)}</p>}
       </Panel>
+      <Speed s={d.speed} />
     </>
+  );
+}
+
+const span = (seconds: number) => (seconds < 60 ? t(`${Math.round(seconds)} วินาที`, `${Math.round(seconds)} s`) : hours(seconds / 3600));
+
+function Speed({ s }: { s: Overview["speed"] }) {
+  if (!s.sent) return null;
+  return (
+    <Panel>
+      <h2 className="mb-2 text-lg font-semibold">{t("จากกดจนถึง agent ใน 30 วัน", "From click to agent, last 30 days")}</h2>
+      <p>{t("ถึงแชตโดยปกติใน", "Usually reaches the chat in")}{" "}<b>{span(s.chatSeconds!)}</b>{t(`, ภายใน 60 วินาที ${s.withinMinute} จาก ${s.sent} ครั้ง`, `, within 60 seconds ${s.withinMinute} of ${s.sent} times`)}</p>
+      {s.agentSeconds !== null && <p>{t("agent บันทึกผลโดยปกติใน", "The agent usually records it in")}{" "}<b>{span(s.agentSeconds)}</b></p>}
+    </Panel>
   );
 }
 

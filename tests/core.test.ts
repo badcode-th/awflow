@@ -200,3 +200,21 @@ test("นำคนที่อนุมัติไปแล้วบางส�
   expect((await gateDetail(tl, g.id)).approvals.every((a) => !a.by)).toBe(true);
   expect((await approve(g.id, tl)).complete).toBe(false);
 });
+
+test("เครื่องอื่นรายงานแทนไม่ได้ และรายงานซ้ำไม่ทำให้สถานะถอยหลังหรือส่งซ้ำ", async () => {
+  const g = await open();
+  await approve(g.id, po);
+  await approve(g.id, tl);
+  // เครื่องยังไม่รายงานว่าส่ง งานเดิมจึงยังอยู่ให้หยิบใหม่หลังเน็ตหลุด
+  const [job] = await jobsFor("m1");
+  expect((await jobsFor("m1")).map((j) => j.id)).toEqual([job.id]);
+  await expect(reportDelivery("m2", job.id, { status: "sent" })).rejects.toMatchObject({ status: 404 });
+  await reportDelivery("m1", job.id, { status: "sent" });
+  await reportDelivery("m1", job.id, { status: "sent" });
+  expect(await jobsFor("m1")).toHaveLength(0);
+  expect((await sql<{ attempts: number }>("select attempts from deliveries"))[0].attempts).toBe(1);
+  await ingest("p", "m1", [work({ closed: "GATE_APPROVED", at: T1 })]);
+  await reportDelivery("m1", job.id, { status: "failed", error: "late" });
+  await reportDelivery("m1", job.id, { status: "sent" });
+  expect((await gateDetail(po, g.id)).delivery?.status).toBe("confirmed");
+});
