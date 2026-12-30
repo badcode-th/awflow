@@ -34,7 +34,7 @@ function Review({ latest }: { latest: GateDetail }) {
   const changed = doc?.previous !== null && doc?.previous !== undefined;
   return (
     <>
-      <PageHead back={{ href: "/inbox", label: t("รออนุมัติ", "Approvals") }} title={<>{gateName(latest)} {latest.demo && <DemoTag />}</>}
+      <PageHead back={{ href: "/", label: t("งานของฉัน", "My work") }} title={<>{gateName(latest)} {latest.demo && <DemoTag />}</>}
         sub={<Meta><Link className="text-foreground underline underline-offset-3" href={`/works/${latest.workId}`}>{latest.work}</Link>{latest.owner && <span>{t("เจ้าของงาน", "Owner")}{" "}{latest.owner}</span>}{latest.round > 1 && <span>{t("แก้มาแล้ว", "Revised")}{" "}{latest.round - 1}{" "}{t("รอบ", latest.round === 2 ? "time" : "times")}</span>}</Meta>} />
       <div className="grid items-start gap-5 lg:grid-cols-[180px_minmax(0,1fr)] xl:grid-cols-[180px_minmax(0,1fr)_240px]">
         <nav aria-label={t("เอกสารในขั้นนี้", "Documents in this stage")}>

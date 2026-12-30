@@ -9,13 +9,17 @@ import { t } from "@/lib/i18n";
 /** ทั้งแถวกดได้ แต่ละแถวตอบว่าต้องตรวจอะไร ของงานไหน และรอมานานแค่ไหน */
 export function GateList({ items }: { items: GateItem[] }) {
   return (
-    <ul className="divide-y border-y">{items.map((g) => (
-      <li key={g.id} className={ROW}>
+    <ul className="divide-y border-y">{items.map((g) => <GateRow key={g.id} g={g} />)}</ul>
+  );
+}
+
+export function GateRow({ g }: { g: GateItem }) {
+  return (
+      <li className={ROW}>
         <Two top={<><Link href={`/gates/${g.id}`} className="after:absolute after:inset-0">{gateName(g)}</Link>{g.version > 1 && <span className="font-normal text-muted-foreground">{" "}{t("ฉบับ", "Version")}{" "}{g.version}</span>}</>}
           sub={<>{g.work}, {g.project} {g.demo && <DemoTag />}</>} />
         <span title={fmtAt(g.openedAt)}>{t("รอมา", "Waiting")}{" "}{waited(g.openedAt)}</span>
         <div>{g.mine ? <span className="font-medium underline underline-offset-3">{t("อ่านและตัดสินใจ", "Read and decide")}</span> : <Pill {...gateLabel(g)} />}</div>
       </li>
-    ))}</ul>
   );
 }

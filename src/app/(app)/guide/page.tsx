@@ -48,7 +48,7 @@ function Start() {
       <Steps>
         <li>{t("dev เริ่มงานในแชตของ agent บนเครื่องตัวเอง ไม่ได้เริ่มจากเว็บ", "A developer starts work in the agent's chat on their own machine, not on the web")}</li>
         <li>{t("ตัวเชื่อมบนเครื่องนั้นส่งสถานะและเอกสารขึ้นเว็บทุก 3 วินาที", "The connector on that machine sends progress and documents to the web every 3 seconds")}</li>
-        <li>{t("เมื่อถึงขั้นที่ต้องอนุมัติ เรื่องจะขึ้นใน", "When a stage needs approval it appears in")} <Go to="/inbox">{t("รออนุมัติ", "Approvals")}</Go></li>
+        <li>{t("เมื่อถึงขั้นที่ต้องอนุมัติ เรื่องจะขึ้นใน", "When a stage needs approval it appears in")} <Go to="/">{t("งานของฉัน", "My work")}</Go></li>
         <li>{t("ผู้อนุมัติอ่านแล้วกด Approve หรือขอแก้ไข", "Approvers read it, then approve or request changes")}</li>
         <li>{t("ผลเข้าแชตเดิม แล้ว agent ทำต่อเอง", "The result goes into the same chat and the agent continues")}</li>
       </Steps>
@@ -65,7 +65,7 @@ function Start() {
     </Part>
     <Part title={t("หาของได้ที่ไหน", "Where to find things")}>
       <Terms items={[
-        [t("ภาพรวม", "Overview"), t("เรื่องที่รอคุณ งานที่ยังไม่เสร็จ และเวลาที่แต่ละบทบาทใช้", "What is waiting for you, unfinished work and how long each role takes")],
+        [t("งานของฉัน", "My work"), t("เรื่องที่รอคุณ และเรื่องที่รอคนอื่นหรือ agent", "What is waiting for you, and for others or the agent")],
         [t("โปรเจกต์", "Projects"), t("เปิดงานแต่ละงานเพื่อดูเอกสาร วงรอบ Unit ข้อกำหนด และบันทึก แท็บ Unit กับข้อกำหนดขึ้นเมื่องานมีข้อมูลนั้น", "Open a piece of work for its documents, loop, Units, requirements and log. The Units and Requirements tabs appear once the work has them")],
         [t("เอกสาร", "Documents"), t("อ่านและค้นไฟล์ Markdown ทั้งหมดใน aidlc/ อ่านได้อย่างเดียว ต้นฉบับอยู่บนเครื่องของ dev", "Read and search every Markdown file in aidlc/. Read-only: the originals stay on the developer's machine")],
         [t("ประวัติการอนุมัติ", "Approval history"), t("ใครกดอะไร กับฉบับไหน และ agent รับแล้วหรือยัง ดาวน์โหลดเป็น CSV ได้", "Who decided what, on which version, and whether the agent received it. Can be downloaded as CSV")],
@@ -80,7 +80,7 @@ function Approve() {
   return <>
     <Part title={t("อนุมัติหรือขอแก้ไข", "Approve or request changes")}>
       <Steps>
-        <li>{t("เปิด", "Open")} <Go to="/inbox">{t("รออนุมัติ", "Approvals")}</Go> {t("แท็บ รอคุณ แล้วเลือกเรื่อง", "and pick an item under You")}</li>
+        <li>{t("เปิด", "Open")} <Go to="/">{t("งานของฉัน", "My work")}</Go> {t("แล้วเลือกเรื่องที่รอคุณ", "and pick an item waiting for you")}</li>
         <li>{t("ดูด้านบนว่าพร้อมส่งต่อหรือยัง ถ้ามีเรื่องที่ควรดูก่อน กดลิงก์ไปดูได้ ส่วนนี้ช่วยเตือนเท่านั้น คุณยังเป็นคนตัดสินใจ", "See at the top whether it is ready to hand over. Links lead to anything worth a look first. It only advises, the decision is yours")}</li>
         <li>{t("อ่านเอกสารให้ครบทุกไฟล์ ถ้าเคยขอแก้ หน้านี้แสดงส่วนที่เปลี่ยนให้ก่อน", "Read every document. If changes were requested before, what changed is shown first")}</li>
         <li>{t("ถ้าอยากให้แก้เฉพาะจุด กดรูปความเห็นข้างย่อหน้า แล้วบันทึกความเห็น", "To comment on one spot, press the comment icon beside the paragraph and save")}</li>

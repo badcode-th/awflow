@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BigButton, Load, PageHead, Panel, Pill, Two } from "@/components/bits";
 import { Paged } from "@/components/paged";
+import { ReviewStats } from "@/components/review-stats";
 import { api, post } from "@/lib/api";
 import { fmtAt } from "@/lib/format";
 import { stageName } from "@/lib/stages";
@@ -33,6 +34,7 @@ export default function Page() {
         {d.mail && <Panel><h2 className="text-lg font-semibold">{t("อีเมล", "Email")}</h2>
           {!d.mail.available ? <p className="text-muted-foreground">{t("ยังไม่ได้ตั้งค่า ดูวิธีใน README", "Not set up. See the README")}</p> : <p className={d.mail.lastError ? "text-bad" : "text-muted-foreground"}>{d.mail.lastError ? t(`ส่งไม่สำเร็จ: ${d.mail.lastError}`, `Sending failed: ${d.mail.lastError}`) : d.mail.waiting ? t(`รอส่ง ${d.mail.waiting} ฉบับ`, `${d.mail.waiting} waiting to be sent`) : t("พร้อมใช้", "Working")}</p>}</Panel>}
         <Panel><h2 className="text-lg font-semibold">GitLab</h2><p className="text-muted-foreground">{t("ยังไม่ได้เชื่อม", "Not connected yet")}</p></Panel>
-      </>}</Load></>
+      </>}</Load>
+      <ReviewStats /></>
   );
 }

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, BookOpen, CircleQuestionMark, FolderOpen, KeyRound, ScrollText, Users, Scale, History, House, ChevronDown, Languages, LogOut, ShieldCheck, SquareCheckBig, type LucideIcon } from "lucide-react";
+import { Activity, CircleQuestionMark, FolderOpen, KeyRound, ScrollText, Users, Scale, History, ChevronDown, Languages, LogOut, ShieldCheck, SquareCheckBig, type LucideIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Bell } from "@/components/bell";
 import { Logo } from "@/components/logo";
@@ -79,7 +79,7 @@ function Menu({ settings, system, auditor }: { settings: string | null; system: 
     <Sidebar>
       <SidebarHeader className="px-4 pt-4 pb-1"><Link href="/" className="flex min-h-11 items-center px-2"><Logo /></Link></SidebarHeader>
       <SidebarContent>
-        <Group items={[["/", t("ภาพรวม", "Overview"), House], ["/inbox", t("รออนุมัติ", "Approvals"), SquareCheckBig, mine], ["/projects", t("โปรเจกต์", "Projects"), FolderOpen], ["/docs", t("เอกสาร", "Documents"), BookOpen], ["/history", t("ประวัติการอนุมัติ", "Approval history"), History], ["/guide", t("คู่มือ", "Guide"), CircleQuestionMark]]} />
+        <Group items={[["/", t("งานของฉัน", "My work"), SquareCheckBig, mine], ["/projects", t("โปรเจกต์", "Projects"), FolderOpen], ["/history", t("ประวัติ", "History"), History], ["/guide", t("คู่มือ", "Guide"), CircleQuestionMark]]} />
         {(settings || system || auditor) && <Group label={auditor ? t("ตรวจสอบ", "Audit") : t("ผู้ดูแล", "Admin")} items={[
           ...(settings ? [["/status", t("สถานะระบบ", "System status"), Activity, status.data?.stuck.length], [`/settings/${settings}`, t("สิทธิ์และเครื่อง", "Access and machines"), ShieldCheck]] satisfies Item[] : []),
           ...(system ? [["/people", t("บัญชีผู้ใช้", "Accounts"), Users], ["/org", t("กฎกลาง", "Organisation rules"), Scale]] satisfies Item[] : []),
@@ -93,14 +93,14 @@ type Item = [href: string, text: string, icon: LucideIcon, count?: number];
 function Group({ label, items }: { label?: string; items: Item[] }) {
   const path = usePathname();
   const { setOpenMobile } = useSidebar();
-  const under: Record<string, string[]> = { "/inbox": ["/gates", "/questions"], "/projects": ["/works"] };
+  const under: Record<string, string[]> = { "/": ["/gates", "/questions"], "/projects": ["/works", "/docs"] };
   return (
     <SidebarGroup className="px-3 py-1">
       {label && <SidebarGroupLabel className="mt-3 text-[13px]">{label}</SidebarGroupLabel>}
       <SidebarMenu>
         {items.map(([href, text, Icon, count]) => (
           <SidebarMenuItem key={href}>
-            <SidebarMenuButton isActive={href === "/" ? path === "/" : [href, ...(under[href] ?? [])].some((h) => path.startsWith(h))}
+            <SidebarMenuButton isActive={href === "/" ? path === "/" || under["/"].some((h) => path.startsWith(h)) : [href, ...(under[href] ?? [])].some((h) => path.startsWith(h))}
               className="h-11 gap-3 rounded-md px-3 text-base md:h-10 [&_svg]:size-4.5 [&_svg]:text-muted-foreground" render={<Link href={href} onClick={() => setOpenMobile(false)} />}>
               <Icon /><span>{text}</span>
             </SidebarMenuButton>

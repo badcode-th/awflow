@@ -3,7 +3,8 @@ import { msg } from "@/lib/messages";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, LinkButton } from "@/components/bits";
+import { BigButton } from "@/components/bits";
+import { NextItem } from "@/components/next-item";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, post } from "@/lib/api";
@@ -38,20 +39,20 @@ export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: {
   function state() {
     const d = g.delivery;
     if (g.closedAt) return g.outcome === "approved" ? <Say title={t("agent รับไปทำต่อแล้ว", "The agent has it and is working")} ok>{t("AI-DLC บันทึกการอนุมัติเมื่อ", "AI-DLC recorded the approval")}{" "}{fmtAt(g.closedAt)}</Say>
-      : g.outcome === "changed" ? <Say title={t("agent รับคำขอแก้ไขแล้ว", "The agent has your change request")} ok>{t("เมื่อแก้เสร็จ เรื่องนี้จะกลับมาที่รายการรออนุมัติ", "It comes back to Approvals when the changes are done")}</Say>
+      : g.outcome === "changed" ? <Say title={t("agent รับคำขอแก้ไขแล้ว", "The agent has your change request")} ok>{t("เมื่อแก้เสร็จ เรื่องนี้จะกลับมาที่หน้างานของฉัน", "It comes back to My work when the changes are done")}</Say>
       : <Say title={t("ขั้นนี้ไม่รออนุมัติแล้ว", "This stage is no longer waiting")}>{t("AI-DLC ปิดไปโดยไม่บอกผล", "AI-DLC closed it without saying why")}</Say>;
     if (d?.status === "failed") return (
       <Say title={d.kind === "approve" ? t("agent ยังไม่ได้รับการอนุมัติ", "The agent has not received the approval") : t("agent ยังไม่ได้รับคำขอแก้ไข", "The agent has not received the change request")} bad>{msg(d.error ?? "")}<br />{t("ผลที่คุณกดยังอยู่ ลองส่งอีกครั้ง หรือให้เจ้าของงานพิมพ์ยืนยันในแชต", "Your decision is kept. Send it again, or ask the owner to confirm in the chat")}
         <BigButton className="mt-3 w-full" disabled={retry.isPending} onClick={() => retry.mutate()}>{t("ส่งอีกครั้ง", "Send again")}</BigButton></Say>
     );
-    if (d?.status === "held") return <Say title={d.kind === "approve" ? t("อนุมัติแล้ว รอเจ้าของเครื่อง", "Approved. Waiting for the machine owner") : t("ขอแก้ไขแล้ว รอเจ้าของเครื่อง", "Changes requested. Waiting for the machine owner")}>{t("เจ้าของเครื่อง", "Machine owner")}{" "}{g.machine}{" "}{t("ขอดูข้อความก่อนส่งให้ agent", "wants to see messages before the agent gets them")}<Next /></Say>;
+    if (d?.status === "held") return <Say title={d.kind === "approve" ? t("อนุมัติแล้ว รอเจ้าของเครื่อง", "Approved. Waiting for the machine owner") : t("ขอแก้ไขแล้ว รอเจ้าของเครื่อง", "Changes requested. Waiting for the machine owner")}>{t("เจ้าของเครื่อง", "Machine owner")}{" "}{g.machine}{" "}{t("ขอดูข้อความก่อนส่งให้ agent", "wants to see messages before the agent gets them")}<NextItem current={g.id} className="mt-3 w-full" /></Say>;
     if (d?.status === "sent") return <Say title={t("ส่งเข้าแชตแล้ว รอ agent", "Sent to the chat. Waiting for the agent")}>{t("รอ AI-DLC บันทึกผล", "Waiting for AI-DLC to record it")}</Say>;
     if (d?.status === "queued" && d.chatOpen && g.online) return (
       <Say title={d.kind === "approve" ? t("อนุมัติแล้ว รอปิดแชต", "Approved. Waiting for the chat to close") : t("ขอแก้ไขแล้ว รอปิดแชต", "Changes requested. Waiting for the chat to close")}>{t("แชตของงานนี้ยังเปิดอยู่บนเครื่อง", "The chat for this work is still open on")}{" "}{g.machine}{" "}{t("เราเตือนเจ้าของเครื่องแล้ว ปิดแชตเมื่อไรจะส่งให้เอง", "The owner has been told. It is sent once the chat is closed")}
-        <BigButton variant="outline" className="mt-3 w-full" disabled={retry.isPending} onClick={() => retry.mutate()}>{t("ส่งเลยโดยไม่รอ", "Send now")}</BigButton><Next /></Say>
+        <BigButton variant="outline" className="mt-3 w-full" disabled={retry.isPending} onClick={() => retry.mutate()}>{t("ส่งเลยโดยไม่รอ", "Send now")}</BigButton><NextItem current={g.id} className="mt-3 w-full" /></Say>
     );
-    if (d?.status === "queued") return g.online ? <Say title={d.kind === "approve" ? t("อนุมัติแล้ว กำลังส่ง", "Approved. Sending") : t("ส่งความเห็นแล้ว", "Comments sent")}>{t("เครื่อง", "Machine")}{" "}{g.machine}{" "}{t("จะรับไปทำต่อ", "will pick it up")}<Next /></Say>
-      : <Say title={d.kind === "approve" ? t("อนุมัติแล้ว รอเครื่องออนไลน์", "Approved. Waiting for the machine") : t("ขอแก้ไขแล้ว รอเครื่องออนไลน์", "Changes requested. Waiting for the machine")}>{g.demo ? t("นี่คือข้อมูลตัวอย่าง จึงไม่มีเครื่องมารับ", "This is sample data, so no machine will pick it up") : t(`ติดต่อล่าสุด ${fmtAt(g.lastSeenAt)} เมื่อเปิดเครื่อง agent จะทำต่อเอง`, `Last seen ${fmtAt(g.lastSeenAt)}. The agent continues when the machine is on`)}<Next /></Say>;
+    if (d?.status === "queued") return g.online ? <Say title={d.kind === "approve" ? t("อนุมัติแล้ว กำลังส่ง", "Approved. Sending") : t("ส่งความเห็นแล้ว", "Comments sent")}>{t("เครื่อง", "Machine")}{" "}{g.machine}{" "}{t("จะรับไปทำต่อ", "will pick it up")}<NextItem current={g.id} className="mt-3 w-full" /></Say>
+      : <Say title={d.kind === "approve" ? t("อนุมัติแล้ว รอเครื่องออนไลน์", "Approved. Waiting for the machine") : t("ขอแก้ไขแล้ว รอเครื่องออนไลน์", "Changes requested. Waiting for the machine")}>{g.demo ? t("นี่คือข้อมูลตัวอย่าง จึงไม่มีเครื่องมารับ", "This is sample data, so no machine will pick it up") : t(`ติดต่อล่าสุด ${fmtAt(g.lastSeenAt)} เมื่อเปิดเครื่อง agent จะทำต่อเอง`, `Last seen ${fmtAt(g.lastSeenAt)}. The agent continues when the machine is on`)}<NextItem current={g.id} className="mt-3 w-full" /></Say>;
     if (outdated) return <Say title={t("มีฉบับใหม่กว่าที่คุณอ่าน", "There is a newer version than the one you read")}>{t("อ่านส่วนที่เปลี่ยนก่อน แล้วจึงอนุมัติ", "Read what changed before you approve")}<BigButton className="mt-3 w-full" onClick={onRefresh}>{t("ดูฉบับใหม่", "Show new version")}</BigButton></Say>;
     if (!g.canDecide) return <Say title={t(`ขั้นนี้รอ ${g.approvals.filter((a) => !a.by).map((a) => a.roles.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}`, `Waiting for ${g.approvals.filter((a) => !a.by).map((a) => a.roles.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}`)}>{t("คุณอ่านเอกสารได้ แต่กดอนุมัติไม่ได้", "You can read the documents but not approve")}</Say>;
     if (asking) return (
@@ -95,7 +96,6 @@ export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: {
     );
   }
 }
-const Next = () => <LinkButton href="/inbox" variant="outline" className="mt-3 w-full">{t("ไปเรื่องถัดไป", "Next item")}</LinkButton>;
 function Say({ title, children, ok, bad }: { title: string; children: React.ReactNode; ok?: boolean; bad?: boolean }) {
   return <div><p className={`font-semibold ${ok ? "text-ok" : bad ? "text-bad" : ""}`}>{title}</p><div className="text-[15px]">{children}</div></div>;
 }

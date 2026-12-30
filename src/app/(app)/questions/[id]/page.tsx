@@ -4,8 +4,9 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BigButton, DemoTag, LinkButton, Load, Meta, PageHead, Panel, TextButton } from "@/components/bits";
+import { BigButton, DemoTag, Load, Meta, PageHead, Panel, TextButton } from "@/components/bits";
 import { Doc } from "@/components/markdown";
+import { NextItem } from "@/components/next-item";
 import { Pick } from "@/components/pick";
 import { Textarea } from "@/components/ui/textarea";
 import { api, post } from "@/lib/api";
@@ -35,7 +36,7 @@ function Ask({ latest }: { latest: QuestionDetail }) {
   const single = q.items.length === 1;
   return (
     <>
-      <PageHead back={{ href: "/inbox", label: t("รออนุมัติ", "Approvals") }} title={<>{questionName(q.type)} {q.demo && <DemoTag />}</>}
+      <PageHead back={{ href: "/", label: t("งานของฉัน", "My work") }} title={<>{questionName(q.type)} {q.demo && <DemoTag />}</>}
         sub={<Meta><Link className="text-foreground underline underline-offset-3" href={`/works/${q.workId}`}>{q.work}</Link>{q.stage && <span>{join(t("ขั้น", "Stage"), stageName(q.stage))}</span>}{q.unit && <span>Unit {q.unit}</span>}<span>{t("ถามเมื่อ", "Asked")}{" "}{fmtAt(q.askedAt)}</span></Meta>} />
       <div className="grid max-w-3xl gap-8">
         {q.context && (single
@@ -114,7 +115,7 @@ function Given({ q }: { q: QuestionDetail }) {
       <div aria-live="polite">
         {a?.status === "failed" ? <Note title={label.text} bad>{msg(a.error ?? "")}<br />{t("คำตอบยังอยู่ ลองส่งอีกครั้ง หรือให้เจ้าของงานตอบในแชต", "Your answer is kept. Send it again, or ask the owner to answer in the chat")}<BigButton className="mt-3" disabled={retry.isPending} onClick={() => retry.mutate()}>{t("ส่งอีกครั้ง", "Send again")}</BigButton></Note>
           : a?.chatOpen && q.online ? <Note title={label.text}>{t("แชตของงานนี้ยังเปิดอยู่ ปิดเมื่อไรจะส่งคำตอบให้เอง", "The chat for this work is still open. The answer is sent once it is closed")}<BigButton variant="outline" className="mt-3" disabled={retry.isPending} onClick={() => retry.mutate()}>{t("ส่งเลยโดยไม่รอ", "Send now")}</BigButton></Note>
-          : a ? <Note title={label.text} ok={label.tone === "ok"}>{a.name}{" "}{t("ตอบเมื่อ", "answered")}{" "}{fmtAt(a.at)}{q.demo && a.status === "queued" && <><br />{t("นี่คือข้อมูลตัวอย่าง จึงไม่มีเครื่องมารับ", "This is sample data, so no machine will pick it up")}</>}<LinkButton href="/inbox" variant="outline" className="mt-3 flex w-fit">{t("ไปเรื่องถัดไป", "Next item")}</LinkButton></Note>
+          : a ? <Note title={label.text} ok={label.tone === "ok"}>{a.name}{" "}{t("ตอบเมื่อ", "answered")}{" "}{fmtAt(a.at)}{q.demo && a.status === "queued" && <><br />{t("นี่คือข้อมูลตัวอย่าง จึงไม่มีเครื่องมารับ", "This is sample data, so no machine will pick it up")}</>}<NextItem current={q.id} className="mt-3 flex w-fit" /></Note>
           : q.closedAt ? <Note title={t("คำถามนี้ปิดไปแล้ว", "This question is closed")}>{t("มีคนตอบในแชต หรือ agent ไม่ต้องใช้คำตอบแล้ว", "Someone answered in the chat, or the agent no longer needs it")}</Note>
           : <Note title={t("รอคนในโปรเจกต์ตอบ", "Waiting for someone in the project")}>{t("คุณอ่านได้ แต่ตอบไม่ได้ เพราะยังไม่มีบทบาทในโปรเจกต์นี้", "You can read this but not answer, because you have no role in this project")}</Note>}
       </div>
