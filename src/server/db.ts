@@ -29,6 +29,13 @@ const SCHEMA = [
     user_id text not null references users(id) on delete cascade,
     is_admin boolean not null default false, roles jsonb not null default '[]',
     primary key (project_id, user_id))`,
+  `create table if not exists project_invites (
+    id text primary key, project_id text not null references projects(id) on delete cascade,
+    inviter_id text not null references users(id) on delete restrict, invited_name text not null,
+    roles jsonb not null default '[]', token_hash text not null unique,
+    created_at timestamptz not null default now(), expires_at timestamptz not null,
+    revoked_at timestamptz, used_at timestamptz, accepted_user_id text references users(id) on delete set null)`,
+  `create index if not exists project_invites_pending on project_invites(project_id,expires_at) where revoked_at is null and used_at is null`,
   `create table if not exists machines (
     id text primary key, project_id text not null references projects(id) on delete cascade,
     name text not null, token_hash text not null unique, agent text not null default 'Claude Code',

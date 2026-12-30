@@ -12,6 +12,7 @@ import { Checks, RuleForm } from "@/components/rule-form";
 import { ApplyRuleSet } from "@/components/rule-sets";
 import { OldConnector, UpdateConnector } from "@/components/connector-help";
 import { useMe } from "@/components/first-run";
+import { InviteDialog, PendingInvites } from "@/components/invites";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import { matches, people } from "@/lib/pick";
@@ -21,7 +22,7 @@ import type { ApprovalPolicy, ProjectAdmin } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
 type Member = ProjectAdmin["members"][number];
-type Open = { kind: "rule"; stage: string; groups: Requirement[] } | { kind: "member"; m: Member } | { kind: "add" } | { kind: "remove"; m: Member } | { kind: "revoke"; id: string; name: string };
+type Open = { kind: "rule"; stage: string; groups: Requirement[] } | { kind: "member"; m: Member } | { kind: "add" } | { kind: "invite" } | { kind: "remove"; m: Member } | { kind: "revoke"; id: string; name: string };
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -43,10 +44,11 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
         <Paged items={p.machines} size={20}>{(rows) => rows.map((m) => <Line key={m.id} main={<Two top={m.name} sub={t(`${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`, `${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, last seen ${fmtAt(m.lastSeenAt)}`)} />}><OldConnector show={m.outdated} /><Pill text={m.online ? t("ออนไลน์", "Online") : t("ออฟไลน์", "Offline")} tone={m.online ? "ok" : "plain"} /><TextButton onClick={() => setOpen({ kind: "revoke", id: m.id, name: m.name })}>{t("ยกเลิก", "Disconnect")}</TextButton></Line>)}</Paged>
         <UpdateConnector show={p.machines.some((m) => m.outdated)} />
       </Panel></>}
-      {tab === "people" && <><Panel><Head title={t("คนในโปรเจกต์", "People")} action={<div className="flex flex-wrap gap-2">{me.data?.isAdmin && <LinkButton variant="outline" href="/people">{t("จัดการบัญชี", "Manage accounts")}</LinkButton>}{p.others.length > 0 && <BigButton onClick={() => setOpen({ kind: "add" })}>{t("เพิ่มคน", "Add person")}</BigButton>}</div>} />
+      {tab === "people" && <><Panel><Head title={t("คนในโปรเจกต์", "People")} action={<div className="flex flex-wrap gap-2">{me.data?.isAdmin && <LinkButton variant="outline" href="/people">{t("จัดการบัญชี", "Manage accounts")}</LinkButton>}{p.others.length > 0 && <BigButton onClick={() => setOpen({ kind: "add" })}>{t("เพิ่มคน", "Add person")}</BigButton>}{me.data?.isAdmin && !p.demo && <BigButton variant="outline" onClick={() => setOpen({ kind: "invite" })}>{t("เชิญคนใหม่", "Invite someone new")}</BigButton>}</div>} />
         {p.members.length > 8 && <div className="py-3"><Find value={find} onChange={setFind} label={t("ค้นหาชื่อหรือบทบาท", "Search name or role")} /></div>}
         {!p.members.some(hit) && <Empty title={t("ไม่พบคนที่ค้นหา", "Nobody found")} />}
         <Paged key={find} items={p.members.filter(hit)} size={20}>{(rows) => rows.map((m) => <Line key={m.id} main={<Two top={m.name} sub={`${m.username}${m.isAdmin ? t(" (ผู้ดูแล)", " (admin)") : ""}${m.disabled ? t(" ปิดบัญชีแล้ว", " Account disabled") : ""}`} />}><span>{m.roles.join(", ") || t("ดูได้อย่างเดียว", "Can only view")}</span><TextButton onClick={() => setOpen({ kind: "member", m })}>{t("แก้", "Edit")}</TextButton></Line>)}</Paged>
+        {me.data?.isAdmin && !p.demo && <PendingInvites projectId={id} />}
       </Panel></>}
       {tab === "stages" && <StagePlan p={p} />}
       {tab === "rules" && <><Panel><Head title={t("กันอนุมัติกันเอง", "Separation of duties")} />
@@ -64,6 +66,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
           {open?.kind === "rule" && <RuleForm key={open.stage} {...open} name={p.stages.find((s) => s.slug === open.stage)?.name} busy={act.isPending} onSave={(requirements) => save(() => patch({ rule: { stage: open.stage, requirements } }))} />}
           {open?.kind === "member" && <MemberForm key={open.m.id} m={open.m} busy={act.isPending} onRemove={() => setOpen({ kind: "remove", m: open.m })} onSave={(x) => save(() => patch({ member: { userId: open.m.id, ...x } }))} />}
           {open?.kind === "add" && <AddMember others={p.others} busy={act.isPending} onSave={(member) => save(() => patch({ member }))} />}
+          {open?.kind === "invite" && <InviteDialog projectId={id} projectName={p.name} />}
           {open?.kind === "remove" && <><DialogHeader><DialogTitle>{t("นำ", "Remove")}{" "}{open.m.name}{" "}{t("ออกจากโปรเจกต์?", "from the project?")}</DialogTitle><DialogDescription className="text-base">{t("จะมีผลทันที เพิ่มกลับได้ แต่เครื่องต้องจับคู่ใหม่", "Takes effect now. You can add them back, but machines must be paired again")}</DialogDescription></DialogHeader>
             <ul className="list-disc pl-5"><li>{t("ดูโปรเจกต์นี้ไม่ได้อีก", "They can no longer see this project")}</li><li>{open.m.machines ? t(`ตัดเครื่องของเขา ${open.m.machines} เครื่อง`, `Disconnects ${open.m.machines} of their machines`) : t("ไม่มีเครื่องที่ต้องตัด", "No machines to disconnect")}</li><li>{t("ผลที่เขากดแต่ agent ยังไม่ได้รับ จะไม่ถูกส่ง", "Their decisions the agent has not received will not be sent")}</li></ul>
             <BigButton disabled={act.isPending} onClick={() => save(() => patch({ member: { userId: open.m.id, roles: [], isAdmin: false, remove: true } }))}>{t("นำออก", "Remove")}</BigButton></>}

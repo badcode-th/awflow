@@ -201,6 +201,7 @@ export type AuditAction =
   | "account_created" | "account_updated" | "account_disabled" | "account_enabled" | "password_changed" | "password_reset"
   | "account_expired" | "account_recovered"
   | "totp_enabled" | "totp_disabled" | "totp_reset" | "audit_retention"
+  | "invite_created" | "invite_revoked" | "invite_accepted"
   | "project_created" | "member_added" | "member_updated" | "member_removed"
   | "rule_updated" | "policy_updated" | "org_rules_updated" | "role_added" | "role_renamed" | "role_removed"
   | "machine_paired" | "machine_revoked" | "machine_accepts" | "message_released" | "message_declined"
