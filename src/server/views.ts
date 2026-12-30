@@ -1,6 +1,7 @@
 import "server-only";
 import type { WorkSnapshot } from "../../packages/connector/src/protocol";
 import { redact } from "../../packages/connector/src/redact";
+import { planView } from "./plan";
 import { customStages } from "./stages";
 import { allStages, isBuiltIn, requirementsFor, resolveRole, stageName, type Rule } from "@/lib/stages";
 import type { DocRef, GateDetail, GateItem, HistoryPage, Person, MachineItem, Overview, ProjectAdmin, ProjectItem, StatusView, WebhookEvent, WorkDetail, WorkItem } from "@/lib/types";
@@ -275,7 +276,7 @@ export async function history(user: User, f: HistoryFilter = {}, page: PageQuery
   })) };
 }
 
-const machinesSql = `select m.id,m.name,ou.name as owner,m.agent,m.aidlc_version,m.connector_build,m.last_seen_at,m.project_id,p.name as project, ${ONLINE} as online from machines m join projects p on p.id=m.project_id left join users ou on ou.id=m.owner_id`;
+const machinesSql = `select m.id,m.name,ou.name as owner,m.agent,m.aidlc_version,m.connector_build,m.plan,m.last_seen_at,m.project_id,p.name as project, ${ONLINE} as online from machines m join projects p on p.id=m.project_id left join users ou on ou.id=m.owner_id`;
 const toMachine = (m: { id: string; name: string; owner: string | null; agent: string; aidlc_version: string | null; connector_build: string | null; last_seen_at: Date | null; project: string; online: boolean }, expected: string | null): MachineItem =>
   ({ id: m.id, name: m.name, owner: m.owner, agent: m.agent, aidlcVersion: m.aidlc_version, lastSeenAt: iso(m.last_seen_at), project: m.project, online: m.online, outdated: outdated(m, expected) });
 
@@ -288,7 +289,7 @@ export async function status(user: User): Promise<StatusView> {
 
 export async function projectAdmin(user: User, id: string): Promise<ProjectAdmin> {
   if (!user.is_auditor) await requireProjectAdmin(id, user);
-  const [p] = await sql("select p.id,p.name,p.demo,p.rules,p.owner_can_approve,p.one_many_roles,coalesce(os.rules,'[]') as org_rules,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles,os.idle_minutes,coalesce(os.confirm_password,false) as confirm_password,coalesce(os.require_totp,false) as require_totp,coalesce(os.allowed_networks,'[]') as allowed_networks,os.audit_keep_days,coalesce(os.role_renames,'{}') as role_renames from projects p left join org_settings os on os.id=true where p.id=$1", [id]);
+  const [p] = await sql("select p.id,p.name,p.demo,p.plan,p.installed_stages,p.rules,p.owner_can_approve,p.one_many_roles,coalesce(os.rules,'[]') as org_rules,coalesce(os.lock_owner,false) as lock_owner,coalesce(os.lock_roles,false) as lock_roles,os.idle_minutes,coalesce(os.confirm_password,false) as confirm_password,coalesce(os.require_totp,false) as require_totp,coalesce(os.allowed_networks,'[]') as allowed_networks,os.audit_keep_days,coalesce(os.role_renames,'{}') as role_renames from projects p left join org_settings os on os.id=true where p.id=$1", [id]);
   const members = await sql(`select u.id,u.name,u.username,m.is_admin as "isAdmin",m.roles,u.disabled_at is not null as disabled,
       (select count(*)::int from machines mm where mm.project_id=$1 and mm.owner_id=u.id and mm.revoked_at is null) as machines
     from members m join users u on u.id=m.user_id where m.project_id=$1 order by u.name`, [id]);
@@ -298,5 +299,5 @@ export async function projectAdmin(user: User, id: string): Promise<ProjectAdmin
   const expected = expectedConnectorBuild();
   // กฎที่มาจากชุดกฎอาจมีขั้นที่โปรเจกต์นี้ยังไม่ได้ติดตั้ง
   const found = await customStages(sql, id), stages = [...found, ...(p.rules as Rule[]).filter((r) => !isBuiltIn(r.stage) && !found.some((s) => s.slug === r.stage)).map((r) => ({ slug: r.stage, name: stageName(r.stage), phase: null }))];
-  return { id: p.id, stages, name: p.name, demo: p.demo, rules: allStages(stages).map(({ slug: stage }) => ({ stage, requirements: requirementsFor(stage, p.rules, p.role_renames) })), policy: { ownerCanApprove: p.owner_can_approve, oneManyRoles: p.one_many_roles }, org: { rules: p.org_rules, lockOwner: p.lock_owner, lockRoles: p.lock_roles, idleMinutes: p.idle_minutes, confirmPassword: p.confirm_password, requireTotp: p.require_totp, allowedNetworks: Array.isArray(p.allowed_networks) ? p.allowed_networks : [], auditKeepDays: p.audit_keep_days ?? null }, webhooks: hooks.map(webhookView), members, others, machines: ms.map((m) => toMachine(m, expected)) };
+  return { id: p.id, stages, plan: planView(p, found, ms), name: p.name, demo: p.demo, rules: allStages(stages).map(({ slug: stage }) => ({ stage, requirements: requirementsFor(stage, p.rules, p.role_renames) })), policy: { ownerCanApprove: p.owner_can_approve, oneManyRoles: p.one_many_roles }, org: { rules: p.org_rules, lockOwner: p.lock_owner, lockRoles: p.lock_roles, idleMinutes: p.idle_minutes, confirmPassword: p.confirm_password, requireTotp: p.require_totp, allowedNetworks: Array.isArray(p.allowed_networks) ? p.allowed_networks : [], auditKeepDays: p.audit_keep_days ?? null }, webhooks: hooks.map(webhookView), members, others, machines: ms.map((m) => toMachine(m, expected)) };
 }

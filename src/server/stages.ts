@@ -4,8 +4,8 @@ import { isBuiltIn, stageName, STAGE_SLUGS, type Rule, type StageInfo } from "@/
 import type { User } from "./auth";
 import { json, sql, type Sql } from "./db";
 
-const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
-const MAX_STAGES = 200;
+export const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+export const MAX_STAGES = 200;
 const short = (value: unknown, max: number) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 
 /** จำขั้นที่ทีมเพิ่มเองของโปรเจกต์ ขั้นมาตรฐานรู้อยู่แล้ว และขั้นเตรียมระบบไม่มีการอนุมัติ */

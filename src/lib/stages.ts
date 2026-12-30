@@ -6,7 +6,7 @@ export const ROLES = ["PO", "BA", "UX", "Tech Lead", "QA"] as const;
 export type Requirement = string[];
 export interface Rule { stage: string; requirements: Requirement[] }
 /** ขั้นที่ทีมเพิ่มเองในโปรเจกต์ */
-export interface StageInfo { slug: string; name: string; phase: string | null }
+export interface StageInfo { slug: string; name: string; phase: string | null; needs?: string[][] }
 export type RoleRenames = Record<string, string>;
 
 const NAMES: Record<string, string> = {
@@ -84,3 +84,12 @@ export function effectiveRequirements(stage: string, rules: Rule[], orgRules: Ru
   }
   return result;
 }
+
+/** แผนที่จบแค่เอกสารของ PM กับ BA */
+export const SHORT_PLAN = ["intent-capture", "scope-definition", "requirements-analysis", "user-stories"];
+/** ขั้นมาตรฐาน ใช้เมื่อตัวเชื่อมยังไม่เคยส่งรายชื่อขั้นที่ติดตั้ง */
+export const standardStages = (): StageInfo[] => PHASES.flatMap(([phase, slugs]) => slugs.map((slug) => ({ slug, name: stageName(slug), phase: phase.toLowerCase() })));
+/** ขั้นที่เปิดอยู่แต่ขั้นที่ทำเอกสารให้ถูกปิดหมด */
+export const starved = (stage: StageInfo, on: ReadonlySet<string>) => (on.has(stage.slug) ? (stage.needs ?? []).filter((group) => group.length && !group.some((s) => on.has(s))) : []);
+/** ตัวเชื่อมใส่เฉพาะขั้นที่ติดตั้งจริง จึงเทียบเฉพาะขั้นเหล่านั้น */
+export const samePlan = (on: string[], used: string[] | null, stages: StageInfo[]) => !!used && stages.every((s) => on.includes(s.slug) === used.includes(s.slug));

@@ -8,6 +8,7 @@ import { Runner } from "./runner";
 import { findChat } from "./chats";
 import { say } from "./say";
 import { connectorBuild } from "./build";
+import { runPlan } from "./plan";
 import { runTemplates, type StoredPairing } from "./templates";
 
 const HELP = say(`ตัวเชื่อม awflow
@@ -15,6 +16,7 @@ const HELP = say(`ตัวเชื่อม awflow
   node ~/.awflow/awflow.mjs start --url http://localhost:3000 --code รหัสจับคู่   จับคู่ครั้งแรกแล้วทำงานต่อเลย
   node ~/.awflow/awflow.mjs start                                              ครั้งต่อไป
   node ~/.awflow/awflow.mjs templates [--out folder] [--replace]                 ดึงแม่แบบเอกสารของทีม
+  node ~/.awflow/awflow.mjs plan                                               นำขั้นที่เปิดปิดบนเว็บลงโปรเจกต์
 
 รันในโฟลเดอร์โปรเจกต์ที่มี aidlc/ หรือระบุด้วย --dir /path/to/workspace
 
@@ -28,6 +30,7 @@ const HELP = say(`ตัวเชื่อม awflow
   node ~/.awflow/awflow.mjs start --url http://localhost:3000 --code PAIRING_CODE   pair once, then keep working
   node ~/.awflow/awflow.mjs start                                                   next time
   node ~/.awflow/awflow.mjs templates [--out folder] [--replace]                      get the team's document templates
+  node ~/.awflow/awflow.mjs plan                                                    put the stages chosen on the web into this project
 
 Run it in the project folder that has aidlc/, or pass --dir /path/to/workspace
 
@@ -69,9 +72,10 @@ async function main() {
     console.log(say(`จับคู่กับโปรเจกต์ "${r.project}" แล้ว`, `Paired with project "${r.project}"`));
     if (cmd === "pair") return;
   }
-  if (cmd !== "run" && cmd !== "start" && cmd !== "templates") return console.log(HELP);
+  if (cmd !== "run" && cmd !== "start" && cmd !== "templates" && cmd !== "plan") return console.log(HELP);
   const conf = load()[root];
   if (!conf) throw new Error(say(`ยังไม่ได้จับคู่ ${root} กับเว็บ ขอคำสั่งจับคู่จากหน้า "สิทธิ์และเครื่อง"`, `${root} is not paired yet. Get the command from Access and machines`));
+  if (cmd === "plan") return runPlan(root, conf);
   if (cmd === "templates") return runTemplates(root, conf, v.out, Boolean(v.replace));
   const args = v["claude-args"]?.split(/\s+/).filter(Boolean) ?? ["--permission-mode", "acceptEdits"], codexArgs = v["codex-args"]?.split(/\s+/).filter(Boolean) ?? ["--sandbox", "workspace-write"];
   const log = (s: string) => console.log(`${new Date().toLocaleTimeString("th-TH")} ${s}`);

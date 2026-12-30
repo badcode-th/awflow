@@ -67,7 +67,8 @@ Each Unit also shows the commits that touched its files, read from git on the ma
 - **Unfinished work** of someone who leaves can be handed to another member on their account page. The new person then counts as an owner too, so they cannot approve that work.
 - **Organisation rules** can sign people out when idle, ask for the password before every approval, require two-step sign-in, allow only some networks, and set how long the audit log is kept.
 - **Rule sets** hold approval rules that any project can copy. They can be saved to a file and loaded into another awflow.
-- **Document templates** list the sections a document must have. awflow never writes inside `aidlc/`. Run `node ~/.awflow/awflow.mjs templates` in the project folder: it puts the files in `awflow-templates/` and prints the command that copies them in. AI-DLC then asks for those sections.
+- **Document templates** list the sections a document must have. awflow does not copy them into `aidlc/` itself. Run `node ~/.awflow/awflow.mjs templates` in the project folder: it puts the files in `awflow-templates/` and prints the command that copies them in. AI-DLC then asks for those sections.
+- **Stages** can be turned on or off per project, under Access and machines. Run `node ~/.awflow/awflow.mjs plan` in the project folder to put the choice to use: it writes one file, `aidlc/scopes/awflow.md`, and has AI-DLC load it. Start work with `/aidlc --scope awflow "..."`. Work already running keeps its plan, and awflow cannot stop someone from starting work with another plan.
 - **The audit log** records sign-ins and changes to accounts, roles, rules and machines. It cannot be edited from the app. **Check for tampering** finds entries that were changed or deleted in the database.
 
 ## Settings

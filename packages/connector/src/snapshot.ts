@@ -3,9 +3,10 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { loadStageDefs, RootFs, scanWorkspace, titleCase, type AuditEvent, type IntentDetail } from "../../reader/src/index";
+import { loadStageDefs, RootFs, scanWorkspace, type AuditEvent, type IntentDetail } from "../../reader/src/index";
 import type { InstalledStage, SnapshotClosed, SnapshotDoc, SnapshotGate, SnapshotQuestion, SnapshotQuestionItem, WorkSnapshot } from "./protocol";
 import { said } from "./chats";
+import { installedStages, readPlan } from "./plan-file";
 import { redact } from "./redact";
 import { buildTrace, buildUnits } from "./units";
 import { addCommits } from "./commits";
@@ -69,6 +70,7 @@ export interface QuestionRef { id: string; type: string; stage: string | null; u
 export interface Scan {
   aidlcVersion: string | null;
   stages: InstalledStage[];
+  plan: string[] | null;
   works: WorkSnapshot[];
   sessions: Map<string, string>;
   questionRefs: Map<string, QuestionRef>;
@@ -111,8 +113,8 @@ export async function snapshot(root: string, options: { turns?: TurnStore; commi
     works.push(toWork(d, docs, gates, questions.map(({ question }) => question), ledger.closed, Boolean(session), chat, units, trace));
   }
   const inst = snap.installations.find((i) => i.harnessDir === snap.selectedInstallation);
-  const stages = defs.filter((x) => x.enabled).map((x) => ({ slug: x.slug, name: x.name ?? titleCase(x.slug), phase: x.phase }));
-  return { aidlcVersion: inst?.frameworkVersion ?? null, stages, works, sessions, questionRefs, gateRefs };
+  const stages = installedStages(defs);
+  return { aidlcVersion: inst?.frameworkVersion ?? null, stages, plan: await readPlan(fs), works, sessions, questionRefs, gateRefs };
 }
 
 async function readDocs(fs: RootFs, d: IntentDetail): Promise<SnapshotDoc[]> {

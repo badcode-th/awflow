@@ -107,10 +107,13 @@ export interface Webhook { id: string; url: string; events: WebhookEvent[]; enab
 export type WebhookEvent = "gate.opened" | "gate.closed" | "question.opened" | "delivery.failed";
 export interface MachineItem { id: string; name: string; owner: string | null; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean; outdated: boolean }
 export interface StatusView { mail?: { available: boolean; waiting: number; lastError: string | null }; stuck: GateItem[]; machines: MachineItem[] }
+/** ขั้นที่โปรเจกต์เปิดใช้ on เป็น null เมื่อยังไม่เคยตั้ง */
+export interface ProjectPlan { on: string[] | null; at: string | null; by: string | null; stages: StageInfo[]; machines: { id: string; name: string; current: boolean }[] }
 export interface ProjectAdmin {
   id: string; name: string; demo: boolean; rules: Rule[]; policy: ApprovalPolicy;
   /** ขั้นที่ทีมเพิ่มเอง นอกจากขั้นมาตรฐาน */
   stages: StageInfo[];
+  plan: ProjectPlan;
   org: OrgRules; webhooks: Webhook[];
   members: { id: string; name: string; username: string; isAdmin: boolean; roles: string[]; disabled: boolean; machines: number }[];
   others: { id: string; name: string; username: string }[]; machines: MachineItem[];
@@ -168,7 +171,7 @@ export type AuditAction =
   | "machine_paired" | "machine_revoked" | "machine_accepts" | "message_released" | "message_declined"
   | "delegation_created" | "delegation_ended" | "webhook_created" | "webhook_updated" | "webhook_deleted" | "work_handed_over"
   | "token_created" | "token_revoked" | "rule_set_created" | "rule_set_updated" | "rule_set_deleted" | "rule_set_applied" | "rule_set_imported"
-  | "template_saved" | "template_deleted";
+  | "template_saved" | "template_deleted" | "plan_saved";
 export interface AuditItem {
   id: number; at: string; actorId: string | null; actor: string; topic: AuditTopic; action: AuditAction;
   /** ชื่อคน เครื่อง หรือรหัสขั้น (slug) ที่ถูกกระทำ เก็บเป็นข้อความเพื่อให้อ่านได้แม้ของจริงเปลี่ยนชื่อไปแล้ว */

@@ -11,6 +11,8 @@ const EN: Record<string, string> = {
   "จำนวนรายการไม่ถูกต้อง": "Invalid number of items",
   "ลองผิดหลายครั้ง รอ 5 นาทีแล้วลองใหม่": "Too many wrong tries. Wait 5 minutes and try again",
   "ไม่รู้จัก": "Unknown",
+  "มีขั้นที่โปรเจกต์นี้ไม่รู้จัก โหลดหน้าใหม่แล้วลองอีกครั้ง": "This project does not have one of these stages. Reload the page and try again",
+  "ต้องเปิดอย่างน้อยหนึ่งขั้น": "Turn on at least one stage",
   "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง": "Wrong username or password",
   "บัญชีนี้ถูกปิด ติดต่อผู้ดูแลระบบ": "This account is disabled. Contact a system admin",
   "บัญชีผู้ตรวจสอบดูได้อย่างเดียว": "Auditor accounts are read-only",

@@ -22,6 +22,8 @@ export interface StageDef {
   condition: string | null;
   plugin: string | null;
   produces: string[];
+  /** Artifacts the stage cannot run without, whatever the project type. */
+  requires: string[];
   /** "unit-of-work" when the stage runs once per Unit. */
   forEach: string | null;
   /** False when the stage belongs to a plugin that is switched off in this install. */
@@ -76,6 +78,8 @@ export async function findInstallations(fs: RootFs): Promise<InstallationInfo[]>
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : typeof v === "number" ? String(v) : null);
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
+const required = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object" && x.required === true && !x.conditional_on && typeof x.artifact === "string").map((x) => x.artifact as string) : []);
+
 export async function loadStageDefs(fs: RootFs, harnessDir: string): Promise<{ defs: StageDef[]; source: string | null; error: string | null }> {
   const graphPath = `${harnessDir}/tools/data/stage-graph.json`;
   if (await fs.exists(graphPath)) {
@@ -92,6 +96,7 @@ export async function loadStageDefs(fs: RootFs, harnessDir: string): Promise<{ d
           condition: str(s.condition),
           plugin: str(s.plugin),
           produces: strs(s.produces),
+          requires: required(s.consumes),
           forEach: str(s.for_each),
           enabled: s.enabled !== false,
         }));
@@ -128,6 +133,7 @@ async function loadFromStageFiles(fs: RootFs, harnessDir: string): Promise<Stage
           condition: str(fm.condition),
           plugin: str(fm.plugin),
           produces: strs(fm.produces),
+          requires: [],
           forEach: str(fm.for_each),
           enabled: true,
         });

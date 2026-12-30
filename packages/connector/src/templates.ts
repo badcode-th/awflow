@@ -26,7 +26,7 @@ function inside(file: string, directory: string) {
   return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
-function rejectSymlinkPath(file: string) {
+export function rejectSymlinkPath(file: string) {
   const absolute = path.resolve(file), parsed = path.parse(absolute);
   let current = parsed.root;
   for (const part of absolute.slice(parsed.root.length).split(path.sep).filter(Boolean)) {
@@ -35,7 +35,7 @@ function rejectSymlinkPath(file: string) {
   }
 }
 
-function makeDirectory(file: string) {
+export function makeDirectory(file: string) {
   const absolute = path.resolve(file), parsed = path.parse(absolute);
   let current = parsed.root;
   for (const part of absolute.slice(parsed.root.length).split(path.sep).filter(Boolean)) {

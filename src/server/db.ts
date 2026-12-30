@@ -232,6 +232,9 @@ const SCHEMA = [
   `create table if not exists doc_templates (
     name text primary key, body text not null, updated_at timestamptz not null default now(), updated_by_name text not null)`,
   `alter table machines add column if not exists connector_build text`,
+  `alter table projects add column if not exists installed_stages jsonb`,
+  `alter table projects add column if not exists plan jsonb`,
+  `alter table machines add column if not exists plan jsonb`,
 ] as const;
 const SCHEMA_TEXT = SCHEMA.join("\n");
 

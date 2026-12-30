@@ -20,6 +20,8 @@ export interface InstalledStage {
   slug: string;
   name: string;
   phase: string | null;
+  /** ขั้นนี้ต้องใช้เอกสารจากขั้นเหล่านี้ แต่ละกลุ่มต้องมีอย่างน้อยหนึ่งขั้น */
+  needs?: string[][];
 }
 export interface SnapshotEvent {
   id: string;
@@ -163,6 +165,8 @@ export interface SyncRequest {
   build?: string;
   /** ตัวเชื่อมรุ่นเก่าไม่ส่ง */
   stages?: InstalledStage[];
+  /** ขั้นที่เปิดใน aidlc/scopes/awflow.md เป็น null เมื่อยังไม่มีไฟล์ */
+  plan?: string[] | null;
   works: WorkSnapshot[] | null;
   events: ConnectorEvent[];
   wiki?: WikiSync;
