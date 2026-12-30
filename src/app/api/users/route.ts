@@ -1,8 +1,9 @@
-import { accountItems } from "@/server/accounts";
+import { accountPage } from "@/server/accounts";
 import { audit } from "@/server/audit";
 import { hashPassword, newId, requireUser } from "@/server/auth";
 import { tx } from "@/server/db";
 import { body, handle, HttpError, text } from "@/server/http";
+import { pageQuery } from "@/server/page";
 import { validExpiryDate } from "@/server/expiry";
 import { parseEmail } from "@/server/mail";
 
@@ -12,7 +13,7 @@ const adminOnly = async () => {
   return u;
 };
 
-export const GET = handle(async () => { await adminOnly(); return accountItems(); });
+export const GET = handle(async (req) => { await adminOnly(); const search = new URL(req.url).searchParams; return accountPage(search.get("q"), pageQuery(search)); });
 
 export const POST = handle(async (req) => {
   const actor = await adminOnly();

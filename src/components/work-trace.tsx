@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Commits, commitFor } from "@/components/commits";
 import { Check, Pill, TableBox } from "@/components/bits";
+import { Paged } from "@/components/paged";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { stageName } from "@/lib/stages";
 import type { Label } from "@/lib/status";
@@ -12,16 +13,16 @@ const label = (s: string): Label => { const k = s.toUpperCase(); return k === "O
 const gap = (r: WorkDetail["trace"][number]) => r.links.some((l) => l.status.toUpperCase() === "GAP");
 
 /** ข้อกำหนดแต่ละข้อถูกนำไปทำที่ไหนบ้าง ตามที่ agent บันทึกไว้ */
-export function WorkTrace({ rows, units }: { rows: WorkDetail["trace"]; units: WorkDetail["units"] }) {
+export function WorkTrace({ rows: all, units }: { rows: WorkDetail["trace"]; units: WorkDetail["units"] }) {
   const [only, setOnly] = useState(false);
-  const gaps = rows.filter(gap).length, shown = only ? rows.filter(gap) : rows;
+  const gaps = all.filter(gap).length, shown = only ? all.filter(gap) : all;
   return (
     <div>
-      <p>{gaps ? t(`ยังไม่มีที่รองรับ ${gaps} จาก ${rows.length} ข้อ`, `${gaps} of ${rows.length} not covered yet`) : t(`มีที่รองรับครบทั้ง ${rows.length} ข้อ`, `All ${rows.length} are covered`)} <span className="text-muted-foreground">{t("ตามที่ agent บันทึกไว้", "as recorded by the agent")}</span></p>
+      <p>{gaps ? t(`ยังไม่มีที่รองรับ ${gaps} จาก ${all.length} ข้อ`, `${gaps} of ${all.length} not covered yet`) : t(`มีที่รองรับครบทั้ง ${all.length} ข้อ`, `All ${all.length} are covered`)} <span className="text-muted-foreground">{t("ตามที่ agent บันทึกไว้", "as recorded by the agent")}</span></p>
       {gaps > 0 && <Check label={t("ดูเฉพาะข้อที่ยังไม่มีที่รองรับ", "Show only what is not covered")} checked={only} onChange={setOnly} />}
-      <TableBox><Table><TableHeader><TableRow><TableHead>{t("ข้อกำหนด", "Requirement")}</TableHead><TableHead>{t("นำไปทำที่", "Where it is done")}</TableHead></TableRow></TableHeader>
-        <TableBody>{shown.map((r) => <TableRow key={r.id}><TableCell className="w-2/5"><span className="font-medium">{r.id}</span>{r.title && <span className="block">{r.title}</span>}</TableCell>
-          <TableCell><ul className="grid gap-1">{r.links.map((l, i) => <li key={i}>{stageName(l.stage)}{l.unit && ` ${l.unit}`} <Pill {...label(l.status)} />{l.target && <span className="block text-[15px] wrap-anywhere text-muted-foreground">{l.target}</span>}<InGit {...commitFor(units, l.unit, l.target)} /></li>)}</ul></TableCell></TableRow>)}</TableBody></Table></TableBox>
+      <Paged key={String(only)} items={shown} size={25}>{(rows) => <TableBox><Table><TableHeader><TableRow><TableHead>{t("ข้อกำหนด", "Requirement")}</TableHead><TableHead>{t("นำไปทำที่", "Where it is done")}</TableHead></TableRow></TableHeader>
+        <TableBody>{rows.map((r) => <TableRow key={r.id}><TableCell className="w-2/5"><span className="font-medium">{r.id}</span>{r.title && <span className="block">{r.title}</span>}</TableCell>
+          <TableCell><ul className="grid gap-1">{r.links.map((l, i) => <li key={i}>{stageName(l.stage)}{l.unit && ` ${l.unit}`} <Pill {...label(l.status)} />{l.target && <span className="block text-[15px] wrap-anywhere text-muted-foreground">{l.target}</span>}<InGit {...commitFor(units, l.unit, l.target)} /></li>)}</ul></TableCell></TableRow>)}</TableBody></Table></TableBox>}</Paged>
     </div>
   );
 }

@@ -1,37 +1,39 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BigButton, Empty, Load, PageHead, Pill, TableBox, Two } from "@/components/bits";
 import { KindField } from "@/components/kind-field";
 import { Field } from "@/components/login-form";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Find } from "@/components/pick";
-import { matches } from "@/lib/pick";
+import { Pager, UrlFind, useUrl } from "@/components/paged";
+import { pageFrom } from "@/lib/pages";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, post } from "@/lib/api";
 import { fmtAt, fmtDay } from "@/lib/format";
-import type { AccountItem } from "@/lib/types";
+import type { AccountItem, Paged } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
+const SIZE = 25;
 export default function Page() {
-  const q = useQuery({ queryKey: ["users"], queryFn: () => api<AccountItem[]>("/users") }), qc = useQueryClient();
-  const [find, setFind] = useState(""), [adding, setAdding] = useState(false);
+  const [url, setUrl] = useUrl(), page = pageFrom(url.get("page")), find = url.get("q") ?? "";
+  const q = useQuery({ queryKey: ["users", find, page], placeholderData: keepPreviousData, queryFn: () => api<Paged<AccountItem>>(`/users?${new URLSearchParams({ q: find, page: String(page), size: String(SIZE) })}`) }), qc = useQueryClient();
+  const [adding, setAdding] = useState(false);
   const add = useMutation({ mutationFn: (b: unknown) => post("/users", b), onError: (e) => { toast.error(e.message); }, onSuccess: () => { setAdding(false); toast.success(t("สร้างบัญชีแล้ว", "Account created")); }, onSettled: () => qc.invalidateQueries() });
-  const hit = (u: AccountItem) => matches(`${u.name} ${u.username} ${u.projects.map((p) => p.name).join(" ")}`, find);
   return (
     <>
       <PageHead title={t("บัญชีผู้ใช้", "Accounts")} action={<BigButton onClick={() => setAdding(true)}>{t("สร้างบัญชี", "Create account")}</BigButton>} />
-      <Load q={q}>{(all) => { const xs = all.filter(hit); return <>
-        <Find value={find} onChange={setFind} label={t("ค้นหาชื่อ ชื่อผู้ใช้ หรือโปรเจกต์", "Search name, username or project")} />
+      <UrlFind label={t("ค้นหาชื่อ ชื่อผู้ใช้ หรือโปรเจกต์", "Search name, username or project")} />
+      <Load q={q}>{(d) => { const xs = d.items; return <div data-paged className={`scroll-mt-4 ${q.isPlaceholderData ? "opacity-60" : ""}`}>
         {!xs.length ? <Empty title={t("ไม่พบคนที่ค้นหา", "Nobody found")} /> : <TableBox><Table><TableHeader><TableRow><TableHead>{t("คน", "Person")}</TableHead><TableHead>{t("โปรเจกต์และบทบาท", "Projects and roles")}</TableHead><TableHead>{t("ใช้ล่าสุด", "Last used")}</TableHead></TableRow></TableHeader>
           <TableBody>{xs.map((u) => <TableRow key={u.id}>
             <TableCell><Two top={<Link href={`/people/${u.id}`} className="underline decoration-zinc-300 underline-offset-4">{u.name}</Link>} sub={`${u.username}${u.isAdmin ? t(" (ผู้ดูแลระบบ)", " (system admin)") : u.isAuditor ? t(" (ผู้ตรวจสอบ)", " (auditor)") : ""}`} /></TableCell>
-            <TableCell className="min-w-56">{u.projects.length ? u.projects.map((p) => <div key={p.id}>{p.name} <span className="text-muted-foreground">{p.roles.join(", ") || (p.isAdmin ? t("ผู้ดูแล", "Admin") : t("ดูได้อย่างเดียว", "Can only view"))}</span></div>) : <span className="text-muted-foreground">{u.isAuditor ? t("ดูได้ทุกโปรเจกต์", "Can view every project") : t("ยังไม่อยู่ในโปรเจกต์ใด", "Not in any project")}</span>}</TableCell>
+            <TableCell className="min-w-56">{u.projects.length ? <>{u.projects.slice(0, 3).map((p) => <div key={p.id}>{p.name} <span className="text-muted-foreground">{p.roles.join(", ") || (p.isAdmin ? t("ผู้ดูแล", "Admin") : t("ดูได้อย่างเดียว", "Can only view"))}</span></div>)}{u.projects.length > 3 && <Link href={`/people/${u.id}?tab=work`} className="text-[15px] underline underline-offset-3">{t(`อีก ${u.projects.length - 3} โปรเจกต์`, `${u.projects.length - 3} more`)}</Link>}</> : <span className="text-muted-foreground">{u.isAuditor ? t("ดูได้ทุกโปรเจกต์", "Can view every project") : t("ยังไม่อยู่ในโปรเจกต์ใด", "Not in any project")}</span>}</TableCell>
             <TableCell className="whitespace-nowrap!">{u.disabledAt ? <Pill text={t("ปิดบัญชีแล้ว", "Account disabled")} tone="plain" /> : u.lastSeenAt ? fmtAt(u.lastSeenAt) : t("ยังไม่เคยเข้า", "Never signed in")}{!u.disabledAt && u.expiresOn && <span className="block text-[15px] text-muted-foreground">{t("ใช้ได้ถึง", "Until")} {fmtDay(u.expiresOn)}</span>}</TableCell>
           </TableRow>)}</TableBody></Table></TableBox>}
-      </>; }}</Load>
+        <Pager page={page} size={SIZE} total={d.total} onPage={(n) => setUrl({ page: n })} />
+      </div>; }}</Load>
       <Dialog open={adding} onOpenChange={setAdding}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader><DialogTitle>{t("สร้างบัญชี", "Create account")}</DialogTitle><DialogDescription className="text-base">{t("ส่งรหัสผ่านนี้ให้เจ้าตัว แล้วให้เขาเปลี่ยนเองหลังเข้าครั้งแรก", "Give this password to them and ask them to change it after signing in")}</DialogDescription></DialogHeader>
         <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); add.mutate({ ...Object.fromEntries(f), isAdmin: f.get("kind") === "admin", isAuditor: f.get("kind") === "auditor", expiresOn: f.get("expiresOn") || null, email: f.get("email") || null, emailOn: !!f.get("email") }); }}>

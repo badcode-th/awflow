@@ -194,6 +194,7 @@ const SCHEMA = [
     user_id text not null references users(id), user_name text not null, body text not null,
     created_at timestamptz not null default now(), sent_at timestamptz, deleted_at timestamptz)`,
   `create index if not exists doc_comments_gate on doc_comments(gate_id,created_at)`,
+  `create index if not exists decisions_newest on decisions (serial desc)`,
   `create index if not exists audit_log_newest on audit_log (id desc)`,
   `create or replace function reject_audit_log_mutation() returns trigger language plpgsql as $$ begin if tg_op = 'DELETE' and current_setting('awflow.audit_retention', true) = 'on' then return old; end if; raise exception 'audit_log is append-only'; end $$`,
   `drop trigger if exists audit_log_immutable on audit_log`,

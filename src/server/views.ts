@@ -2,11 +2,12 @@ import "server-only";
 import type { WorkSnapshot } from "../../packages/connector/src/protocol";
 import { redact } from "../../packages/connector/src/redact";
 import { requirementsFor, resolveRole, STAGE_SLUGS } from "@/lib/stages";
-import type { DocRef, GateDetail, GateItem, HistoryItem, MachineItem, Overview, ProjectAdmin, ProjectItem, StatusView, WebhookEvent, WorkDetail, WorkItem } from "@/lib/types";
+import type { DocRef, GateDetail, GateItem, HistoryPage, Person, MachineItem, Overview, ProjectAdmin, ProjectItem, StatusView, WebhookEvent, WorkDetail, WorkItem } from "@/lib/types";
 import { requireMember, requireProjectAdmin, type User } from "./auth";
 import { approvalState, canSatisfy, type DecisionRow, type GateRow } from "./core";
 import { sql } from "./db";
 import { HttpError } from "./http";
+import { wordsLike, type PageQuery } from "./page";
 import { WORK_OWNER_IDS_SQL } from "./ownership";
 import { questionItems } from "./questions";
 import { roleSettings, rolesFor, usedDelegation } from "./roles";
@@ -252,17 +253,25 @@ export async function workDoc(user: User, id: string, path: string) {
   return { text: r.body };
 }
 
-export async function history(user: User): Promise<HistoryItem[]> {
+export interface HistoryFilter { q?: string | null; kind?: "approve" | "change" | null; person?: string | null; stage?: string | null; project?: string | null; from?: string | null; before?: number | null }
+export async function history(user: User, f: HistoryFilter = {}, page: PageQuery = { limit: 25, offset: 0 }): Promise<HistoryPage> {
+  const from = "from decisions d join gates g on g.id=d.gate_id join works w on w.id=g.work_id join projects p on p.id=w.project_id left join members me on me.project_id=p.id and me.user_id=$1";
+  const seen = user.is_auditor ? "true" : "me.user_id is not null";
+  const params: unknown[] = [user.id], where = [seen];
+  const add = (column: string, value: unknown) => { if (value) { params.push(value); where.push(`${column}$${params.length}`); } };
+  add("d.kind=", f.kind); add("d.user_id=", f.person); add("g.stage=", f.stage); add("p.id=", f.project); add("d.created_at>=", f.from); add("d.serial<", f.before);
+  where.push(...wordsLike("concat_ws(' ',d.serial,d.user_name,w.data->>'label',p.name,d.note)", f.q ?? null, params));
+  const [count] = await sql<{ n: number }>(`select count(*)::int as n ${from} where ${where.join(" and ")}`, params);
   const rows = await sql(
     `select d.serial,d.user_name,d.behalf_of,d.roles,d.kind,d.note,d.version,d.digest,d.created_at,g.id as gate_id,g.stage,g.outcome,w.id as work_id,w.data->>'label' as work,p.name as project,p.demo,
-       dl.status,dl.confirmed_at from decisions d join gates g on g.id=d.gate_id join works w on w.id=g.work_id join projects p on p.id=w.project_id
-     left join members me on me.project_id=p.id and me.user_id=$1
+       dl.status,dl.confirmed_at ${from}
      left join lateral (select status,confirmed_at from deliveries where gate_id=g.id and digest=d.digest order by created_at desc limit 1) dl on true
-     where (${user.is_auditor ? "true" : "me.user_id is not null"}) order by d.serial desc limit 500`, [user.id]);
-  return rows.map((r) => ({
+     where ${where.join(" and ")} order by d.serial desc limit $${params.length + 1} offset $${params.length + 2}`, [...params, page.limit, page.offset]);
+  const people = await sql<Person>(`select u.id,u.name,u.username from users u where u.id in (select d.user_id ${from} where ${seen}) order by u.name,u.username`, [user.id]);
+  return { total: count.n, people, items: rows.map((r) => ({
     serial: r.serial, name: r.user_name, behalf: r.behalf_of, roles: r.roles, kind: r.kind, note: r.note, version: r.version, code: r.digest.slice(0, 7), at: iso(r.created_at)!,
     gateId: r.gate_id, stage: r.stage, workId: r.work_id, work: r.work, project: r.project, demo: r.demo, delivery: r.status ?? null, confirmedAt: iso(r.confirmed_at),
-  }));
+  })) };
 }
 
 const machinesSql = `select m.id,m.name,ou.name as owner,m.agent,m.aidlc_version,m.connector_build,m.last_seen_at,m.project_id,p.name as project, ${ONLINE} as online from machines m join projects p on p.id=m.project_id left join users ou on ou.id=m.owner_id`;

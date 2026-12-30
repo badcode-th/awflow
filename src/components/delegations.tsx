@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { BigButton, Head, Line, Load, Panel, TextButton, Two } from "@/components/bits";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Paged } from "@/components/paged";
 import { Pick } from "@/components/pick";
 import { people } from "@/lib/pick";
 import { api, post } from "@/lib/api";
@@ -25,7 +26,7 @@ export function Delegations() {
   return (
     <Load q={q}>{(d) => <Panel><Head title={t("ให้คนอื่นอนุมัติแทน", "Let someone approve for you")} sub={t("ใช้ตอนลา คนรับจะกดในชื่อตัวเอง และบันทึกว่าแทนคุณ", "For when you are away. They act under their own name, and the record says it was for you")} action={d.projects.length > 0 && <BigButton variant="outline" onClick={() => setOpen(true)}>{t("มอบให้คนอื่น", "Delegate")}</BigButton>} />
       {!d.given.length && !d.received.length && <p className="py-2 text-muted-foreground">{d.projects.length ? t("ยังไม่มี", "None") : t("คุณยังไม่มีบทบาทที่มอบต่อได้", "You have no role to delegate")}</p>}
-      {d.given.map((x) => row(x, t(`${x.to.name} อนุมัติแทนคุณ`, `${x.to.name} approves for you`)))}{d.received.map((x) => row(x, t(`คุณอนุมัติแทน ${x.from.name}`, `You approve for ${x.from.name}`)))}
+      <Paged items={[...d.given.map((x) => row(x, t(`${x.to.name} อนุมัติแทนคุณ`, `${x.to.name} approves for you`))), ...d.received.map((x) => row(x, t(`คุณอนุมัติแทน ${x.from.name}`, `You approve for ${x.from.name}`)))]} size={10}>{(rows) => rows}</Paged>
       <Dialog open={open} onOpenChange={setOpen}><DialogContent className="sm:max-w-lg">{open && <Form projects={d.projects} busy={act.isPending} onSave={(b) => act.mutate(() => post("/me/delegations", b), { onSuccess: () => { setOpen(false); toast.success(t("มอบแล้ว", "Delegated")); } })} />}</DialogContent></Dialog>
     </Panel>}</Load>
   );

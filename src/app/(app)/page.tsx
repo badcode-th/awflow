@@ -30,16 +30,17 @@ export default function Page() {
       return (
         <>
           <PageHead title={mine.length ? t(`มี ${mine.length} เรื่องรอคุณอนุมัติ`, `${mine.length} waiting for your approval`) : t("ไม่มีเรื่องรอคุณ", "Nothing is waiting for you")} sub={others > 0 && <Link href="/inbox" className="text-muted-foreground underline underline-offset-3">{t("รอคนอื่นอีก", "Waiting for others:")}{" "}{others}{" "}{t("เรื่อง", "items")}</Link>} />
-          {mine.length > 0 && <GateList items={mine} />}
+          {mine.length > 0 && <div><GateList items={mine.slice(0, 5)} />{mine.length > 5 && <More href="/inbox">{t(`ดูทั้งหมด ${mine.length} เรื่อง`, `See all ${mine.length}`)}</More>}</div>}
           <Panel>
             <h2 className="mb-1 text-lg font-semibold">{t("งานที่ยังไม่เสร็จ", "Unfinished work")}</h2>
-            {d.works.length ? <ul className="divide-y border-y">{d.works.map((w) => (
+            {d.works.length ? <ul className="divide-y border-y">{d.works.slice(0, 8).map((w) => (
               <li key={w.id} className="relative grid items-center gap-x-6 gap-y-1 py-3 hover:bg-muted md:grid-cols-[2fr_1fr_1.2fr]">
                 <Two top={<><Link href={`/works/${w.id}`} className="after:absolute after:inset-0">{w.label}</Link> {w.demo && <DemoTag />}</>} sub={w.stage ? t(`กำลังอยู่ขั้น ${stageName(w.stage)}`, `Now at ${stageName(w.stage)}`) : w.project} />
                 <Bar done={w.completed} total={w.planned} />
                 <div><Pill {...workLabel(w)} /></div>
               </li>
             ))}</ul> : <Empty title={t("ทุกงานเสร็จแล้ว", "All work is finished")} />}
+            {d.works.length > 8 && <More href="/projects">{t(`ดูทั้งหมด ${d.works.length} งาน`, `See all ${d.works.length}`)}</More>}
           </Panel>
           {d.waiting.some((x) => x.open || x.done) && <Panel>
             <h2 className="mb-1 text-lg font-semibold">{t("รอแต่ละบทบาทนานแค่ไหน", "How long each role takes")}</h2>
@@ -64,4 +65,5 @@ export default function Page() {
     }}</Load>
   );
 }
+const More = (p: { href: string; children: React.ReactNode }) => <Link href={p.href} className="inline-flex min-h-11 items-center underline underline-offset-3">{p.children}</Link>;
 const Swatch = ({ color }: { color: string }) => <span aria-hidden className="mr-1.5 inline-block size-2.5" style={{ background: color }} />;

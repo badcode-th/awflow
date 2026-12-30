@@ -7,6 +7,7 @@ import { Activity, BookOpen, FolderOpen, KeyRound, ScrollText, Users, Scale, His
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Bell } from "@/components/bell";
 import { Logo } from "@/components/logo";
+import { useUrl } from "@/components/paged";
 import { Pick } from "@/components/pick";
 import { TwoStep } from "@/components/two-step";
 import {
@@ -34,12 +35,12 @@ export type ShellMe = Pick<Me, "id" | "name" | "username" | "isAdmin" | "isAudit
 function Frame({ me, children }: { me: ShellMe; children: React.ReactNode }) {
   const [project, setProject] = useState<string | null>(null);
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
-  const router = useRouter(), path = usePathname();
+  const router = useRouter(), path = usePathname(), [, setUrl] = useUrl();
   const all = projects.data ?? [], adminOf = all.filter((p) => p.isAdmin);
   // หน้าที่เป็นของโปรเจกต์เดียว ช่องเลือกต้องตรงกับหน้าที่เปิดอยู่ และพาไปหน้าเดียวกันของโปรเจกต์ที่เลือก
-  const [, page, here] = /^\/(settings|docs)\/([^/]+)/.exec(path) ?? [], fixed = page === "settings";
+  const [, page, here] = /^\/(settings|docs|projects)\/(?!new$)([^/]+)/.exec(path) ?? [], fixed = page === "settings";
   const choices = [...(fixed ? [] : [{ id: "all", name: t("ทุกโปรเจกต์", "All projects") }]), ...(fixed ? all.filter((p) => p.isAdmin || p.id === here) : all).map((p) => ({ id: p.id, name: p.name, sub: p.demo ? t("ตัวอย่าง", "Sample") : undefined }))];
-  const choose = (id: string) => { setProject(id === "all" ? null : id); if (page) router.push(id === "all" ? `/${page}` : `/${page}/${id}`); };
+  const choose = (id: string) => { setProject(id === "all" ? null : id); if (page) router.push(id === "all" ? `/${page}` : `/${page}/${id}`); else setUrl({ page: null }); };
   return (
     <ProjectContext value={{ project, keep: (xs) => (project ? xs.filter((x) => x.projectId === project) : xs) }}>
       <SidebarProvider>

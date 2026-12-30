@@ -27,6 +27,9 @@ export const join = (lead: string, name: string) => (/^[A-Za-z]/.test(name) ? `$
 export const gateName = (g: { stage: string; kind: string; unit: string | null }) =>
   g.kind === "plan" ? `${join(t("แผน", "Plan for"), stageName(g.stage))}${g.unit ? ` ${g.unit}` : ""}` : g.kind === "unit" ? t(`Unit ${g.unit ?? ""} ทำเสร็จแล้ว`, `Unit ${g.unit ?? ""} is finished`) : stageName(g.stage);
 export const STAGE_SLUGS = Object.keys(NAMES).slice(3);
+/** ช่วงงานตามลำดับของ AI-DLC แต่ละช่วงเริ่มที่ขั้นนี้ */
+const STARTS = [["Ideation", "intent-capture"], ["Inception", "reverse-engineering"], ["Construction", "functional-design"], ["Operation", "deployment-pipeline"]] as const;
+export const PHASES = STARTS.map(([name, first], i) => [name, STAGE_SLUGS.slice(STAGE_SLUGS.indexOf(first), i + 1 < STARTS.length ? STAGE_SLUGS.indexOf(STARTS[i + 1][1]) : undefined)] as const);
 
 /** ขั้นที่ผลงานหลักคือไฟล์โค้ด ซึ่งไม่ได้ส่งขึ้นเว็บ */
 export const CODE_STAGES = new Set(["code-generation", "build-and-test", "ci-pipeline", "deployment-pipeline"]);

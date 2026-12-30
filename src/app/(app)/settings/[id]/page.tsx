@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BigButton, Check, DemoTag, Empty, Head, Line, LinkButton, Load, Meta, PageHead, Panel, Pill, TextButton, Two } from "@/components/bits";
 import { Find, Pick } from "@/components/pick";
+import { Paged, Tabs, useTab } from "@/components/paged";
+import { StageGroups } from "@/components/stage-groups";
 import { Webhooks } from "@/components/webhooks";
 import { Checks, RuleForm } from "@/components/rule-form";
 import { ApplyRuleSet } from "@/components/rule-sets";
@@ -13,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { api, post } from "@/lib/api";
 import { matches, people } from "@/lib/pick";
 import { fmtAt } from "@/lib/format";
-import { requirementsFor, STAGE_SLUGS, stageName, type Requirement } from "@/lib/stages";
+import { requirementsFor, stageName, type Requirement } from "@/lib/stages";
 import type { ApprovalPolicy, ProjectAdmin } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
@@ -23,6 +25,7 @@ type Open = { kind: "rule"; stage: string; groups: Requirement[] } | { kind: "me
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const q = useQuery({ queryKey: ["admin", id], queryFn: () => api<ProjectAdmin>(`/projects/${id}`) });
+  const [chosen, setTab] = useTab(["people", "machines", "rules", "notify"]);
   const me = useMe(), qc = useQueryClient();
   const [open, setOpen] = useState<Open | null>(null), [find, setFind] = useState("");
   const act = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onError: (e) => { toast.error(e.message); }, onSettled: () => qc.invalidateQueries() });
@@ -32,28 +35,29 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const hit = (m: Member) => matches(`${m.name} ${m.username} ${m.roles.join(" ")}`, find);
   const pair = (userId: string) => act.mutate(async () => setOpen({ kind: "pair", code: (await post<{ code: string }>(`/projects/${id}/pair`, { userId })).code }));
   return (
-    <Load q={q}>{(p) => <>
+    <Load q={q}>{(p) => { const tab = p.demo && chosen === "notify" ? "people" : chosen; return <>
       <PageHead title={t("สิทธิ์และเครื่อง", "Access and machines")} sub={<Meta><span>{p.name}</span>{p.demo && <DemoTag />}</Meta>} />
-      <Panel><Head title={t("เครื่อง", "Machines")} action={!p.demo && <BigButton onClick={() => setOpen({ kind: "whose" })}>{t("เพิ่มเครื่อง", "Add machine")}</BigButton>} />
+      <Tabs label={t("ส่วนของหน้านี้", "Sections")} value={tab} onChange={setTab} tabs={[["people", t("คน", "People"), p.members.length], ["machines", t("เครื่อง", "Machines"), p.machines.length], ["rules", t("กฎการอนุมัติ", "Approval rules")], ...(p.demo ? [] : [["notify", t("แจ้งเตือน", "Notifications"), p.webhooks.length] as const])]} />
+      {tab === "machines" && <><Panel><Head title={t("เครื่อง", "Machines")} action={!p.demo && <BigButton onClick={() => setOpen({ kind: "whose" })}>{t("เพิ่มเครื่อง", "Add machine")}</BigButton>} />
         {!p.machines.length && <p className="py-2 text-muted-foreground">{p.demo ? t("โปรเจกต์ตัวอย่างไม่ใช้เครื่องจริง", "The sample project does not use real machines") : t("ยังไม่มีเครื่อง", "No machines yet")}</p>}
-        {p.machines.map((m) => <Line key={m.id} main={<Two top={m.name} sub={t(`${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`, `${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, last seen ${fmtAt(m.lastSeenAt)}`)} />}><OldConnector show={m.outdated} /><Pill text={m.online ? t("ออนไลน์", "Online") : t("ออฟไลน์", "Offline")} tone={m.online ? "ok" : "plain"} /><TextButton onClick={() => setOpen({ kind: "revoke", id: m.id, name: m.name })}>{t("ยกเลิก", "Disconnect")}</TextButton></Line>)}
+        <Paged items={p.machines} size={20}>{(rows) => rows.map((m) => <Line key={m.id} main={<Two top={m.name} sub={t(`${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`, `${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, last seen ${fmtAt(m.lastSeenAt)}`)} />}><OldConnector show={m.outdated} /><Pill text={m.online ? t("ออนไลน์", "Online") : t("ออฟไลน์", "Offline")} tone={m.online ? "ok" : "plain"} /><TextButton onClick={() => setOpen({ kind: "revoke", id: m.id, name: m.name })}>{t("ยกเลิก", "Disconnect")}</TextButton></Line>)}</Paged>
         <UpdateConnector show={p.machines.some((m) => m.outdated)} />
-      </Panel>
-      <Panel><Head title={t("คนในโปรเจกต์", "People")} action={<div className="flex flex-wrap gap-2">{me.data?.isAdmin && <LinkButton variant="outline" href="/people">{t("จัดการบัญชี", "Manage accounts")}</LinkButton>}{p.others.length > 0 && <BigButton onClick={() => setOpen({ kind: "add" })}>{t("เพิ่มคน", "Add person")}</BigButton>}</div>} />
+      </Panel></>}
+      {tab === "people" && <><Panel><Head title={t("คนในโปรเจกต์", "People")} action={<div className="flex flex-wrap gap-2">{me.data?.isAdmin && <LinkButton variant="outline" href="/people">{t("จัดการบัญชี", "Manage accounts")}</LinkButton>}{p.others.length > 0 && <BigButton onClick={() => setOpen({ kind: "add" })}>{t("เพิ่มคน", "Add person")}</BigButton>}</div>} />
         {p.members.length > 8 && <div className="py-3"><Find value={find} onChange={setFind} label={t("ค้นหาชื่อหรือบทบาท", "Search name or role")} /></div>}
         {!p.members.some(hit) && <Empty title={t("ไม่พบคนที่ค้นหา", "Nobody found")} />}
-        {p.members.filter(hit).map((m) => <Line key={m.id} main={<Two top={m.name} sub={`${m.username}${m.isAdmin ? t(" (ผู้ดูแล)", " (admin)") : ""}${m.disabled ? t(" ปิดบัญชีแล้ว", " Account disabled") : ""}`} />}><span>{m.roles.join(", ") || t("ดูได้อย่างเดียว", "Can only view")}</span><TextButton onClick={() => setOpen({ kind: "member", m })}>{t("แก้", "Edit")}</TextButton></Line>)}
-      </Panel>
-      <Panel><Head title={t("กันอนุมัติกันเอง", "Separation of duties")} />
+        <Paged key={find} items={p.members.filter(hit)} size={20}>{(rows) => rows.map((m) => <Line key={m.id} main={<Two top={m.name} sub={`${m.username}${m.isAdmin ? t(" (ผู้ดูแล)", " (admin)") : ""}${m.disabled ? t(" ปิดบัญชีแล้ว", " Account disabled") : ""}`} />}><span>{m.roles.join(", ") || t("ดูได้อย่างเดียว", "Can only view")}</span><TextButton onClick={() => setOpen({ kind: "member", m })}>{t("แก้", "Edit")}</TextButton></Line>)}</Paged>
+      </Panel></>}
+      {tab === "rules" && <><Panel><Head title={t("กันอนุมัติกันเอง", "Separation of duties")} />
         <Check label={t("เจ้าของงานอนุมัติงานตัวเองไม่ได้", "Owners cannot approve their own work")} sub={t("เจ้าของงานคือคนที่ agent ทำงานอยู่บนเครื่องของเขา ยังขอแก้ไขได้", "The owner is the person whose machine the agent runs on. They can still request changes")} checked={!p.policy.ownerCanApprove || p.org.lockOwner} disabled={act.isPending || p.org.lockOwner} onChange={(on) => setPolicy({ ...p.policy, ownerCanApprove: !on })} />
         <Check label={t("หนึ่งคนนับได้บทบาทเดียวต่อเรื่อง", "One person counts for one role per decision")} sub={t("ถ้าต้องผ่านสองฝ่าย ต้องเป็นคนละคน", "When two roles must approve, they must be two people")} checked={!p.policy.oneManyRoles || p.org.lockRoles} disabled={act.isPending || p.org.lockRoles} onChange={(on) => setPolicy({ ...p.policy, oneManyRoles: !on })} />
         {(p.org.lockOwner || p.org.lockRoles) && <p className="text-muted-foreground">{t("ข้อที่กดไม่ได้มาจากกฎกลาง", "Locked options come from the organisation rules")}</p>}
         {p.members.filter((m) => !m.disabled && m.roles.length).length < 2 && !(p.policy.ownerCanApprove && p.policy.oneManyRoles) && <p className="mt-1 text-wait">{t("มีคนที่อนุมัติได้ไม่ถึงสองคน บางเรื่องจะผ่านไม่ได้ เพิ่มคน หรือปิดสองข้อนี้ถ้าทำงานคนเดียว", "Fewer than two people can approve, so some decisions cannot pass. Add people, or turn both options off if you work alone")}</p>}
       </Panel>
       <Panel><Head title={t("ใครอนุมัติขั้นไหน", "Who approves each stage")} sub={t("“หรือ” คือใครคนหนึ่งก็พอ “และ” คือต้องครบทุกฝ่าย", "“or” means any one of them. “and” means all of them")} action={!p.demo && <ApplyRuleSet projectId={id} />} />
-        {STAGE_SLUGS.map((s) => { const groups = requirementsFor(s, p.rules), org = p.org.rules.find((r) => r.stage === s); return <Line key={s} main={<Two top={stageName(s)} sub={<>{groups.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}{org && <span className="block">{t("กฎกลางต้องมี", "Organisation rule requires")}{" "}{org.requirements.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}</span>}</>} />}><TextButton aria-label={t(`แก้ผู้อนุมัติขั้น ${stageName(s)}`, `Approvers for ${stageName(s)}`)} onClick={() => setOpen({ kind: "rule", stage: s, groups })}>{t("แก้", "Edit")}</TextButton></Line>; })}
-      </Panel>
-      {!p.demo && <Webhooks projectId={id} items={p.webhooks} />}
+        <StageGroups>{(s) => { const groups = requirementsFor(s, p.rules), org = p.org.rules.find((r) => r.stage === s); return <Line key={s} main={<Two top={stageName(s)} sub={<>{groups.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}{org && <span className="block">{t("กฎกลางต้องมี", "Organisation rule requires")}{" "}{org.requirements.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}</span>}</>} />}><TextButton aria-label={t(`แก้ผู้อนุมัติขั้น ${stageName(s)}`, `Approvers for ${stageName(s)}`)} onClick={() => setOpen({ kind: "rule", stage: s, groups })}>{t("แก้", "Edit")}</TextButton></Line>; }}</StageGroups>
+      </Panel></>}
+      {tab === "notify" && !p.demo && <Webhooks projectId={id} items={p.webhooks} />}
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
           {open?.kind === "rule" && <RuleForm key={open.stage} {...open} busy={act.isPending} onSave={(requirements) => save(() => patch({ rule: { stage: open.stage, requirements } }))} />}
@@ -67,7 +71,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
           {open?.kind === "pair" && <Pairing code={open.code} />}
         </DialogContent>
       </Dialog>
-    </>}</Load>
+    </>; }}</Load>
   );
 }
 function MemberForm({ m, busy, onSave, onRemove }: { m: Member; busy: boolean; onSave: (x: { roles: string[]; isAdmin: boolean }) => void; onRemove: () => void }) {

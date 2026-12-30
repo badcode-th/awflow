@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BigButton, Head, Line, Load, Panel, TextButton, Two } from "@/components/bits";
+import { Paged } from "@/components/paged";
 import { Field } from "@/components/login-form";
 import { Pick } from "@/components/pick";
 import { RuleForm } from "@/components/rule-form";
@@ -31,10 +32,10 @@ export function RuleSets() {
     <Panel><Head title={t("ชุดกฎ", "Rule sets")} sub={t("ตั้งครั้งเดียว แล้วให้แต่ละโปรเจกต์เลือกใช้", "Set up once, then use in any project")} action={<div className="flex flex-wrap gap-2"><BigButton variant="outline" onClick={() => file.current?.click()}>{t("นำเข้าไฟล์", "Import file")}</BigButton><BigButton variant="outline" onClick={() => setOpen({ id: null, name: "", rules: [] })}>{t("เพิ่มชุดกฎ", "Add rule set")}</BigButton></div>} />
       <input ref={file} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-label={t("ไฟล์ชุดกฎ", "Rule set file")} onChange={(e) => { void read(e.target.files?.[0]); e.target.value = ""; }} />
       <Load q={q}>{(xs) => <>{!xs.length && <p className="py-2 text-muted-foreground">{t("ยังไม่มี", "None yet")}</p>}
-        {xs.map((x) => <Line key={x.id} main={<Two top={x.name} sub={t(`กำหนด ${x.rules.length} ขั้น`, `Sets ${x.rules.length} ${x.rules.length === 1 ? "stage" : "stages"}`)} />}>
+        <Paged items={xs} size={20}>{(rows) => rows.map((x) => <Line key={x.id} main={<Two top={x.name} sub={t(`กำหนด ${x.rules.length} ขั้น`, `Sets ${x.rules.length} ${x.rules.length === 1 ? "stage" : "stages"}`)} />}>
           <TextButton aria-label={t(`แก้ ${x.name}`, `Edit ${x.name}`)} onClick={() => setOpen({ ...x })}>{t("แก้", "Edit")}</TextButton>
           <a href={`/api/rule-sets/${x.id}/export`} download className="flex min-h-11 items-center px-3 underline underline-offset-3">{t("ดาวน์โหลด", "Download")}</a>
-          <TextButton aria-label={t(`ลบ ${x.name}`, `Delete ${x.name}`)} disabled={act.isPending} onClick={() => { if (confirm(t(`ลบชุดกฎ ${x.name}? โปรเจกต์ที่ใช้ไปแล้วไม่เปลี่ยน`, `Delete the rule set ${x.name}? Projects that already used it do not change`))) act.mutate(() => api(`/rule-sets/${x.id}`, { method: "DELETE" })); }}>{t("ลบ", "Delete")}</TextButton></Line>)}</>}</Load>
+          <TextButton aria-label={t(`ลบ ${x.name}`, `Delete ${x.name}`)} disabled={act.isPending} onClick={() => { if (confirm(t(`ลบชุดกฎ ${x.name}? โปรเจกต์ที่ใช้ไปแล้วไม่เปลี่ยน`, `Delete the rule set ${x.name}? Projects that already used it do not change`))) act.mutate(() => api(`/rule-sets/${x.id}`, { method: "DELETE" })); }}>{t("ลบ", "Delete")}</TextButton></Line>)}</Paged></>}</Load>
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         {open?.stage ? <RuleForm key={open.stage} stage={open.stage} groups={open.rules.find((r) => r.stage === open.stage)?.requirements ?? requirementsFor(open.stage, [])} busy={false}
           onSave={(requirements) => setOpen({ ...open, stage: undefined, rules: [...open.rules.filter((r) => r.stage !== open.stage), { stage: open.stage!, requirements }] })} />

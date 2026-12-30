@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { BigButton, Head, Line, Load, Meta, PageHead, Panel, Pill, Two } from "@/components/bits";
 import { useMe } from "@/components/first-run";
 import { KindField, kindOf } from "@/components/kind-field";
+import { Paged, Tabs, useTab } from "@/components/paged";
 import { Pick } from "@/components/pick";
 import { people } from "@/lib/pick";
 import { Field } from "@/components/login-form";
@@ -18,6 +19,7 @@ import { t } from "@/lib/i18n";
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const q = useQuery({ queryKey: ["user", id], queryFn: () => api<AccountDetail>(`/users/${id}`) });
+  const [tab, setTab] = useTab(["details", "work", "access"]);
   const me = useMe(), qc = useQueryClient();
   const [open, setOpen] = useState<"password" | "disable" | "totp" | null>(null);
   const act = useMutation({ mutationFn: (body: Record<string, unknown>) => api<Partial<DisableResult>>(`/users/${id}`, { method: "PATCH", body }), onError: (e) => { toast.error(e.message); }, onSettled: () => qc.invalidateQueries() });
@@ -28,17 +30,18 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
     <Load q={q}>{(u) => <>
       <PageHead back={{ href: "/people", label: t("บัญชีผู้ใช้", "Accounts") }} title={u.name} sub={<Meta><span>{u.username}</span><span>{u.disabledAt ? t(`ปิดบัญชีเมื่อ ${fmtAt(u.disabledAt)}`, `Disabled ${fmtAt(u.disabledAt)}`) : u.lastSeenAt ? t(`ใช้ล่าสุด ${fmtAt(u.lastSeenAt)}`, `Last used ${fmtAt(u.lastSeenAt)}`) : t("ยังไม่เคยเข้า", "Never signed in")}</span></Meta>}
         action={u.disabledAt && <BigButton disabled={act.isPending} onClick={() => save({ disabled: false, expiresOn: null }, t("เปิดบัญชีแล้ว เครื่องต้องจับคู่ใหม่", "Account enabled. Machines must be paired again"))}>{t("เปิดบัญชีอีกครั้ง", "Enable account")}</BigButton>} />
-      <Panel><Head title={t("ข้อมูลบัญชี", "Account details")} /><Edit key={`${u.name} ${u.username} ${kindOf(u)} ${u.expiresOn} ${u.email}`} u={u} self={self} busy={act.isPending} onSave={save} /></Panel>
-      <Panel><Head title={t("โปรเจกต์", "Projects")} />
+      <Tabs label={t("ส่วนของหน้านี้", "Sections")} value={tab} onChange={setTab} tabs={[["details", t("ข้อมูลบัญชี", "Details")], ["work", t("โปรเจกต์และงาน", "Projects and work"), u.projects.length], ["access", t("เครื่องและการเข้าใช้", "Machines and access")]]} />
+      {tab === "details" && <Panel><Head title={t("ข้อมูลบัญชี", "Account details")} /><Edit key={`${u.name} ${u.username} ${kindOf(u)} ${u.expiresOn} ${u.email}`} u={u} self={self} busy={act.isPending} onSave={save} /></Panel>}
+      {tab === "work" && <><Panel><Head title={t("โปรเจกต์", "Projects")} />
         {!u.projects.length && <p className="py-2 text-muted-foreground">{u.isAuditor ? t("ดูได้ทุกโปรเจกต์", "Can view every project") : t("ยังไม่อยู่ในโปรเจกต์ใด", "Not in any project")}</p>}
-        {u.projects.map((p) => <Line key={p.id} main={<Two top={p.name} sub={p.isAdmin && t("ผู้ดูแลโปรเจกต์", "Project admin")} />}><span>{p.roles.join(", ") || t("ไม่มีบทบาทอนุมัติ", "No approval role")}</span></Line>)}
+        <Paged items={u.projects} size={20}>{(rows) => rows.map((p) => <Line key={p.id} main={<Two top={p.name} sub={p.isAdmin && t("ผู้ดูแลโปรเจกต์", "Project admin")} />}><span>{p.roles.join(", ") || t("ไม่มีบทบาทอนุมัติ", "No approval role")}</span></Line>)}</Paged>
       </Panel>
-      {u.openWorks.length > 0 && <OpenWorks u={u} />}
-      {u.machines.length > 0 && <Panel><Head title={t("เครื่อง", "Machines")} />{u.machines.map((m) => <Line key={m.id} main={<Two top={m.name} sub={m.project} />}><Pill text={m.online ? t("ออนไลน์", "Online") : t("ออฟไลน์", "Offline")} tone={m.online ? "ok" : "plain"} /></Line>)}</Panel>}
+      {u.openWorks.length > 0 && <OpenWorks u={u} />}</>}
+      {tab === "access" && <>{u.machines.length > 0 && <Panel><Head title={t("เครื่อง", "Machines")} />{u.machines.map((m) => <Line key={m.id} main={<Two top={m.name} sub={m.project} />}><Pill text={m.online ? t("ออนไลน์", "Online") : t("ออฟไลน์", "Offline")} tone={m.online ? "ok" : "plain"} /></Line>)}</Panel>}
       <Panel><Head title={t("การเข้าใช้", "Access")} />
         {self ? <p className="py-3"><Link href="/account" className="underline underline-offset-3">{t("เปลี่ยนรหัสผ่านของคุณ", "Change your password")}</Link></p>
           : <div className="flex flex-wrap gap-3 pt-3"><BigButton variant="outline" onClick={() => setOpen("password")}>{t("ตั้งรหัสผ่านใหม่", "Set new password")}</BigButton>{u.totp && <BigButton variant="outline" onClick={() => setOpen("totp")}>{t("ล้างการยืนยันสองชั้น", "Reset two-step sign-in")}</BigButton>}{!u.disabledAt && <BigButton variant="outline" className="text-bad" onClick={() => setOpen("disable")}>{t("ปิดบัญชี", "Disable account")}</BigButton>}</div>}
-      </Panel>
+      </Panel></>}
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         {open === "password" && <><DialogHeader><DialogTitle>{t("ตั้งรหัสผ่านใหม่ให้", "New password for")}{" "}{u.name}</DialogTitle><DialogDescription className="text-base">{t("เขาจะถูกออกจากระบบทุกที่ และต้องเข้าใหม่ด้วยรหัสนี้", "They will be signed out everywhere and must sign in with this password")}</DialogDescription></DialogHeader>
           <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); save({ password: new FormData(e.currentTarget).get("password") }, t("ตั้งรหัสผ่านใหม่แล้ว", "New password set")); }}><Field name="password" label={t("รหัสผ่านใหม่ อย่างน้อย 10 ตัว", "New password, at least 10 characters")} type="password" minLength={10} autoComplete="new-password" /><BigButton type="submit" disabled={act.isPending}>{t("ตั้งรหัสผ่าน", "Set password")}</BigButton></form></>}
@@ -48,7 +51,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
             <li>{u.sessions ? t(`ออกจากระบบ ${u.sessions} ที่`, `Signs out ${u.sessions} sessions`) : t("ไม่ได้เข้าใช้อยู่", "Not signed in")}</li>
             <li>{u.machines.length ? t(`ตัดเครื่อง ${u.machines.map((m) => m.name).join(", ")} งานที่รอส่งไปเครื่องนี้จะค้างจนกว่าจะจับคู่ใหม่`, `Disconnects ${u.machines.map((m) => m.name).join(", ")}. Work queued for these machines waits until they are paired again`) : t("ไม่มีเครื่องที่ต้องตัด", "No machines to disconnect")}</li>
             <li>{u.waiting ? t(`หยุดผลที่เขากดแต่ agent ยังไม่ได้รับ ${u.waiting} รายการ`, `Stops ${u.waiting} decisions the agent has not received`) : t("ไม่มีผลที่ค้างส่ง", "Nothing waiting to be sent")}</li>
-            {u.openWorks.length > 0 && <li>{t(`มีงานยังไม่เสร็จ ${u.openWorks.length} งาน ส่งต่อให้คนอื่นได้ในหน้านี้ ทั้งก่อนและหลังปิดบัญชี`, `Has ${u.openWorks.length} unfinished pieces of work. You can hand them over on this page, before or after`)}</li>}
+            {u.openWorks.length > 0 && <li>{t(`มีงานยังไม่เสร็จ ${u.openWorks.length} งาน ส่งต่อให้คนอื่นได้ในส่วนโปรเจกต์และงาน ทั้งก่อนและหลังปิดบัญชี`, `Has ${u.openWorks.length} unfinished pieces of work. You can hand them over under Projects and work, before or after`)}</li>}
             {u.soleAdminOf.length > 0 && <li>{t("คุณจะเป็นผู้ดูแลแทนใน", "You will take over as admin of")}{" "}{u.soleAdminOf.map((p) => p.name).join(", ")}</li>}
           </ul>
           <p className="text-muted-foreground">{t("ประวัติการอนุมัติยังเป็นชื่อเดิม", "The approval history keeps their name")}</p>
@@ -74,8 +77,8 @@ function OpenWorks({ u }: { u: AccountDetail }) {
   const give = useMutation({ mutationFn: ({ work, userId }: { work: string; userId: string | null }) => post(`/works/${work}/responsible`, { userId }), onError: (e) => { toast.error(e.message); }, onSuccess: () => { toast.success(t("ส่งต่องานแล้ว", "Work handed over")); }, onSettled: () => qc.invalidateQueries() });
   return (
     <Panel><Head title={t("งานที่ยังไม่เสร็จ", "Unfinished work")} />
-      {u.openWorks.map((w) => <Line key={w.id} main={<Two top={<Link href={`/works/${w.id}`} className="underline decoration-zinc-300 underline-offset-4">{w.label}</Link>} sub={w.project} />}>
-        <Pick className="w-56 max-md:w-full" disabled={give.isPending} label={t("คนดูแล", "Responsible")} value={w.candidates.some((c) => c.id === w.responsibleId) ? w.responsibleId : "none"} options={[{ id: "none", name: t("ยังไม่ส่งต่อ", "Not handed over") }, ...people(w.candidates)]} onChange={(v) => give.mutate({ work: w.id, userId: v === "none" ? null : v })} /></Line>)}
+      <Paged items={u.openWorks} size={20}>{(rows) => rows.map((w) => <Line key={w.id} main={<Two top={<Link href={`/works/${w.id}`} className="underline decoration-zinc-300 underline-offset-4">{w.label}</Link>} sub={w.project} />}>
+        <Pick className="w-56 max-md:w-full" disabled={give.isPending} label={t("คนดูแล", "Responsible")} value={w.candidates.some((c) => c.id === w.responsibleId) ? w.responsibleId : "none"} options={[{ id: "none", name: t("ยังไม่ส่งต่อ", "Not handed over") }, ...people(w.candidates)]} onChange={(v) => give.mutate({ work: w.id, userId: v === "none" ? null : v })} /></Line>)}</Paged>
     </Panel>
   );
 }

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import { BigButton, Panel } from "@/components/bits";
+import { Paged } from "@/components/paged";
 import { eventSource, eventTitle, isProblem, isShown } from "@/lib/events";
 import { fmtDay, fmtTime, sameDay } from "@/lib/format";
 import type { WorkDetail } from "@/lib/types";
@@ -25,13 +26,13 @@ export function WorkLog({ w }: { w: WorkDetail }) {
       </div>
       {w.issues.length > 0 && <ul className="mb-4 text-bad">{w.issues.map((i) => <li key={i}>{i}</li>)}</ul>}
       {!xs.length && <p className="py-6 text-center text-muted-foreground">{only ? t("ไม่พบปัญหา", "No problems found") : t("ยังไม่มีเหตุการณ์", "No events yet")}</p>}
-      <ol>{xs.map((e, i) => (
+      <Paged key={String(only)} items={xs} size={30}>{(rows) => <ol>{rows.map((e, i) => (
         <li key={`${e.source}${e.id}`}>
-          {e.at && (i === 0 || !xs[i - 1].at || !sameDay(e.at, xs[i - 1].at!)) && <h3 className="mt-4 mb-1 font-semibold">{fmtDay(e.at)}</h3>}
+          {e.at && (i === 0 || !rows[i - 1].at || !sameDay(e.at, rows[i - 1].at!)) && <h3 className="mt-4 mb-1 font-semibold">{fmtDay(e.at)}</h3>}
           <div className="grid grid-cols-[3.5rem_1fr] gap-3 py-2"><time className="text-muted-foreground tabular-nums" dateTime={e.at ?? undefined}>{e.at ? fmtTime(e.at) : ""}</time>
             <div className="min-w-0"><p className={cn("font-medium", isProblem(e) && "text-bad")}>{eventTitle(e)}{e.source === "connector" && <span className="ml-2 text-sm font-normal text-muted-foreground">{eventSource(e)}</span>}</p>{e.text && <p className="line-clamp-4 wrap-anywhere whitespace-pre-line text-muted-foreground">{msg(e.text)}</p>}</div></div>
         </li>
-      ))}</ol>
+      ))}</ol>}</Paged>
     </Panel>
   );
 }

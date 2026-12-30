@@ -6,11 +6,14 @@ import { Delegations } from "@/components/delegations";
 import { Field } from "@/components/login-form";
 import { MyMachines } from "@/components/my-machines";
 import { MyMail } from "@/components/my-mail";
+import { Tabs, useTab } from "@/components/paged";
+import { useMe } from "@/components/first-run";
 import { TwoStep } from "@/components/two-step";
 import { post } from "@/lib/api";
 import { t } from "@/lib/i18n";
 
 export default function Page() {
+  const [tab, setTab] = useTab(["work", "security", "mail"]), me = useMe();
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -25,8 +28,10 @@ export default function Page() {
   return (
     <>
       <PageHead title={t("บัญชีของฉัน", "My account")} />
-      <MyMachines />
-      <Delegations />
+      <Tabs label={t("ส่วนของหน้านี้", "Sections")} value={tab} onChange={setTab} tabs={[["work", t("เครื่องและการมอบอำนาจ", "Machines and delegation")], ["security", t("รหัสผ่านและความปลอดภัย", "Password and security")], ...(me.data?.mailAvailable ? [["mail", t("อีเมล", "Email")] as const] : [])]} />
+      {tab === "work" && <><MyMachines /><Delegations /></>}
+      {/* ซ่อนแทนการเอาออก รหัสสำรองที่แสดงครั้งเดียวจะได้ไม่หายเมื่อสลับส่วน */}
+      <div hidden={tab !== "security"} className="space-y-8">
       <Panel><Head title={t("เปลี่ยนรหัสผ่าน", "Change password")} />
       <form onSubmit={submit} className="mt-4 grid max-w-sm gap-4">
         <Field name="current" label={t("รหัสผ่านปัจจุบัน", "Current password")} type="password" autoComplete="current-password" />
@@ -35,8 +40,8 @@ export default function Page() {
         {error && <p role="alert" className="text-bad">{error}</p>}
         <BigButton type="submit" className="justify-self-start" disabled={busy}>{t("เปลี่ยนรหัสผ่าน", "Change password")}</BigButton>
       </form></Panel>
-      <TwoStep />
-      <MyMail />
+      <TwoStep /></div>
+      {tab === "mail" && <MyMail />}
     </>
   );
 }

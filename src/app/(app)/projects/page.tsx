@@ -1,50 +1,42 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bar, DemoTag, Empty, LinkButton, Load, PageHead, Panel, Pill, Two } from "@/components/bits";
+import { DemoTag, Empty, LinkButton, Load, PageHead, Panel } from "@/components/bits";
 import { FirstRun, useMe } from "@/components/first-run";
+import { Paged, UrlFind, useUrl } from "@/components/paged";
 import { useProject } from "@/components/shell";
-import { Find } from "@/components/pick";
-import { matches } from "@/lib/pick";
+import { WorkRows } from "@/components/work-rows";
 import { api } from "@/lib/api";
-import { fmtAt } from "@/lib/format";
-import { workLabel } from "@/lib/status";
+import { matches } from "@/lib/pick";
 import type { ProjectItem } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
+const FEW = 3;
 export default function Page() {
   const q = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
-  const me = useMe(), { project } = useProject();
-  const [find, setFind] = useState("");
-  const hit = (s: string) => matches(s, find);
+  const me = useMe(), { project } = useProject(), [url] = useUrl(), find = url.get("q") ?? "";
   return (
     <>
       <PageHead title={t("โปรเจกต์", "Projects")} action={me.data?.isAdmin && <LinkButton href="/projects/new">{t("เพิ่มโปรเจกต์", "Add project")}</LinkButton>} />
       <Load q={q}>{(all) => {
         if (!all.length) return <FirstRun />;
-        const ps = all.filter((p) => !project || p.id === project).map((p) => ({ ...p, shown: hit(p.name) ? p.works : p.works.filter((w) => hit(w.label)) })).filter((p) => hit(p.name) || p.shown.length);
+        const ps = all.filter((p) => !project || p.id === project).map((p) => ({ ...p, shown: matches(p.name, find) ? p.works : p.works.filter((w) => matches(`${p.name} ${w.label}`, find)) })).filter((p) => matches(p.name, find) || p.shown.length);
         return (
           <>
-            <Find value={find} onChange={setFind} label={t("ค้นหาโปรเจกต์หรืองาน", "Search projects or work")} />
+            <UrlFind label={t("ค้นหาโปรเจกต์หรืองาน", "Search projects or work")} />
             {!ps.length && <Empty title={t("ไม่พบรายการที่ค้นหา", "Nothing found")} />}
-            {ps.map((p) => (
+            <Paged items={ps} size={10} param="page">{(rows) => <div className="grid gap-8">{rows.map((p) => (
               <Panel key={p.id}>
                 <div className="flex flex-wrap items-center gap-3">
-                  <h2 className="text-lg font-semibold">{p.name}</h2>{p.demo && <DemoTag />}
+                  <h2 className="text-lg font-semibold"><Link href={`/projects/${p.id}`} className="hover:underline">{p.name}</Link></h2>{p.demo && <DemoTag />}
                   <Link href={`/docs/${p.id}`} className="ml-auto text-[15px] underline underline-offset-3">{t("เอกสาร", "Documents")}</Link>
                   {p.isAdmin && <Link href={`/settings/${p.id}`} className="text-[15px] underline underline-offset-3">{t("สิทธิ์และเครื่อง", "Access and machines")}</Link>}
                 </div>
                 {!p.works.length && <p className="mt-2 text-muted-foreground">{t("ยังไม่มีงาน เพิ่มเครื่องที่มีโฟลเดอร์ aidlc ก่อน", "No work yet. Add a machine that has an aidlc folder first")}</p>}
-                {p.shown.length > 0 && <ul className="mt-1 divide-y border-y">{p.shown.map((w) => (
-                  <li key={w.id} className="relative grid items-center gap-x-6 gap-y-1 py-3 hover:bg-muted md:grid-cols-[2fr_1fr_1.2fr]">
-                    <Two top={<Link href={`/works/${w.id}`} className="after:absolute after:inset-0">{w.label}</Link>} sub={t(`${w.owner ? `${w.owner}, ` : ""}ล่าสุด ${fmtAt(w.lastActivity)}`, `${w.owner ? `${w.owner}, ` : ""}last update ${fmtAt(w.lastActivity)}`)} />
-                    <Bar done={w.completed} total={w.planned} />
-                    <div><Pill {...workLabel(w)} /></div>
-                  </li>
-                ))}</ul>}
+                {p.shown.length > 0 && <WorkRows works={p.shown.slice(0, FEW)} />}
+                {p.shown.length > FEW && <Link href={`/projects/${p.id}${find && !matches(p.name, find) ? `?${new URLSearchParams({ q: find })}` : ""}`} className="inline-flex min-h-11 items-center underline underline-offset-3">{t(`ดูทั้งหมด ${p.shown.length} งาน`, `See all ${p.shown.length}`)}</Link>}
               </Panel>
-            ))}
+            ))}</div>}</Paged>
           </>
         );
       }}</Load>

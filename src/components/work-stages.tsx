@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Circle, CircleCheck, CircleDot, CircleSlash } from "lucide-react";
 import { Panel } from "@/components/bits";
 import { Doc } from "@/components/markdown";
+import { Paged } from "@/components/paged";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
 import { fmtAt, fmtDay } from "@/lib/format";
@@ -36,7 +37,7 @@ export function WorkStages({ w }: { w: WorkDetail }) {
         </Panel>
         <Panel><h2 className="mb-1 text-lg font-semibold">{t("ใครตัดสินใจอะไร", "Who decided what")}</h2>
           {!w.decisions.length && <p className="text-muted-foreground">{t("ยังไม่มี", "None")}</p>}
-          <ul>{w.decisions.map((d) => <li key={d.serial} className="py-2"><p className="font-medium">{d.name}{d.behalf && t(` แทน ${d.behalf}`, ` for ${d.behalf}`)} ({d.roles.join(", ")}) {d.kind === "approve" ? t("อนุมัติ", "Approved") : t("ขอแก้ไข", "Changes requested")}</p><p className="text-[15px] text-muted-foreground">{stageName(d.stage)}{" "}{t("ฉบับ", "version")}{" "}{d.version}{" "}{t("เมื่อ", "on")}{" "}{fmtAt(d.at)}{d.note && <span className="block text-foreground">{d.note}</span>}</p></li>)}</ul>
+          <Paged items={w.decisions} size={10}>{(rows) => <ul>{rows.map((d) => <li key={d.serial} className="py-2"><p className="font-medium">{d.name}{d.behalf && t(` แทน ${d.behalf}`, ` for ${d.behalf}`)} ({d.roles.join(", ")}) {d.kind === "approve" ? t("อนุมัติ", "Approved") : t("ขอแก้ไข", "Changes requested")}</p><p className="text-[15px] text-muted-foreground">{stageName(d.stage)}{" "}{t("ฉบับ", "version")}{" "}{d.version}{" "}{t("เมื่อ", "on")}{" "}{fmtAt(d.at)}{d.note && <span className="block text-foreground">{d.note}</span>}</p></li>)}</ul>}</Paged>
         </Panel>
       </div>
       <Sheet open={!!open} onOpenChange={(o) => !o && setOpen(null)}>

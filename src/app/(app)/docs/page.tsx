@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { DemoTag, Empty, Load, PageHead } from "@/components/bits";
 import { FirstRun } from "@/components/first-run";
+import { Paged } from "@/components/paged";
 import { Find } from "@/components/pick";
 import { useProject } from "@/components/shell";
 import { Wiki } from "@/components/wiki";
@@ -22,6 +23,6 @@ export default function Page() {
     return one ? <Wiki key={one} project={one} /> : <><PageHead title={t("เอกสาร", "Documents")} />
       {ps.length > 8 && <Find value={find} onChange={setFind} label={t("ค้นหาโปรเจกต์", "Search projects")} />}
       {!shown.length && <Empty title={t("ไม่พบรายการที่ค้นหา", "Nothing found")} />}
-      <ul className="border-t">{shown.map((p) => <li key={p.id} className="relative border-b py-3 hover:bg-muted"><Link href={`/docs/${p.id}`} className="font-medium after:absolute after:inset-0">{p.name}</Link> {p.demo && <DemoTag />}</li>)}</ul></>;
+      <Paged key={find} items={shown} size={20}>{(rows) => <ul className="border-t">{rows.map((p) => <li key={p.id} className="relative border-b py-3 hover:bg-muted"><Link href={`/docs/${p.id}`} className="font-medium after:absolute after:inset-0">{p.name}</Link> {p.demo && <DemoTag />}</li>)}</ul>}</Paged></>;
   }}</Load>;
 }

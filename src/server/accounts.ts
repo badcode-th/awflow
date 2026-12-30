@@ -1,18 +1,27 @@
 import "server-only";
-import type { AccountDetail, AccountItem, Person } from "@/lib/types";
+import type { AccountDetail, AccountItem, Paged, Person } from "@/lib/types";
 import { sql, type Sql } from "./db";
 import { pendingDeliveryCount } from "./access";
 
+import { wordsLike, type PageQuery } from "./page";
 const iso = (v: Date | string | null | undefined) => v ? new Date(v).toISOString() : null;
 
-export async function accountItems(q: Sql = sql): Promise<AccountItem[]> {
-  const users = await q<{ id: string; name: string; username: string; email: string | null; email_on: boolean; is_admin: boolean; is_auditor: boolean; expires_on: string | null; disabled_at: Date | null; last_seen_at: Date | null; created_at: Date }>("select id,name,username,email,email_on,is_admin,is_auditor,expires_on::text as expires_on,disabled_at,last_seen_at,created_at from users order by disabled_at is null desc,name");
-  const memberships = await q<{ user_id: string; id: string; name: string; is_admin: boolean; roles: string[] }>(`select m.user_id,p.id,p.name,m.is_admin,m.roles from members m join projects p on p.id=m.project_id order by p.name`);
+const PROJECTS_OF = "(select string_agg(p.name,' ') from members m join projects p on p.id=m.project_id where m.user_id=users.id)";
+/** บัญชีทีละหน้า ค้นจากชื่อ ชื่อผู้ใช้ และชื่อโปรเจกต์ */
+export async function accountPage(find: string | null, page: PageQuery): Promise<Paged<AccountItem>> {
+  const params: unknown[] = [], where = wordsLike(`concat_ws(' ',name,username,${PROJECTS_OF})`, find, params), filter = where.length ? `where ${where.join(" and ")}` : "";
+  const [count] = await sql<{ n: number }>(`select count(*)::int as n from users ${filter}`, params);
+  return { total: count.n, items: await accountItems(sql, `${filter} order by disabled_at is null desc,name,id limit $${params.length + 1} offset $${params.length + 2}`, [...params, page.limit, page.offset]) };
+}
+
+async function accountItems(q: Sql, rest: string, params: unknown[]): Promise<AccountItem[]> {
+  const users = await q<{ id: string; name: string; username: string; email: string | null; email_on: boolean; is_admin: boolean; is_auditor: boolean; expires_on: string | null; disabled_at: Date | null; last_seen_at: Date | null; created_at: Date }>(`select id,name,username,email,email_on,is_admin,is_auditor,expires_on::text as expires_on,disabled_at,last_seen_at,created_at from users ${rest}`, params);
+  const memberships = await q<{ user_id: string; id: string; name: string; is_admin: boolean; roles: string[] }>(`select m.user_id,p.id,p.name,m.is_admin,m.roles from members m join projects p on p.id=m.project_id where m.user_id=any($1::text[]) order by p.name`, [users.map((u) => u.id)]);
   return users.map((u) => ({ id: u.id, name: u.name, username: u.username, email: u.email, emailOn: u.email_on, isAdmin: u.is_admin, isAuditor: u.is_auditor, expiresOn: u.expires_on, disabledAt: iso(u.disabled_at), lastSeenAt: iso(u.last_seen_at), createdAt: iso(u.created_at)!, projects: memberships.filter((m) => m.user_id === u.id).map((m) => ({ id: m.id, name: m.name, isAdmin: m.is_admin, roles: m.roles })) }));
 }
 
 export async function accountDetail(id: string, q: Sql = sql): Promise<AccountDetail | null> {
-  const [item] = (await accountItems(q)).filter((u) => u.id === id);
+  const [item] = await accountItems(q, "where id=$1", [id]);
   if (!item) return null;
   const sessions = await q<{ n: number }>("select count(*)::int as n from sessions where user_id=$1 and expires_at>now()", [id]);
   const machines = await q<{ id: string; name: string; project: string; online: boolean }>(`select m.id,m.name,p.name as project,

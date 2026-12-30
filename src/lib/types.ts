@@ -66,6 +66,9 @@ export interface HistoryItem {
   serial: number; name: string; behalf: string | null; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; code: string; at: string;
   gateId: string; stage: string; workId: string; work: string; project: string; demo: boolean; delivery: string | null; confirmedAt: string | null;
 }
+/** หน้าหนึ่งของรายการยาว total คือจำนวนทั้งหมดตามตัวกรอง */
+export interface Paged<T> { items: T[]; total: number }
+export interface HistoryPage extends Paged<HistoryItem> { people: Person[] }
 /** ใครส่งอะไรเข้า agent ในเครื่องนี้ได้ choices คือกดเลือกได้แต่ข้อความพิมพ์เองต้องให้เจ้าของเครื่องดูก่อน */
 export type Accepts = "all" | "choices" | "ask";
 export interface MyMachine { id: string; name: string; project: string; online: boolean; lastSeenAt: string | null; accepts: Accepts; outdated: boolean }
@@ -174,4 +177,4 @@ export interface AuditItem {
   ip: string | null;
 }
 export interface AuditCheck { ok: boolean; checked: number; from: number | null; brokenAt: number | null; head: string | null }
-export interface AuditPage { items: AuditItem[]; next: number | null; actors: { id: string; name: string; username: string | null }[] }
+export interface AuditPage extends Paged<AuditItem> { next: number | null; actors: { id: string; name: string; username: string | null }[] }

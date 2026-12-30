@@ -28,7 +28,7 @@ test("ผู้ดูแลสร้าง ปิดบัญชี และด
   const created = await read(await createUser(req("POST", "/api/users", { username: "new", name: "New", password: "new-password", isAdmin: true }), {}));
   expect(created.status).toBe(200);
   const users = await read(await getUsers(req("GET", "/api/users"), {}));
-  expect(users.body.some((x: { username: string; isAdmin: boolean }) => x.username === "new" && x.isAdmin)).toBe(true);
+  expect(users.body.items.some((x: { username: string; isAdmin: boolean }) => x.username === "new" && x.isAdmin)).toBe(true);
   const disabled = await read(await patchUser(req("PATCH", "/api/users/person", { disabled: true }), { params: Promise.resolve({ id: "person" }) }));
   expect(disabled.body.machines).toBe(0);
   const denied = await read(await login(req("POST", "/api/auth/login", { username: "person", password: "person-password" }), {}));

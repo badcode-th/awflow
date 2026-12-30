@@ -45,7 +45,7 @@ test("ส่งให้ agent เมื่อครบทุกกลุ่ม�
   await ingest("p", "m1", [work({ closed: "GATE_APPROVED", at: T1 })]);
   const d = await gateDetail(po, g.id);
   expect([d.outcome, d.delivery?.status]).toEqual(["approved", "confirmed"]);
-  expect((await history(po)).map((h) => h.delivery)).toEqual(["confirmed", "confirmed"]);
+  expect((await history(po)).items.map((h) => h.delivery)).toEqual(["confirmed", "confirmed"]);
 });
 test("ไม่มีบทบาทหรือไม่อยู่ในโปรเจกต์ กดไม่ได้ แม้เป็นผู้ดูแล", async () => {
   const g = await open();

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BigButton, Head, Line, Load, Panel, TextButton, Two } from "@/components/bits";
 import { Cmd } from "@/components/connector-help";
+import { Paged } from "@/components/paged";
 import { Field } from "@/components/login-form";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -22,9 +23,9 @@ export function DocTemplates() {
   return (
     <Panel><Head title={t("แม่แบบเอกสาร", "Document templates")} sub={t("หัวข้อที่เอกสารต้องมี agent จะเขียนตามนี้", "The sections a document must have. The agent follows them")} action={<BigButton variant="outline" onClick={() => setOpen({ name: "", body: "", isNew: true })}>{t("เพิ่มแม่แบบ", "Add template")}</BigButton>} />
       <Load q={q}>{(xs) => <>{!xs.length && <p className="py-2 text-muted-foreground">{t("ยังไม่มี", "None yet")}</p>}
-        {xs.map((x) => <Line key={x.name} main={<Two top={`${x.name}.md`} sub={t(`แก้ล่าสุด ${fmtAt(x.updatedAt)} โดย ${x.updatedBy}`, `Last edited ${fmtAt(x.updatedAt)} by ${x.updatedBy}`)} />}>
+        <Paged items={xs} size={20}>{(rows) => rows.map((x) => <Line key={x.name} main={<Two top={`${x.name}.md`} sub={t(`แก้ล่าสุด ${fmtAt(x.updatedAt)} โดย ${x.updatedBy}`, `Last edited ${fmtAt(x.updatedAt)} by ${x.updatedBy}`)} />}>
           <TextButton aria-label={t(`แก้ ${x.name}`, `Edit ${x.name}`)} onClick={() => setOpen({ name: x.name, body: x.body, isNew: false })}>{t("แก้", "Edit")}</TextButton>
-          <TextButton aria-label={t(`ลบ ${x.name}`, `Delete ${x.name}`)} disabled={act.isPending} onClick={() => { if (confirm(t(`ลบแม่แบบ ${x.name}? ไฟล์ที่คัดลอกเข้าโปรเจกต์แล้วไม่หาย`, `Delete the template ${x.name}? Copies already in projects stay`))) act.mutate(() => api(`/templates/${x.name}`, { method: "DELETE" })); }}>{t("ลบ", "Delete")}</TextButton></Line>)}
+          <TextButton aria-label={t(`ลบ ${x.name}`, `Delete ${x.name}`)} disabled={act.isPending} onClick={() => { if (confirm(t(`ลบแม่แบบ ${x.name}? ไฟล์ที่คัดลอกเข้าโปรเจกต์แล้วไม่หาย`, `Delete the template ${x.name}? Copies already in projects stay`))) act.mutate(() => api(`/templates/${x.name}`, { method: "DELETE" })); }}>{t("ลบ", "Delete")}</TextButton></Line>)}</Paged>
         {xs.length > 0 && <div className="pt-3"><p>{t("ดึงลงโปรเจกต์: รันคำสั่งนี้ในโฟลเดอร์โปรเจกต์ แล้วคัดลอกตามที่มันบอก", "To use them, run this in the project folder, then copy the files as it tells you")}</p><Cmd text="node ~/.awflow/awflow.mjs templates" /></div>}</>}</Load>
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         {open && <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); act.mutate(() => api(`/templates/${encodeURIComponent(open.name.trim())}`, { method: "PUT", body: { body: open.body } })); }}>

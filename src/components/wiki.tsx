@@ -28,7 +28,7 @@ export function Wiki({ project }: { project: string }) {
   const name = projects.data?.find((p) => p.id === project)?.name ?? "";
   return (
     <>
-      <PageHead back={{ href: "/projects", label: name || t("โปรเจกต์", "Projects") }} title={t("เอกสาร", "Documents")} action={<BigButton variant="outline" className="lg:hidden" onClick={() => setMenu(true)}>{t("ไฟล์ทั้งหมด", "All files")}</BigButton>} />
+      <PageHead back={{ href: `/projects/${project}`, label: name || t("โปรเจกต์", "Projects") }} title={t("เอกสาร", "Documents")} action={<BigButton variant="outline" className="lg:hidden" onClick={() => setMenu(true)}>{t("ไฟล์ทั้งหมด", "All files")}</BigButton>} />
       <Load q={index}>{(ix) => !ix.docs.length ? <Empty title={t("ยังไม่มีเอกสาร", "No documents yet")}>{t("เอกสารจะขึ้นเมื่อเปิดตัวเชื่อมในโฟลเดอร์ที่มี aidlc ถ้าเปิดค้างไว้ก่อนอัปเดตเว็บ ให้ดาวน์โหลดตัวเชื่อมใหม่แล้วเปิดอีกครั้ง", "Documents appear when the connector runs in a folder that has aidlc. If it was already running before awflow was updated, download the connector again and restart it")}</Empty> : <>
         <div className="grid items-start gap-8 lg:grid-cols-[260px_minmax(0,1fr)]">
           <div className="sticky top-4 hidden max-h-[calc(100dvh-2rem)] overflow-y-auto p-1 lg:block"><Files project={project} index={ix} path={path} /></div>
