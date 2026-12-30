@@ -13,6 +13,7 @@ import { RuleForm } from "@/components/rule-form";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { sayRule } from "@/lib/stages";
 import { useStages } from "@/lib/use-stages";
 import type { OrgRules } from "@/lib/types";
 import { t } from "@/lib/i18n";
@@ -49,8 +50,8 @@ export default function Page() {
         <Panel><Head title={t("บันทึกตรวจสอบ", "Audit log")} />
           <div className="py-2"><Choose className="max-w-xs" label={t("เก็บไว้นาน", "Keep for")} value={String(o.auditKeepDays ?? 0)} options={KEEP.some(([v]) => v === String(o.auditKeepDays ?? 0)) ? KEEP : [...KEEP, [String(o.auditKeepDays), t(`${o.auditKeepDays} วัน`, `${o.auditKeepDays} days`)]]} onChange={(v) => { if (v === "0" || confirm(t("รายการที่เก่ากว่านี้จะถูกลบถาวร ดาวน์โหลด CSV เก็บไว้ก่อนถ้าต้องใช้", "Older entries will be deleted for good. Download the CSV first if you need them"))) save.mutate({ ...o, auditKeepDays: Number(v) || null }); }} /></div>
         </Panel></>}
-      {tab === "approvers" && <><Panel><Head title={t("ผู้อนุมัติที่ทุกโปรเจกต์ต้องมี", "Approvers every project must have")} />
-          <StageGroups extra={extra}>{(s, name) => { const r = o.rules.find((x) => x.stage === s); return <Line key={s} main={<Two top={name} sub={r ? r.requirements.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and ")) : t("ให้แต่ละโปรเจกต์กำหนดเอง", "Each project decides")} />}><TextButton aria-label={t(`ตั้งกฎกลางขั้น ${name}`, `Organisation rule for ${name}`)} onClick={() => setStage(s)}>{r ? t("แก้", "Edit") : t("ตั้งกฎ", "Set rule")}</TextButton></Line>; }}</StageGroups>
+      {tab === "approvers" && <><Panel><Head title={t("ผู้อนุมัติที่ทุกโปรเจกต์ต้องมี", "Approvers every project must have")} sub={t("ตั้งเฉพาะขั้นที่อยากบังคับทุกโปรเจกต์ มีผลทันที ขั้นที่ไม่ตั้ง แต่ละโปรเจกต์กำหนดเอง", "Set only the stages you want to enforce everywhere. Takes effect at once. Projects decide the rest")} />
+          <StageGroups extra={extra}>{(s, name) => { const r = o.rules.find((x) => x.stage === s); return <Line key={s} main={<Two top={name} sub={r ? sayRule(r.requirements) : t("ให้แต่ละโปรเจกต์กำหนดเอง", "Each project decides")} />}><TextButton aria-label={t(`ตั้งกฎกลางขั้น ${name}`, `Organisation rule for ${name}`)} onClick={() => setStage(s)}>{r ? t("แก้", "Edit") : t("ตั้งกฎ", "Set rule")}</TextButton></Line>; }}</StageGroups>
         </Panel>
         <RuleSets /></>}
         {tab === "roles" && <Roles />}

@@ -4,6 +4,8 @@ export const ROLES = ["PO", "BA", "UX", "Tech Lead", "QA"] as const;
 
 /** แต่ละกลุ่มต้องผ่านอย่างน้อยหนึ่งบทบาทในกลุ่ม และต้องผ่านครบทุกกลุ่ม */
 export type Requirement = string[];
+/** กฎเป็นประโยค ใส่วงเล็บเมื่อมีทั้ง "หรือ" และ "และ" จะได้ไม่ต้องเดาว่าคำไหนจับกับคำไหน */
+export const sayRule = (groups: Requirement[]) => groups.map((g) => { const one = g.join(t(" หรือ ", " or ")); return groups.length > 1 && g.length > 1 ? `(${one})` : one; }).join(t(" และ ", " and "));
 export interface Rule { stage: string; requirements: Requirement[] }
 /** ขั้นที่ทีมเพิ่มเองในโปรเจกต์ */
 export interface StageInfo { slug: string; name: string; phase: string | null; needs?: string[][] }

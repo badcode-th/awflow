@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { api } from "@/lib/api";
 import { matches, people } from "@/lib/pick";
 import { fmtAt } from "@/lib/format";
-import { requirementsFor, type Requirement } from "@/lib/stages";
+import { effectiveRequirements, requirementsFor, sayRule, type Requirement } from "@/lib/stages";
 import type { ApprovalPolicy, ProjectAdmin } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
@@ -55,8 +55,8 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
         {(p.org.lockOwner || p.org.lockRoles) && <p className="text-muted-foreground">{t("ข้อที่กดไม่ได้มาจากกฎกลาง", "Locked options come from the organisation rules")}</p>}
         {p.members.filter((m) => !m.disabled && m.roles.length).length < 2 && !(p.policy.ownerCanApprove && p.policy.oneManyRoles) && <p className="mt-1 text-wait">{t("มีคนที่อนุมัติได้ไม่ถึงสองคน บางเรื่องจะผ่านไม่ได้ เพิ่มคน หรือปิดสองข้อนี้ถ้าทำงานคนเดียว", "Fewer than two people can approve, so some decisions cannot pass. Add people, or turn both options off if you work alone")}</p>}
       </Panel>
-      <Panel><Head title={t("ใครอนุมัติขั้นไหน", "Who approves each stage")} sub={t("“หรือ” คือใครคนหนึ่งก็พอ “และ” คือต้องครบทุกฝ่าย", "“or” means any one of them. “and” means all of them")} action={!p.demo && <ApplyRuleSet projectId={id} />} />
-        <StageGroups extra={p.stages}>{(s, name) => { const groups = requirementsFor(s, p.rules), org = p.org.rules.find((r) => r.stage === s); return <Line key={s} main={<Two top={name} sub={<>{groups.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}{org && <span className="block">{t("กฎกลางต้องมี", "Organisation rule requires")}{" "}{org.requirements.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}</span>}</>} />}><TextButton aria-label={t(`แก้ผู้อนุมัติขั้น ${name}`, `Approvers for ${name}`)} onClick={() => setOpen({ kind: "rule", stage: s, groups })}>{t("แก้", "Edit")}</TextButton></Line>; }}</StageGroups>
+      <Panel><Head title={t("ใครอนุมัติขั้นไหน", "Who approves each stage")} sub={t("แต่ละบรรทัดคือคนที่ต้องกด Approve ก่อน agent จะไปต่อ “หรือ” คือคนเดียวพอ “และ” คือต้องครบทุกฝ่าย", "Each line is who must approve before the agent goes on. “or” means one is enough. “and” means all of them")} action={!p.demo && <ApplyRuleSet projectId={id} />} />
+        <StageGroups extra={p.stages}>{(s, name) => { const groups = requirementsFor(s, p.rules), org = p.org.rules.find((r) => r.stage === s); return <Line key={s} main={<Two top={name} sub={<>{sayRule(effectiveRequirements(s, p.rules, p.org.rules, p.demo))}{org && !p.demo && <span className="block">{t(`รวมกฎกลางแล้ว กฎกลางบังคับ ${sayRule(org.requirements)}`, `Includes the organisation rule: ${sayRule(org.requirements)}`)}</span>}</>} />}><TextButton aria-label={t(`แก้ผู้อนุมัติขั้น ${name}`, `Approvers for ${name}`)} onClick={() => setOpen({ kind: "rule", stage: s, groups })}>{t("แก้", "Edit")}</TextButton></Line>; }}</StageGroups>
       </Panel></>}
       {tab === "notify" && !p.demo && <Webhooks projectId={id} items={p.webhooks} />}
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}>

@@ -9,13 +9,12 @@ import { Pick } from "@/components/pick";
 import { RuleForm } from "@/components/rule-form";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api, post } from "@/lib/api";
-import { allStages, requirementsFor, stageName, type Rule } from "@/lib/stages";
+import { allStages, requirementsFor, sayRule as say, stageName, type Rule } from "@/lib/stages";
 import { useStages } from "@/lib/use-stages";
 import type { RuleSet } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
 const useSets = () => useQuery({ queryKey: ["rule-sets"], queryFn: () => api<RuleSet[]>("/rule-sets") });
-const say = (r: Rule["requirements"]) => r.map((g) => g.join(t(" หรือ ", " or "))).join(t(" และ ", " and "));
 type Open = { id: string | null; name: string; rules: Rule[]; stage?: string };
 
 /** ชุดกฎที่ตั้งครั้งเดียวแล้วให้แต่ละโปรเจกต์เลือกใช้ ย้ายไปที่อื่นเป็นไฟล์ได้ */
@@ -30,7 +29,7 @@ export function RuleSets() {
     act.mutate(() => post("/rule-sets/import", body));
   };
   return (
-    <Panel><Head title={t("ชุดกฎ", "Rule sets")} sub={t("ตั้งครั้งเดียว แล้วให้แต่ละโปรเจกต์เลือกใช้", "Set up once, then use in any project")} action={<div className="flex flex-wrap gap-2"><BigButton variant="outline" onClick={() => file.current?.click()}>{t("นำเข้าไฟล์", "Import file")}</BigButton><BigButton variant="outline" onClick={() => setOpen({ id: null, name: "", rules: [] })}>{t("เพิ่มชุดกฎ", "Add rule set")}</BigButton></div>} />
+    <Panel><Head title={t("ชุดกฎ", "Rule sets")} sub={t("เป็นแม่แบบ ยังไม่มีผลจนกว่าโปรเจกต์จะกด ใช้ชุดกฎ แก้ทีหลังไม่กระทบโปรเจกต์ที่ใช้ไปแล้ว", "A template. It does nothing until a project uses it, and later edits do not change those projects")} action={<div className="flex flex-wrap gap-2"><BigButton variant="outline" onClick={() => file.current?.click()}>{t("นำเข้าไฟล์", "Import file")}</BigButton><BigButton variant="outline" onClick={() => setOpen({ id: null, name: "", rules: [] })}>{t("เพิ่มชุดกฎ", "Add rule set")}</BigButton></div>} />
       <input ref={file} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-label={t("ไฟล์ชุดกฎ", "Rule set file")} onChange={(e) => { void read(e.target.files?.[0]); e.target.value = ""; }} />
       <Load q={q}>{(xs) => <>{!xs.length && <p className="py-2 text-muted-foreground">{t("ยังไม่มี", "None yet")}</p>}
         <Paged items={xs} size={20}>{(rows) => rows.map((x) => <Line key={x.id} main={<Two top={x.name} sub={t(`กำหนด ${x.rules.length} ขั้น`, `Sets ${x.rules.length} ${x.rules.length === 1 ? "stage" : "stages"}`)} />}>

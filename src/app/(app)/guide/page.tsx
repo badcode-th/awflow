@@ -9,9 +9,10 @@ import { Tabs, useTab, useUrl } from "@/components/paged";
 import { useProject } from "@/components/shell";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
+import { effectiveRequirements, requirementsFor, sayRule, stageName } from "@/lib/stages";
 import type { ProjectItem } from "@/lib/types";
 
-const TABS = [["start", t("เริ่มที่นี่", "Start here")], ["approve", t("ผู้อนุมัติ", "Approvers")], ["machine", t("เจ้าของเครื่อง", "Machine owners")], ["project", t("ผู้ดูแลโปรเจกต์", "Project admins")], ["system", t("ผู้ดูแลระบบ", "System admins")], ["fix", t("แก้ปัญหา", "Fix a problem")]] as const;
+const TABS = [["start", t("เริ่มที่นี่", "Start here")], ["approve", t("ผู้อนุมัติ", "Approvers")], ["machine", t("เจ้าของเครื่อง", "Machine owners")], ["project", t("ผู้ดูแลโปรเจกต์", "Project admins")], ["rules", t("ตั้งกฎ", "Rules")], ["system", t("ผู้ดูแลระบบ", "System admins")], ["fix", t("แก้ปัญหา", "Fix a problem")]] as const;
 
 /** คู่มือแยกตามบทบาท เขียนจากสิ่งที่ระบบทำจริง แก้พฤติกรรมเมื่อไรให้แก้หน้านี้ด้วย */
 export default function Page() {
@@ -20,7 +21,7 @@ export default function Page() {
     <PageHead title={t("คู่มือ", "Guide")} />
     <Tabs label={t("บทบาท", "Role")} value={tab} onChange={setTab} tabs={TABS} />
     <div className="grid max-w-2xl min-w-0 gap-10">
-      {tab === "start" ? <Start /> : tab === "approve" ? <Approve /> : tab === "machine" ? <Machine /> : tab === "project" ? <Project /> : tab === "system" ? <System /> : <Fix />}
+      {tab === "start" ? <Start /> : tab === "approve" ? <Approve /> : tab === "machine" ? <Machine /> : tab === "project" ? <Project /> : tab === "rules" ? <Rules /> : tab === "system" ? <System /> : <Fix />}
     </div>
   </>;
 }
@@ -188,12 +189,7 @@ function Project() {
       </List>
     </Part>
     <Part title={t("ตั้งว่าใครอนุมัติขั้นไหน", "Choose who approves each stage")}>
-      <p>{t("เปิด", "Open")} <Access to={go.settings("rules")} /> {t("แท็บ กฎการอนุมัติ แล้วกด แก้ ที่ขั้นนั้น", "then Approval rules, and press Edit on the stage")}</p>
-      <List>
-        <li>{t("ในกลุ่มเดียวกัน ใครคนหนึ่งผ่านก็พอ ถ้ามีหลายกลุ่ม ต้องผ่านครบทุกกลุ่ม", "Within a group, any one person is enough. With several groups, every group must approve")}</li>
-        <li>{t("เรื่องที่รออยู่และยังไม่มีใครกดใช้กฎใหม่ทันที", "Items nobody has decided yet use the new rule at once")}</li>
-        <li>{t("ถ้าทำงานคนเดียว ให้ปิดสองข้อใน กันอนุมัติกันเอง ไม่อย่างนั้นงานของคุณจะผ่านไม่ได้ ข้อที่กดไม่ได้มาจากกฎกลาง", "If you work alone, turn off both options under Separation of duties, or your own work cannot pass. Locked options come from the organisation rules")}</li>
-      </List>
+      <p>{t("เปิด", "Open")} <Access to={go.settings("rules")} /> {t("แท็บ กฎการอนุมัติ แล้วกด แก้ ที่ขั้นนั้น วิธีเลือกพร้อมตัวอย่างอยู่ใน", "then Approval rules, and press Edit on the stage. How to choose, with an example, is in")} <Go to="/guide?tab=rules">{t("คู่มือตั้งกฎ", "the rules guide")}</Go></p>
     </Part>
     <Part title={t("ดูแลต่อ", "Day to day")}>
       <List>
@@ -201,6 +197,49 @@ function Project() {
         <li>{t("แท็บ แจ้งเตือน ส่งเรื่องเข้า Slack, Mattermost หรือระบบของทีม", "The Notifications tab sends events to Slack, Mattermost or your own system")}</li>
         <li>{t("นำคนออกจากโปรเจกต์จะตัดเครื่องของเขา และหยุดผลที่เขากดแต่ยังไม่ถึง agent", "Removing a person disconnects their machines and stops their decisions that have not reached the agent")}</li>
       </List>
+    </Part>
+  </>;
+}
+
+/** ตัวอย่างในหน้านี้คำนวณด้วยกติกาเดียวกับระบบ จึงไม่คลาดจากของจริง */
+const DESIGN = "functional-design";
+function Rules() {
+  const go = usePlaces(), design = stageName(DESIGN), usual = requirementsFor(DESIGN, []), org = [{ stage: DESIGN, requirements: [["QA"]] }];
+  return <>
+    <Part title={t("กฎคืออะไร", "What a rule is")}>
+      <p>{t("กฎบอกว่า ขั้นนี้ใครต้องกด Approve ก่อน agent จะไปต่อ ทุกขั้นมีกฎเริ่มต้นให้แล้ว ถ้าตรงกับทีม ไม่ต้องตั้งอะไร", "A rule says who must approve a stage before the agent goes on. Every stage already has one. If it suits your team, there is nothing to set")}</p>
+    </Part>
+    <Part title={t(`ตัวอย่าง ขั้น${design}`, `Example: ${design}`)}>
+      <p>{t("กฎเริ่มต้นคือ", "The starting rule is")} <span className="font-medium">{sayRule(usual)}</span></p>
+      <Terms items={[
+        [t("PO กดคนเดียว", "Only the PO approves"), t("ยังไม่ผ่าน ขาด Tech Lead", "Not enough. The Tech Lead is missing")],
+        [t("PO และ BA กด", "The PO and the BA approve"), t("ยังไม่ผ่าน สองคนนี้อยู่กลุ่มเดียวกัน ยังขาด Tech Lead", "Not enough. They are in the same group, and the Tech Lead is still missing")],
+        [t("BA และ Tech Lead กด", "The BA and the Tech Lead approve"), t("ผ่าน ผลส่งให้ agent ทำต่อ", "Passes. The result is sent to the agent")],
+        [t("ใครคนหนึ่งในนี้กด ขอแก้ไข", "Any one of them requests changes"), t("ส่งให้ agent แก้ทันที ไม่ต้องรอคนอื่น", "Goes to the agent at once, without waiting for the others")],
+      ]} />
+    </Part>
+    <Part title={t("แก้กฎของโปรเจกต์", "Change a project's rule")}>
+      <Steps>
+        <li>{t("เปิด", "Open")} <Access to={go.settings("rules")} /> {t("แท็บ กฎการอนุมัติ แล้วกด แก้ ที่ขั้นนั้น", "then Approval rules, and press Edit on the stage")}</li>
+        <li>{t("ถ้าใครคนหนึ่งผ่านก็พอ ติ๊กทุกบทบาทนั้นในกลุ่มเดียว", "If any one of them is enough, tick those roles in one group")}</li>
+        <li>{t("ถ้าต้องผ่านสองฝ่าย กด ต้องให้อีกฝ่ายผ่านด้วย แล้วติ๊กอีกฝ่ายในกลุ่มที่ 2", "If two sides must approve, press Another group must approve too and tick the other side in group 2")}</li>
+        <li>{t("อ่านบรรทัด ผ่านเมื่อ ให้ตรงกับที่ต้องการ แล้วกดบันทึก", "Read the Passes when line. If it says what you want, save")}</li>
+      </Steps>
+      <p>{t("เรื่องที่มีคนกดไปแล้วใช้กฎเดิม เรื่องที่ยังไม่มีใครกดใช้กฎใหม่ทันที", "Items someone has already decided keep the old rule. Items nobody has decided use the new one at once")}</p>
+    </Part>
+    <Part title={t("กฎมีสามที่ ใช้ต่างกัน", "Rules live in three places")}>
+      <Terms items={[
+        [t("กฎของโปรเจกต์", "Project rules"), t("ใช้กับโปรเจกต์เดียว คนส่วนใหญ่ตั้งแค่ที่นี่ ผู้ดูแลโปรเจกต์เป็นคนตั้ง", "For one project. Most teams only need this. Set by the project admin")],
+        [t("กฎกลาง", "Organisation rules"), <>{t("บังคับทุกโปรเจกต์ ผู้ดูแลระบบตั้งที่", "Enforced in every project. A system admin sets them in")} <Go to={go.system("/org?tab=approvers")}>{t("กฎกลาง", "Organisation rules")}</Go> {t(`เช่น ตั้งขั้น${design}ให้ต้องมี QA ทุกโปรเจกต์ที่ใช้กฎเริ่มต้นจะกลายเป็น`, `and, for example, requiring QA for ${design} turns the starting rule into`)} <span className="font-medium">{sayRule(effectiveRequirements(DESIGN, [], org))}</span></>],
+        [t("ชุดกฎ", "Rule sets"), t("แม่แบบ ไม่มีผลเองจนกว่าผู้ดูแลโปรเจกต์กด ใช้ชุดกฎ แล้วกฎจะถูกคัดลอกเข้าโปรเจกต์นั้น แก้ชุดกฎทีหลัง โปรเจกต์เดิมไม่เปลี่ยน", "Templates. They do nothing until a project admin presses Use a rule set, which copies the rules into that project. Later edits to the set do not change it")],
+      ]} />
+    </Part>
+    <Part title={t("สองข้อที่ทำให้เรื่องไม่ผ่าน", "Two options that can stop an approval")}>
+      <Terms items={[
+        [t("เจ้าของงานอนุมัติงานตัวเองไม่ได้", "Owners cannot approve their own work"), t("ถ้า Tech Lead เป็นเจ้าของเครื่องที่ agent ทำงาน ต้องมี Tech Lead อีกคนมากด", "If the Tech Lead owns the machine the agent runs on, another Tech Lead must approve")],
+        [t("หนึ่งคนนับได้บทบาทเดียวต่อเรื่อง", "One person counts for one role per decision"), t(`คนที่เป็นทั้ง PO และ Tech Lead กดขั้น${design}คนเดียวไม่ผ่าน ต้องมีอีกคน`, `Someone who is both PO and Tech Lead cannot pass ${design} alone. A second person is needed`)],
+      ]} />
+      <p>{t("ทำงานคนเดียวให้ปิดทั้งสองข้อในแท็บ กฎการอนุมัติ ถ้ากดไม่ได้ แปลว่ากฎกลางบังคับไว้", "If you work alone, turn both off under Approval rules. If they are locked, the organisation rules require them")}</p>
     </Part>
   </>;
 }
@@ -225,7 +264,7 @@ function System() {
       <p><Go to={org()}>{t("กฎกลาง", "Organisation rules")}</Go> {t("ใช้กับทุกโปรเจกต์ โปรเจกต์เพิ่มให้เข้มขึ้นได้ แต่ลดไม่ได้", "apply to every project. A project can be stricter, never looser")}</p>
       <Terms items={[
         [t("ความปลอดภัย", "Security"), t("กันอนุมัติกันเอง ออกจากระบบเอง ถามรหัสผ่านก่อนอนุมัติ ยืนยันตัวตนสองชั้น จำกัด IP และอายุบันทึกตรวจสอบ", "Separation of duties, automatic sign-out, password before approval, two-step sign-in, allowed IP addresses and how long to keep the audit log")],
-        [t("ผู้อนุมัติและชุดกฎ", "Approvers and rule sets"), t("ผู้อนุมัติที่ทุกโปรเจกต์ต้องมี และชุดกฎที่แต่ละโปรเจกต์เลือกใช้ได้", "Approvers every project must have, and rule sets a project can choose")],
+        [t("ผู้อนุมัติและชุดกฎ", "Approvers and rule sets"), <>{t("ผู้อนุมัติที่ทุกโปรเจกต์ต้องมี และชุดกฎให้โปรเจกต์เลือกใช้ ดู", "Approvers every project must have, and rule sets a project can use. See")} <Go to="/guide?tab=rules">{t("คู่มือตั้งกฎ", "the rules guide")}</Go></>],
         [t("บทบาท", "Roles"), t("เพิ่มหรือเปลี่ยนชื่อบทบาท ลบได้เมื่อไม่มีที่ไหนใช้", "Add or rename roles. A role can be deleted when nothing uses it")],
         [t("แม่แบบเอกสาร", "Templates"), t("หัวข้อที่เอกสารต้องมี ใช้ได้เมื่อ dev ดึงลงโปรเจกต์และคัดลอกตามที่คำสั่งบอก", "Sections a document must have. They take effect once a developer downloads them and copies them as the command says")],
         [t("รหัส API", "API tokens"), t("ให้โปรแกรมอื่นอ่านข้อมูล อนุมัติไม่ได้", "Lets other programs read data. They cannot approve")],
