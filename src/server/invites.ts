@@ -30,11 +30,12 @@ const inviteBucket = (kind: "lookup" | "accept", token: string) => `invite:${kin
 
 function suggestedBase(name: string) {
   const base = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "").slice(0, 48);
-  return base || "user";
+  return base;
 }
 
 export async function usernameSuggestion(name: string, q: Sql = sql) {
   const base = suggestedBase(name);
+  if (!base) return ""; // a Thai-only name gives no Latin username, so the person types their own
   for (let n = 0; n < 1000; n++) {
     const candidate = n === 0 ? base : `${base.slice(0, Math.max(1, 60 - String(n).length - 1))}.${n}`;
     const [taken] = await q("select 1 from users where lower(username)=lower($1) limit 1", [candidate]);
