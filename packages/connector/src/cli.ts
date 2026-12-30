@@ -129,6 +129,7 @@ async function main() {
     send: async (s, m) => {
       const agent = (await findChat(s))?.agent, timeoutMs = 60 * 60_000;
       if (agent === "codex") return resumeWithMessage(root, s, m, { agent, command: process.env.AWFLOW_CODEX ?? "codex", args: codexArgs, timeoutMs });
+      if (agent === "hermes") return resumeWithMessage(root, s, m, { agent, command: process.env.AWFLOW_HERMES ?? "hermes", args: [], timeoutMs });
       if (agent === "zcode") {
         const z = zcodeCommand(Boolean(which("zcode")));
         return z ? resumeWithMessage(root, s, m, { agent, ...z, timeoutMs }) : { ok: false, text: say("ไม่พบ ZCode บนเครื่องนี้", "ZCode was not found on this machine") };

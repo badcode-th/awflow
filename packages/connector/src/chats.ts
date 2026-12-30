@@ -3,9 +3,10 @@ import { execFile } from "node:child_process";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { HERMES_ID, hermesDb, hermesOpen, hermesSaid, hermesUpdated } from "./hermes";
 import { zcodeDb, zcodeRunning, zcodeSaid, zcodeUpdated } from "./zcode";
 
-export type Agent = "claude" | "codex" | "zcode";
+export type Agent = "claude" | "codex" | "zcode" | "hermes";
 export interface Chat { agent: Agent; file: string }
 export interface Said { role: "user" | "assistant"; at: number; text: string }
 
@@ -23,6 +24,7 @@ export async function findChat(session: string): Promise<Chat | null> {
   return chat;
 }
 async function search(session: string): Promise<Chat | null> {
+  if (HERMES_ID.test(session)) return hermesUpdated(session) === null ? null : { agent: "hermes", file: hermesDb() };
   if (session.startsWith("sess_")) return zcodeUpdated(session) === null ? null : { agent: "zcode", file: zcodeDb() };
   for (const dir of await list(claudeDir())) {
     const file = path.join(claudeDir(), dir, `${session}.jsonl`);
@@ -44,6 +46,7 @@ export async function chatOpen(session: string): Promise<boolean> {
   const chat = await findChat(session);
   if (chat?.agent === "codex") return held(chat.file);
   if (chat?.agent === "zcode") return zcodeRunning();
+  if (chat?.agent === "hermes") return hermesOpen(session);
   const dir = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), ".claude"), "sessions");
   for (const name of await list(dir)) if (name.endsWith(".json")) try {
     const s = JSON.parse(await readFile(path.join(dir, name), "utf8")) as { sessionId?: string; kind?: string; pid?: number };
@@ -68,6 +71,7 @@ export async function said(session: string): Promise<Said[]> {
   if (!chat) return [];
   const out: Said[] = [];
   if (chat.agent === "zcode") return zcodeSaid(session);
+  if (chat.agent === "hermes") return hermesSaid(session);
   for (const line of (await readTail(chat.file)).split("\n")) try {
     const s = (chat.agent === "claude" ? fromClaude : fromCodex)(JSON.parse(line));
     if (s) out.push(s);

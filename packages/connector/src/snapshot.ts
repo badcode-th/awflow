@@ -53,7 +53,7 @@ export async function readBindings(root: string): Promise<Map<string, Binding>> 
   const dir = path.join(root, "aidlc", ".aidlc-engine", "sessions");
   const out = new Map<string, Binding>();
   for (const name of await readdir(dir).catch(() => [] as string[])) {
-    const m = /^((?:sess_)?[0-9a-f-]{36})\.binding\.json$/.exec(name);
+    const m = /^((?:sess_)?[0-9a-f-]{36}|\d{8}_\d{6}_[0-9a-f]+)\.binding\.json$/.exec(name);
     if (!m) continue;
     try {
       const b = JSON.parse(await readFile(path.join(dir, name), "utf8")) as { space?: string; intent?: string | null; boundAt?: string };
@@ -72,7 +72,7 @@ export async function readBindings(root: string): Promise<Map<string, Binding>> 
 async function chatsOf(root: string): Promise<Map<string, string[]>> {
   const dir = path.join(root, "aidlc", ".aidlc-engine", "sessions"), out = new Map<string, string[]>();
   for (const name of await readdir(dir).catch(() => [] as string[])) {
-    const m = /^((?:sess_)?[0-9a-f-]{36})\.binding\.json$/.exec(name);
+    const m = /^((?:sess_)?[0-9a-f-]{36}|\d{8}_\d{6}_[0-9a-f]+)\.binding\.json$/.exec(name);
     if (m) try {
       const b = JSON.parse(await readFile(path.join(dir, name), "utf8")) as { space?: string; intent?: string | null };
       if (b.space && b.intent) out.set(`${b.space}/${b.intent}`, [...(out.get(`${b.space}/${b.intent}`) ?? []), m[1]]);

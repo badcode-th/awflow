@@ -3,37 +3,21 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { query } from "./sqlite";
 
 export const zcodeDb = () => process.env.AWFLOW_ZCODE_DB ?? path.join(homedir(), ".zcode", "cli", "db", "db.sqlite");
 const APP = "/Applications/ZCode.app/Contents/Resources/glm/zcode.cjs";
 
 type Row = Record<string, unknown>;
-type Db = { prepare(sql: string): { all(...args: string[]): Row[] }; close(): void };
-
-// node:sqlite มีตั้งแต่ Node 22 เครื่องที่ไม่มีจะถือว่าหาแชตไม่เจอ
-function query(sql: string, session: string): Row[] {
-  if (!existsSync(zcodeDb())) return [];
-  let db: Db | undefined;
-  try {
-    const sqlite = (process as unknown as { getBuiltinModule?: (name: string) => { DatabaseSync: new (file: string, options: object) => Db } }).getBuiltinModule?.("node:sqlite");
-    if (!sqlite) return [];
-    db = new sqlite.DatabaseSync(zcodeDb(), { readOnly: true });
-    return db.prepare(sql).all(session);
-  } catch {
-    return [];
-  } finally {
-    db?.close();
-  }
-}
 
 /** เวลาที่แชตถูกเขียนล่าสุด คืน null เมื่อไม่มีแชตนี้ */
 export function zcodeUpdated(session: string): number | null {
-  const [row] = query("select time_updated as at from session where id = ?", session);
+  const [row] = query(zcodeDb(), "select time_updated as at from session where id = ?", session);
   return row ? Number(row.at) : null;
 }
 
 export function zcodeSaid(session: string): { role: "user" | "assistant"; at: number; text: string }[] {
-  const rows = query("select m.data as message, p.data as part, p.time_created as at from part p join message m on m.id = p.message_id where p.session_id = ? order by p.time_created desc limit 200", session).reverse();
+  const rows = query(zcodeDb(), "select m.data as message, p.data as part, p.time_created as at from part p join message m on m.id = p.message_id where p.session_id = ? order by p.time_created desc limit 200", session).reverse();
   return rows.flatMap((row) => {
     try {
       const role = (JSON.parse(String(row.message)) as Row).role, part = JSON.parse(String(row.part)) as Row;
