@@ -1,5 +1,5 @@
 /** หาแชตเดิมบนเครื่อง ทั้งของ Claude Code และ Codex อ่านอย่างเดียว */
-import { open, readdir, stat } from "node:fs/promises";
+import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -32,6 +32,17 @@ async function search(session: string): Promise<Chat | null> {
   }
   return null;
 }
+
+/** หน้าต่างแชตนี้ยังเปิดอยู่ไหม อ่านจากรายการที่ Claude Code จดไว้เอง อ่านไม่ได้หรือเป็น Codex ถือว่าไม่เปิด */
+export async function chatOpen(session: string): Promise<boolean> {
+  const dir = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), ".claude"), "sessions");
+  for (const name of await list(dir)) if (name.endsWith(".json")) try {
+    const s = JSON.parse(await readFile(path.join(dir, name), "utf8")) as { sessionId?: string; kind?: string; pid?: number };
+    if (s.sessionId === session && s.kind === "interactive" && s.pid && alive(s.pid)) return true;
+  } catch { /* ไฟล์กำลังถูกเขียนหรือถูกลบ */ }
+  return false;
+}
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
 
 /** ข้อความช่วงท้ายของแชต ไม่รวมแชตย่อยและข้อความที่โปรแกรมใส่เอง */
 export async function said(session: string): Promise<Said[]> {

@@ -35,15 +35,15 @@ You need Node.js 22 and Claude Code. The connector only pairs in a folder where 
 In awflow, open the project's settings and choose **Add machine**. The page takes you through it:
 
 1. Say whose machine it is, and whether it uses Claude Code or Codex.
-2. Install AI-DLC, turn on Git in the project folder if it is not on yet, and set up AI-DLC there. Codex needs Git. Claude Code works without it, but commits are then not shown.
-3. Copy the connect command and run it inside the project folder.
+2. Open the agent in the project folder and accept its trust prompt. To prepare AI-DLC and Git by hand instead, the page has the commands. Codex needs Git. Claude Code works without it, but commits are then not shown.
+3. Copy the message it gives you and paste it in the agent's chat, open in the project folder. The agent installs what is missing, connects the machine and gets the team's settings. The same command can be run by hand.
 4. See that the connector is in contact, AI-DLC was found, and the agent's chat was found once the first work starts.
 
-The connector pairs the machine and keeps running. Leave it open while you work. Next time, run `node ~/.awflow/awflow.mjs start` in the same folder. The machine's key is kept in `~/.awflow`, readable only by its owner.
+The connector pairs the machine and runs in the background from every login, one per project folder (launchd on macOS, systemd user services on Linux and WSL). No terminal stays open. While the machine sleeps or is off, approvals wait. After setup, tell the agent things like "get the latest from awflow", "update awflow" or "stop the connector": a skill in the project (`.claude/skills/awflow`, and `.agents/skills/awflow` for Codex) tells it which command to run. By hand they are `sync`, `update`, `status`, `on` and `off` after `node ~/.awflow/awflow.mjs`. `start` runs it in a terminal instead. The machine's key is kept in `~/.awflow`, readable only by its owner.
 
-When awflow has a newer connector, the machine is marked **Old connector** and the page shows the command that updates it. The old one keeps working, without the new features.
+When awflow has a newer connector, the machine is marked **Old connector** and the page shows a message for the agent that updates it. It never updates by itself. The old one keeps working, without the new features.
 
-Close the chat window for that piece of work before you approve from the web, or reopen it with `claude --resume` afterwards. An open window does not show messages added from elsewhere.
+An open Claude Code window does not show messages added from elsewhere. So while the chat for a piece of work is open, the connector waits, shows a notice on that computer, and sends once the chat is closed. Reopen it with `claude --resume`. The web also has a Send now button. Codex chats are not detected, so close them yourself.
 
 ## How it works
 
@@ -56,7 +56,7 @@ The connector sends only what a person pressed or typed on the web. It never tur
 
 For questions asked in a chat, the connector also sends the agent's last message from that chat, so people can see what they are answering. Nothing else from a chat leaves the machine.
 
-Each Unit also shows the commits that touched its files, read from git on the machine: the commit id, message, author name, time and file names, never the code. **Requirements** then shows, for each requirement, the Unit, the test or file that covers it and its latest commit. Start the connector with `--no-commits` to send none of this.
+Each Unit also shows the commits that touched its files, read from git on the machine: the commit id, message, author name, time and file names, never the code. **Requirements** then shows, for each requirement, the Unit, the test or file that covers it and its latest commit. Turn the connector on with `--no-commits` to send none of this.
 
 Each project shows where its documents and code repos are and how many there are, read from AI-DLC's `aidlc/repos.json` or from the folders. **Pushed work** links to the branches, commits and merge or pull requests on GitHub or GitLab, self-hosted included. The connector builds these from the Git remote address, with user names, passwords and tokens removed on the machine, and from the output of the agent's own `git push`, `gh pr create` and `glab mr create`. It never contacts GitHub or GitLab, so it cannot tell that a request was closed, and it does not know a request someone opened on the site until it is merged and fetched.
 
@@ -75,6 +75,7 @@ Each project shows where its documents and code repos are and how many there are
 - **Rule sets** hold approval rules that any project can copy. They can be saved to a file and loaded into another awflow.
 - **Document templates** list the sections a document must have. awflow does not copy them into `aidlc/` itself. Run `node ~/.awflow/awflow.mjs templates` in the project folder: it puts the files in `awflow-templates/` and prints the command that copies them in. AI-DLC then asks for those sections.
 - **Stages** can be turned on or off per project, under Access and machines. Run `node ~/.awflow/awflow.mjs plan` in the project folder to put the choice to use: it writes one file, `aidlc/scopes/awflow.md`, and has AI-DLC load it. Start work with `/aidlc --scope awflow "..."`. Work already running keeps its plan, and awflow cannot stop someone from starting work with another plan.
+- **Reference repos** are repos the agent should read but not change, such as an API the project calls. A project admin lists them in the project's Repo tab. Run `node ~/.awflow/awflow.mjs context` in the project folder: it fetches the latest version of each into `.awflow/context/` with that machine's own Git access and writes `.claude/rules/awflow-context.md`, which tells Claude Code what they are and to refresh them before new work. For Codex it prints a line to add to `AGENTS.md`. awflow stores no Git passwords and refuses addresses that contain one.
 - **The audit log** records sign-ins and changes to accounts, roles, rules and machines. It cannot be edited from the app. **Check for tampering** finds entries that were changed or deleted in the database.
 
 ## Settings

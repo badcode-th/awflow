@@ -17,12 +17,21 @@ export interface GateItem {
   blocked: "owner" | "used" | null;
   /** ชื่อคนที่มอบบทบาทให้ ถ้าคนนี้กดได้เพราะรับมอบเท่านั้น */
   onBehalfOf: string | null;
-  delivery: { id: string; kind: "approve" | "change"; status: "held" | "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; sent_at: string | null; confirmed_at: string | null } | null;
+  delivery: { id: string; kind: "approve" | "change"; status: "held" | "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; sent_at: string | null; confirmed_at: string | null; chatOpen?: boolean } | null;
   machine: string | null; online: boolean; lastSeenAt: string | null;
 }
 /** ความเห็นที่ติดกับย่อหน้าหนึ่งของเอกสารฉบับหนึ่ง quote คือข้อความย่อหน้านั้น */
 export interface DocComment { id: string; path: string; sha: string; block: number; quote: string; name: string; mine: boolean; body: string; at: string; sent: boolean }
+/** ข้อเท็จจริงสำหรับการ์ดพร้อมส่งต่อ gaps เป็น null เมื่อขั้นนี้ไม่ได้บันทึกว่าครอบคลุมข้อไหน approved คือจำนวนขั้นก่อนหน้าที่มีฉบับอนุมัติให้เทียบ */
+export interface Readiness {
+  questions: { id: string; title: string }[];
+  gaps: { id: string; title: string | null }[] | null;
+  approved: number;
+  changed: { path: string; name: string; stage: string; gateId: string; removed: boolean }[];
+}
 export interface GateDetail extends GateItem {
+  /** null เมื่อขั้นนี้ปิดไปแล้ว */
+  readiness: Readiness | null;
   digest: string; owner: string | null; myRoles: string[]; hasPrevious: boolean; context: string | null;
   comments: DocComment[];
   images: { path: string; name: string }[];
@@ -35,7 +44,7 @@ export interface QuestionItem {
   askedAt: string; closedAt: string | null; outcome: string | null;
   /** คนที่มีบทบาทในโปรเจกต์ หรือเจ้าของงาน */
   canAnswer: boolean;
-  answer: { id: string; serial: number; name: string; at: string; status: "held" | "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null } | null;
+  answer: { id: string; serial: number; name: string; at: string; status: "held" | "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; chatOpen?: boolean } | null;
   machine: string | null; online: boolean; lastSeenAt: string | null;
 }
 export interface AnswerInput { key: string; values: string[]; text: string }
@@ -106,12 +115,17 @@ export interface OrgRules { rules: Rule[]; lockOwner: boolean; lockRoles: boolea
   auditKeepDays: number | null }
 /** used คือจำนวนที่ถูกใช้อยู่ ทั้งคนและกฎ ลบได้เมื่อเป็น 0 */
 export interface OrgRole { name: string; used: number }
-export interface Notice { id: string; kind: "gate" | "question" | "held" | "failed" | "changed" | "delegated" | "handover"; body: string; href: string; at: string; readAt: string | null }
+export interface Notice { id: string; kind: "gate" | "question" | "held" | "failed" | "changed" | "delegated" | "handover"; body: string; href: string; at: string; readAt: string | null;
+  /** ขั้นหรือคำถามที่แจ้งถึง ไม่มีเมื่อเป็นเรื่องอื่นหรือถูกลบไปแล้ว */
+  gate: { stage: string; kind: string; unit: string | null } | null; question: { type: string; stage: string | null } | null; project: string | null;
+  /** ขั้นหรือคำถามนั้นปิดไปแล้ว ไม่มีใครต้องทำอะไรต่อ */
+  closed: boolean }
 export interface ApiToken { id: string; name: string; createdBy: string; createdAt: string; lastUsedAt: string | null; expiresOn: string | null; projectIds: string[] | null }
 export interface RuleSet { id: string; name: string; rules: Rule[]; updatedAt: string }
 
 export interface DocTemplate { name: string; body: string; updatedAt: string; updatedBy: string }
-export interface Notices { unread: number; items: Notice[] }
+/** unread และ all นับทุกเรื่องของคนนั้น ส่วน total นับเฉพาะที่ตรงกับตัวกรอง */
+export interface Notices { unread: number; all: number; total: number; items: Notice[] }
 export interface Webhook { id: string; url: string; events: WebhookEvent[]; enabled: boolean; lastAt: string | null; lastError: string | null }
 export type WebhookEvent = "gate.opened" | "gate.closed" | "question.opened" | "delivery.failed";
 export interface MachineItem { id: string; name: string; owner: string | null; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean; outdated: boolean;
@@ -184,7 +198,7 @@ export type AuditAction =
   | "machine_paired" | "machine_revoked" | "machine_accepts" | "message_released" | "message_declined"
   | "delegation_created" | "delegation_ended" | "webhook_created" | "webhook_updated" | "webhook_deleted" | "work_handed_over"
   | "token_created" | "token_revoked" | "rule_set_created" | "rule_set_updated" | "rule_set_deleted" | "rule_set_applied" | "rule_set_imported"
-  | "template_saved" | "template_deleted" | "plan_saved";
+  | "template_saved" | "template_deleted" | "plan_saved" | "context_repo_saved" | "context_repo_removed";
 export interface AuditItem {
   id: number; at: string; actorId: string | null; actor: string; topic: AuditTopic; action: AuditAction;
   /** ชื่อคน เครื่อง หรือรหัสขั้น (slug) ที่ถูกกระทำ เก็บเป็นข้อความเพื่อให้อ่านได้แม้ของจริงเปลี่ยนชื่อไปแล้ว */

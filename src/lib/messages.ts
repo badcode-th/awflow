@@ -2,6 +2,12 @@ import { lang } from "./i18n";
 
 /** ข้อความจากเซิร์ฟเวอร์และตัวเชื่อมเก็บเป็นภาษาไทย แปลตอนแสดงผลที่นี่ที่เดียว */
 const EN: Record<string, string> = {
+  "ที่อยู่ repo ไม่ถูกต้อง ใช้ https:// หรือ ssh และห้ามมีรหัสผ่านหรือ token": "Invalid repo address. Use https:// or ssh, without a password or token",
+  "ชื่อ branch ไม่ถูกต้อง": "Invalid branch name",
+  "คำอธิบายต้องเป็นบรรทัดเดียว ไม่เกิน 200 ตัวอักษร": "The note must be one line of at most 200 characters",
+  "ไม่พบ repo นี้ในรายการ": "This repo is not in the list",
+  "มี repo นี้อยู่แล้ว": "This repo is already in the list",
+  "เพิ่ม repo อ้างอิงได้ไม่เกิน 30 รายการ": "At most 30 reference repos",
   "ติดต่อระบบไม่ได้": "Cannot reach the server",
   "วันที่ไม่ถูกต้อง": "Invalid date",
   "เฉพาะผู้ดูแลระบบเท่านั้น": "Only system admins can do this",

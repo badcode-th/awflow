@@ -2,7 +2,7 @@ import { constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, re
 import path from "node:path";
 import { say } from "./say";
 
-export interface StoredPairing { url: string; token: string; name: string }
+export interface StoredPairing { url: string; token: string; name: string; /** ตัวเลือกของ start ที่ใช้ตอนทำงานเบื้องหลัง */ args?: string[] }
 export interface DownloadedTemplate { name: string; body: string }
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -71,8 +71,9 @@ export async function runTemplates(root: string, pairing: StoredPairing, out: st
   const aidlc = realpathWithMissing(path.join(project, "aidlc"));
   if (inside(realTarget, aidlc)) throw new Error(say("ปลายทางอยู่ใน aidlc/ ไม่ได้", "The target cannot be inside aidlc/"));
   rejectSymlinkPath(target);
-  makeDirectory(target);
   const templates = await download(pairing.url, pairing.token);
+  if (!templates.length) { console.log(say("ยังไม่มีแม่แบบเอกสารบนเว็บ", "No document templates on the web yet")); return { written: [], unchanged: [], skipped: [] }; }
+  makeDirectory(target);
   const written: string[] = [], unchanged: string[] = [], skipped: string[] = [];
   for (const template of templates) {
     const file = path.join(target, `${template.name}.md`);

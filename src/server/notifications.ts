@@ -3,6 +3,7 @@ import type { Notice, Notices } from "@/lib/types";
 import { newId } from "./auth";
 import { sql, type Sql } from "./db";
 import { enqueueNoticeMail } from "./mail";
+import { wordsLike, type PageQuery } from "./page";
 
 export type NoticeKind = Notice["kind"] | "handover";
 /** body เป็นข้อมูล (ชื่องาน ชื่อคน) หน้าเว็บเติมหัวเรื่องตาม kind เอง
@@ -20,14 +21,37 @@ export async function readPrefix(q: Sql, kind: NoticeKind, prefix: string, userI
 }
 
 const iso = (v: Date | string) => new Date(v).toISOString();
-export async function notices(userId: string): Promise<Notices> {
+export const NOTICE_KINDS = ["gate", "question", "held", "failed", "changed", "delegated", "handover"] as const satisfies readonly NoticeKind[];
+export interface NoticeFilter { unread?: boolean; kind?: string | null; project?: string | null; q?: string | null }
+// แจ้งเตือนเก็บแค่ลิงก์กับรหัสอ้างอิง ชื่อขั้นและโปรเจกต์จึงหาจากเรื่องที่ลิงก์ไปถึง
+const FROM = `from notifications n
+  left join deliveries dl on n.kind in ('held','failed') and dl.id=n.ref
+  left join answers an on n.kind in ('held','failed') and an.id=n.ref
+  left join delegations dg on n.kind='delegated' and dg.id=n.ref
+  left join gates g on g.id=coalesce(substring(n.href from '^/gates/([^/?#]+)'),dl.gate_id)
+  left join questions x on x.id=coalesce(substring(n.href from '^/questions/([^/?#]+)'),an.question_id)
+  left join works w on w.id=coalesce(g.work_id,x.work_id,substring(n.href from '^/works/([^/?#]+)'))
+  left join projects p on p.id=coalesce(w.project_id,dg.project_id)`;
+type Row = { id: string; kind: Notice["kind"]; body: string; href: string; created_at: Date; read_at: Date | null; stage: string | null; gate_kind: string | null; unit: string | null; type: string | null; asked_stage: string | null; project: string | null; closed: boolean };
+
+export async function notices(userId: string, f: NoticeFilter = {}, page: PageQuery = { limit: 50, offset: 0 }): Promise<Notices> {
   await sql("delete from notifications where user_id=$1 and read_at is not null and created_at < now() - interval '90 days'", [userId]);
   // ข้อความที่พักไว้จบได้หลายทาง (ส่ง ไม่ส่ง หมดอายุ ขั้นปิด) จึงตรวจจากสถานะจริงที่นี่ที่เดียว
   await sql(`update notifications n set read_at=now() where n.user_id=$1 and n.kind='held' and n.read_at is null
     and not exists (select 1 from deliveries d where d.id=n.ref and d.status='held') and not exists (select 1 from answers a where a.id=n.ref and a.status='held')`, [userId]);
-  const rows = await sql<{ id: string; kind: NoticeKind; body: string; href: string; created_at: Date; read_at: Date | null }>("select id,kind,body,href,created_at,read_at from notifications where user_id=$1 order by created_at desc limit 50", [userId]);
-  const [unread] = await sql<{ n: number }>("select count(*)::int as n from notifications where user_id=$1 and read_at is null", [userId]);
-  return { unread: unread?.n ?? 0, items: rows.map((r) => ({ id: r.id, kind: r.kind as Notice["kind"], body: r.body, href: r.href, at: iso(r.created_at), readAt: r.read_at ? iso(r.read_at) : null })) };
+  const params: unknown[] = [userId], where = ["n.user_id=$1"];
+  if (f.unread) where.push("n.read_at is null");
+  if (f.kind) { params.push(f.kind); where.push(`n.kind=$${params.length}`); }
+  if (f.project) { params.push(f.project); where.push(`p.id=$${params.length}`); }
+  where.push(...wordsLike("concat_ws(' ',n.body,w.data->>'label',p.name)", f.q ?? null, params));
+  const [count] = await sql<{ unread: number; all: number }>('select count(*) filter (where read_at is null)::int as unread,count(*)::int as "all" from notifications where user_id=$1', [userId]);
+  const [found] = await sql<{ n: number }>(`select count(*)::int as n ${FROM} where ${where.join(" and ")}`, params);
+  const rows = await sql<Row>(`select n.id,n.kind,n.body,n.href,n.created_at,n.read_at,g.stage,g.kind as gate_kind,g.unit,x.type,x.stage as asked_stage,p.name as project,coalesce(g.closed_at,x.closed_at) is not null as closed ${FROM}
+    where ${where.join(" and ")} order by n.created_at desc,n.id limit $${params.length + 1} offset $${params.length + 2}`, [...params, page.limit, page.offset]);
+  return { unread: count.unread, all: count.all, total: found.n, items: rows.map((r) => ({
+    id: r.id, kind: r.kind, body: r.body, href: r.href, at: iso(r.created_at), readAt: r.read_at ? iso(r.read_at) : null, project: r.project, closed: r.closed,
+    gate: r.stage && r.gate_kind ? { stage: r.stage, kind: r.gate_kind, unit: r.unit } : null, question: r.type ? { type: r.type, stage: r.asked_stage } : null,
+  })) };
 }
 
 export async function markNoticesRead(userId: string, ids?: string[]) {

@@ -3,6 +3,7 @@ import type { WorkSnapshot } from "../../packages/connector/src/protocol";
 import { redact } from "../../packages/connector/src/redact";
 import { planView } from "./plan";
 import { customStages } from "./stages";
+import { changedSince, stageGaps } from "@/lib/readiness";
 import { allStages, isBuiltIn, requirementsFor, resolveRole, stageName, type Rule } from "@/lib/stages";
 import type { DocRef, GateDetail, GateItem, HistoryPage, Person, MachineItem, Overview, ProjectAdmin, ProjectItem, StatusView, WebhookEvent, WorkDetail, WorkItem } from "@/lib/types";
 import { requireMember, requireProjectAdmin, type User } from "./auth";
@@ -28,11 +29,11 @@ const GATES = `select g.*, w.project_id, p.name as project, p.demo,
     case when p.demo or not coalesce(os.lock_roles,false) then p.one_many_roles else false end as one_many_roles, w.data->>'label' as work, coalesce(me.roles,'[]') as my_roles,
     ${WORK_OWNER_IDS_SQL} as owner_ids,
     m.name as machine, ${ONLINE} as online, m.last_seen_at,
-    (select row_to_json(x) from (select id,kind,status,error,sent_at,confirmed_at,digest from deliveries where gate_id=g.id order by (digest=g.digest) desc,created_at desc limit 1) x) as delivery,
+    (select row_to_json(x) from (select id,kind,status,error,sent_at,confirmed_at,digest,chat_open,send_now from deliveries where gate_id=g.id order by (digest=g.digest) desc,created_at desc limit 1) x) as delivery,
     coalesce(os.role_renames,'{}') as role_renames
   from gates g join works w on w.id=g.work_id join projects p on p.id=w.project_id left join org_settings os on os.id=true
   left join members me on me.project_id=p.id and me.user_id=$1 left join machines m on m.id=w.session_machine_id`;
-type GateJoin = GateRow & { project: string; demo: boolean; work: string; my_roles: string[]; my_behalf_of: string | null; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; machine: string | null; online: boolean; last_seen_at: Date | null; delivery: (GateItem["delivery"] & { digest: string }) | null; role_renames: Record<string, string> };
+type GateJoin = GateRow & { project: string; demo: boolean; work: string; my_roles: string[]; my_behalf_of: string | null; owner_can_approve: boolean; one_many_roles: boolean; owner_ids: string[]; machine: string | null; online: boolean; last_seen_at: Date | null; delivery: (GateItem["delivery"] & { digest: string; chat_open: boolean; send_now: boolean }) | null; role_renames: Record<string, string> };
 
 async function decisionsOf(ids: string[]) {
   return ids.length ? sql<DecisionRow>("select * from decisions where gate_id = any($1::text[]) order by serial", [ids]) : [];
@@ -57,7 +58,7 @@ function toItem(g: GateJoin, ds: DecisionRow[], user: User): GateItem {
     canDecide: !user.is_auditor && !g.closed_at && !live && matches,
     mine: !user.is_auditor && !g.closed_at && !live && matches && !owner && !used && after > before,
     blocked: owner && matches ? "owner" : used ? "used" : null,
-    delivery: g.delivery && { id: g.delivery.id, kind: g.delivery.kind, status: g.delivery.status, error: g.delivery.error, sent_at: g.delivery.sent_at, confirmed_at: g.delivery.confirmed_at },
+    delivery: g.delivery && { id: g.delivery.id, kind: g.delivery.kind, status: g.delivery.status, error: g.delivery.error, sent_at: g.delivery.sent_at, confirmed_at: g.delivery.confirmed_at, chatOpen: g.delivery.status === "queued" && g.delivery.chat_open && !g.delivery.send_now },
     machine: g.machine, online: g.online, lastSeenAt: iso(g.last_seen_at), onBehalfOf: g.my_behalf_of,
   };
 }
@@ -88,6 +89,21 @@ export async function gateItems(user: User, where = "g.closed_at is null", param
   return rows.map((g) => toItem(g, ds, user));
 }
 
+/** เทียบจากสิ่งที่เครื่องส่งมาแล้วเท่านั้น คำถามของขั้นอื่นหรือ Unit อื่นไม่เกี่ยวกับเรื่องนี้ */
+async function readinessOf(g: GateJoin, data: WorkData): Promise<GateDetail["readiness"]> {
+  const [questions, approved] = await Promise.all([
+    sql<{ id: string; type: string; items: { title?: string }[] }>("select id,type,items from questions where work_id=$1 and closed_at is null and (stage is null or stage=$2) and ($3::text is null or unit is null or unit=$3) order by asked_at,id", [g.work_id, g.stage, g.unit ?? null]),
+    sql<{ id: string; stage: string; docs: GateRow["docs"] }>("select distinct on (stage) id,stage,docs from gates where work_id=$1 and kind='stage' and outcome='approved' and stage<>$2 order by stage,opened_at desc,version desc", [g.work_id, g.stage]),
+  ]);
+  const order = (data.phases ?? []).flatMap((p) => p.stages.map((s) => s.slug)), at = order.indexOf(g.stage);
+  return {
+    questions: questions.map((x) => ({ id: x.id, title: x.items[0]?.title || x.type })),
+    gaps: stageGaps(data.trace ?? [], g.stage, g.unit ?? null),
+    approved: approved.filter((x) => at < 0 || order.indexOf(x.stage) < at).length,
+    changed: changedSince(approved, data.docs, order, g.stage),
+  };
+}
+
 const rank = (p: string) => (/\/reviews\//.test(p) ? 2 : /-questions\.md$/.test(p) ? 1 : 0);
 
 export async function gateDetail(user: User, id: string): Promise<GateDetail> {
@@ -105,6 +121,7 @@ export async function gateDetail(user: User, id: string): Promise<GateDetail> {
   const get = (r?: { path: string; sha: string }) => (r ? bodies.find((b) => b.path === r.path && b.sha === r.sha)?.body ?? null : null);
   const comments = await sql<{ id: string; path: string; sha: string; block: number; quote: string; user_name: string; user_id: string; body: string; created_at: Date; sent_at: Date | null }>(
     "select id,path,sha,block,quote,user_name,user_id,body,created_at,sent_at from doc_comments where gate_id=$1 and deleted_at is null and (path,sha) in (select x->>'path',x->>'sha' from jsonb_array_elements($2::jsonb) x) order by created_at", [id, JSON.stringify(g.docs)]);
+  const readiness = g.closed_at ? null : await readinessOf(g, w.data);
   const images = await imagePaths(g.project_id);
   const prefix = `aidlc/spaces/${w.space}/intents/${w.dir}/`;
   const imageMatch = (filePath: string) => {
@@ -113,7 +130,7 @@ export async function gateDetail(user: User, id: string): Promise<GateDetail> {
     return folders.includes(g.stage) && (!g.unit || folders.includes(g.unit));
   };
   return {
-    ...toItem(g, ds, user), digest: g.digest, owner: w.data.owner, myRoles: g.my_roles, context: g.context ?? null,
+    ...toItem(g, ds, user), digest: g.digest, owner: w.data.owner, myRoles: g.my_roles, context: g.context ?? null, readiness,
     // เอกสารหลักขึ้นก่อน คำถามและผลตรวจของ AI ไว้ท้าย
     docs: g.docs.toSorted((a, b) => rank(a.path) - rank(b.path)).map((d) => {
       const old = prev?.docs.find((x) => x.path === d.path);

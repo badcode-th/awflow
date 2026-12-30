@@ -8,13 +8,18 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, post } from "@/lib/api";
 import { fmtAt } from "@/lib/format";
+import { readinessLevel } from "@/lib/readiness";
+import { latestReviews } from "@/lib/review";
 import type { GateDetail } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
 export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: { gate: GateDetail; digest: string; version: number; outdated: boolean; onRefresh: () => void }) {
   const qc = useQueryClient();
   const [asking, setAsking] = useState(false), [note, setNote] = useState(""), [confirming, setConfirming] = useState(false), [password, setPassword] = useState("");
+  const [warning, setWarning] = useState(false);
   const fresh = g.comments.filter((c) => !c.sent);
+  // กดครั้งเดียวย้อนไม่ได้ จึงถามซ้ำเฉพาะตอนที่มีข้อที่ควรดู หรือมีความเห็นที่จะไม่ถูกส่ง
+  const unready = !!g.readiness && readinessLevel(g.readiness, latestReviews(g.docs)) !== "ready", risky = unready || fresh.length > 0;
   const settle = { onSettled: () => qc.invalidateQueries(), onError: (e: Error) => { toast.error(e.message); } };
   const decide = useMutation({ mutationFn: (kind: "approve" | "change") => post(`/gates/${g.id}/decide`, { kind, digest, note, comments: kind === "change" ? fresh.map((c) => c.id) : [], ...(password && { password }) }), ...settle,
     onError: (e: Error) => { if (e instanceof ApiError && e.code === "password") setConfirming(true); else toast.error(e.message); },
@@ -41,6 +46,10 @@ export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: {
     );
     if (d?.status === "held") return <Say title={d.kind === "approve" ? t("อนุมัติแล้ว รอเจ้าของเครื่อง", "Approved. Waiting for the machine owner") : t("ขอแก้ไขแล้ว รอเจ้าของเครื่อง", "Changes requested. Waiting for the machine owner")}>{t("เจ้าของเครื่อง", "Machine owner")}{" "}{g.machine}{" "}{t("ขอดูข้อความก่อนส่งให้ agent", "wants to see messages before the agent gets them")}<Next /></Say>;
     if (d?.status === "sent") return <Say title={t("ส่งเข้าแชตแล้ว รอ agent", "Sent to the chat. Waiting for the agent")}>{t("รอ AI-DLC บันทึกผล", "Waiting for AI-DLC to record it")}</Say>;
+    if (d?.status === "queued" && d.chatOpen && g.online) return (
+      <Say title={d.kind === "approve" ? t("อนุมัติแล้ว รอปิดแชต", "Approved. Waiting for the chat to close") : t("ขอแก้ไขแล้ว รอปิดแชต", "Changes requested. Waiting for the chat to close")}>{t("แชตของงานนี้ยังเปิดอยู่บนเครื่อง", "The chat for this work is still open on")}{" "}{g.machine}{" "}{t("เราเตือนเจ้าของเครื่องแล้ว ปิดแชตเมื่อไรจะส่งให้เอง", "The owner has been told. It is sent once the chat is closed")}
+        <BigButton variant="outline" className="mt-3 w-full" disabled={retry.isPending} onClick={() => retry.mutate()}>{t("ส่งเลยโดยไม่รอ", "Send now")}</BigButton><Next /></Say>
+    );
     if (d?.status === "queued") return g.online ? <Say title={d.kind === "approve" ? t("อนุมัติแล้ว กำลังส่ง", "Approved. Sending") : t("ส่งความเห็นแล้ว", "Comments sent")}>{t("เครื่อง", "Machine")}{" "}{g.machine}{" "}{t("จะรับไปทำต่อ", "will pick it up")}<Next /></Say>
       : <Say title={d.kind === "approve" ? t("อนุมัติแล้ว รอเครื่องออนไลน์", "Approved. Waiting for the machine") : t("ขอแก้ไขแล้ว รอเครื่องออนไลน์", "Changes requested. Waiting for the machine")}>{g.demo ? t("นี่คือข้อมูลตัวอย่าง จึงไม่มีเครื่องมารับ", "This is sample data, so no machine will pick it up") : t(`ติดต่อล่าสุด ${fmtAt(g.lastSeenAt)} เมื่อเปิดเครื่อง agent จะทำต่อเอง`, `Last seen ${fmtAt(g.lastSeenAt)}. The agent continues when the machine is on`)}<Next /></Say>;
     if (outdated) return <Say title={t("มีฉบับใหม่กว่าที่คุณอ่าน", "There is a newer version than the one you read")}>{t("อ่านส่วนที่เปลี่ยนก่อน แล้วจึงอนุมัติ", "Read what changed before you approve")}<BigButton className="mt-3 w-full" onClick={onRefresh}>{t("ดูฉบับใหม่", "Show new version")}</BigButton></Say>;
@@ -62,6 +71,15 @@ export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: {
         <BigButton type="button" variant="outline" onClick={() => { setConfirming(false); setPassword(""); }}>{t("กลับ", "Back")}</BigButton>
       </form>
     );
+    if (warning && g.mine) return (
+      <div className="grid gap-3">
+        <p className="font-medium">{t("อนุมัติเลยไหม กดแล้วย้อนกลับไม่ได้", "Approve now? This cannot be undone")}</p>
+        {unready && <p className="text-[15px] text-wait">{t("ยังมีข้อที่ควรดูก่อน อยู่เหนือเอกสาร", "There are points to check above the document")}</p>}
+        {fresh.length > 0 && <p className="text-[15px] text-wait">{t(`ความเห็น ${fresh.length} ข้อจะไม่ถูกส่งให้ agent`, `Comments the agent will not get: ${fresh.length}`)}</p>}
+        <BigButton className="bg-ok hover:bg-ok/90" disabled={decide.isPending} onClick={() => { setWarning(false); decide.mutate("approve"); }}>{t("ยืนยัน Approve", "Confirm approval")}</BigButton>
+        <BigButton variant="outline" onClick={() => setWarning(false)}>{t("กลับ", "Back")}</BigButton>
+      </div>
+    );
     const waiting = ` ${g.approvals.filter((a) => !a.by).map((a) => a.roles.join(t(" หรือ ", " or "))).join(t(" และ ", " and "))}`;
     return (
       <div className="grid gap-3">
@@ -70,7 +88,7 @@ export function ApprovalBox({ gate: g, digest, version, outdated, onRefresh }: {
         {g.mine && !g.online && !g.demo && <p className="text-[15px] text-wait">{t("เครื่องออฟไลน์อยู่ กดได้เลย agent จะทำต่อเมื่อเครื่องกลับมา", "The machine is offline. You can decide now and the agent continues when it is back")}</p>}
         {g.mine && fresh.length > 0 && <p className="text-[15px]">{t("มีความเห็นในเอกสาร", "The documents have")}{" "}{fresh.length}{" "}{t("ข้อ ถ้ากด Approve ความเห็นจะไม่ถูกส่งให้ agent", "comments. If you approve, the agent will not get them")}</p>}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-1">
-          {g.mine && <BigButton className="bg-ok hover:bg-ok/90" disabled={decide.isPending} onClick={() => decide.mutate("approve")}>Approve</BigButton>}
+          {g.mine && <BigButton className="bg-ok hover:bg-ok/90" disabled={decide.isPending} onClick={() => (risky ? setWarning(true) : decide.mutate("approve"))}>Approve</BigButton>}
           <BigButton variant="outline" disabled={decide.isPending} onClick={() => setAsking(true)}>{t("ขอแก้ไข", "Request changes")}</BigButton>
         </div>
       </div>

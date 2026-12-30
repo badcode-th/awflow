@@ -1,18 +1,19 @@
 "use client";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { AGENTS, AgentSetup, Steps, type Agent } from "@/components/agent-setup";
+import { AGENTS, AgentOpen, AgentSetup, Steps, type Agent } from "@/components/agent-setup";
 import { Choose, Head, PageHead, Panel } from "@/components/bits";
-import { Cmd, CONNECTOR } from "@/components/connector-help";
+import { AskAgent, Cmd, CONNECTOR } from "@/components/connector-help";
 import { useMe } from "@/components/first-run";
 import { Tabs, useTab, useUrl } from "@/components/paged";
 import { useProject } from "@/components/shell";
+import { askCheck, askStop, askSync, askUpdate, updateCommand } from "@/lib/agent-ask";
 import { api } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { effectiveRequirements, requirementsFor, sayRule, stageName } from "@/lib/stages";
 import type { ProjectItem } from "@/lib/types";
 
-const TABS = [["start", t("เริ่มที่นี่", "Start here")], ["approve", t("ผู้อนุมัติ", "Approvers")], ["machine", t("เจ้าของเครื่อง", "Machine owners")], ["project", t("ผู้ดูแลโปรเจกต์", "Project admins")], ["rules", t("ตั้งกฎ", "Rules")], ["system", t("ผู้ดูแลระบบ", "System admins")], ["fix", t("แก้ปัญหา", "Fix a problem")]] as const;
+const TABS = [["start", t("เริ่มที่นี่", "Start here")], ["approve", t("ผู้อนุมัติ", "Approvers")], ["machine", t("เจ้าของเครื่อง", "Machine owners")], ["project", t("ผู้ดูแลโปรเจกต์", "Project admins")], ["rules", t("ตั้งกฎ", "Rules")], ["system", t("ผู้ดูแลระบบ", "System admins")], ["commands", t("คำสั่ง", "Commands")], ["fix", t("แก้ปัญหา", "Fix a problem")]] as const;
 
 /** คู่มือแยกตามบทบาท เขียนจากสิ่งที่ระบบทำจริง แก้พฤติกรรมเมื่อไรให้แก้หน้านี้ด้วย */
 export default function Page() {
@@ -21,7 +22,7 @@ export default function Page() {
     <PageHead title={t("คู่มือ", "Guide")} />
     <Tabs label={t("บทบาท", "Role")} value={tab} onChange={setTab} tabs={TABS} />
     <div className="grid max-w-2xl min-w-0 gap-10">
-      {tab === "start" ? <Start /> : tab === "approve" ? <Approve /> : tab === "machine" ? <Machine /> : tab === "project" ? <Project /> : tab === "rules" ? <Rules /> : tab === "system" ? <System /> : <Fix />}
+      {tab === "start" ? <Start /> : tab === "approve" ? <Approve /> : tab === "machine" ? <Machine /> : tab === "project" ? <Project /> : tab === "rules" ? <Rules /> : tab === "system" ? <System /> : tab === "commands" ? <Commands /> : <Fix />}
     </div>
   </>;
 }
@@ -68,7 +69,7 @@ function Start() {
         [t("โปรเจกต์", "Projects"), t("เปิดงานแต่ละงานเพื่อดูเอกสาร วงรอบ Unit ข้อกำหนด และบันทึก แท็บ Unit กับข้อกำหนดขึ้นเมื่องานมีข้อมูลนั้น", "Open a piece of work for its documents, loop, Units, requirements and log. The Units and Requirements tabs appear once the work has them")],
         [t("เอกสาร", "Documents"), t("อ่านและค้นไฟล์ Markdown ทั้งหมดใน aidlc/ อ่านได้อย่างเดียว ต้นฉบับอยู่บนเครื่องของ dev", "Read and search every Markdown file in aidlc/. Read-only: the originals stay on the developer's machine")],
         [t("ประวัติการอนุมัติ", "Approval history"), t("ใครกดอะไร กับฉบับไหน และ agent รับแล้วหรือยัง ดาวน์โหลดเป็น CSV ได้", "Who decided what, on which version, and whether the agent received it. Can be downloaded as CSV")],
-        [t("รูปกระดิ่ง", "The bell"), t("เรื่องที่รอคุณและผลที่ส่งไม่ถึง agent", "Things waiting for you and results that did not reach the agent")],
+        [t("รูปกระดิ่ง", "The bell"), t("เรื่องใหม่ที่คุณยังไม่ได้อ่าน กด ดูทั้งหมด เพื่อค้นหา กรอง หรือดูเรื่องเก่า เรื่องที่อ่านแล้วเก็บไว้ 90 วัน", "New things you have not read. Press See all to search, filter or look at older ones. Read ones are kept for 90 days")],
         [t("เมนูชื่อของคุณ", "The menu under your name"), t("เปลี่ยนภาษา ออกจากระบบ และเปิดบัญชีของฉันเพื่อเปลี่ยนรหัสผ่านหรือเปิดยืนยันตัวตนสองชั้น", "Change language, sign out, or open My account to change your password or turn on two-step sign-in")],
       ]} />
     </Part>
@@ -80,6 +81,7 @@ function Approve() {
     <Part title={t("อนุมัติหรือขอแก้ไข", "Approve or request changes")}>
       <Steps>
         <li>{t("เปิด", "Open")} <Go to="/inbox">{t("รออนุมัติ", "Approvals")}</Go> {t("แท็บ รอคุณ แล้วเลือกเรื่อง", "and pick an item under You")}</li>
+        <li>{t("ดูด้านบนว่าพร้อมส่งต่อหรือยัง ถ้ามีเรื่องที่ควรดูก่อน กดลิงก์ไปดูได้ ส่วนนี้ช่วยเตือนเท่านั้น คุณยังเป็นคนตัดสินใจ", "See at the top whether it is ready to hand over. Links lead to anything worth a look first. It only advises, the decision is yours")}</li>
         <li>{t("อ่านเอกสารให้ครบทุกไฟล์ ถ้าเคยขอแก้ หน้านี้แสดงส่วนที่เปลี่ยนให้ก่อน", "Read every document. If changes were requested before, what changed is shown first")}</li>
         <li>{t("ถ้าอยากให้แก้เฉพาะจุด กดรูปความเห็นข้างย่อหน้า แล้วบันทึกความเห็น", "To comment on one spot, press the comment icon beside the paragraph and save")}</li>
         <li>{t("กด Approve ถ้าผ่าน หรือกด ขอแก้ไข แล้วเขียนว่าอยากให้แก้อะไร", "Press Approve if it is right, or Request changes and say what should change")}</li>
@@ -119,33 +121,46 @@ function Machine() {
   return <>
     <Choose className="max-w-xs" label={t("ใช้ agent ตัวไหน", "Which agent")} value={agent} options={[["claude", "Claude Code"], ["codex", "Codex"]]} onChange={(x) => setUrl({ agent: x === "claude" ? null : x })} />
     {agent === "codex" && <p className="text-wait">{t("ยังไม่เคยลองอนุมัติจากเว็บกับ Codex จริง", "Approving from the web has not been tried with a real Codex agent yet")}</p>}
-    <Part title={t("1. เตรียมเครื่อง", "1. Prepare the machine")}><AgentSetup agent={agent} /></Part>
+    <Part title={t("1. เปิด agent", "1. Open the agent")}><AgentOpen agent={agent} />
+      <details><summary className="w-fit cursor-pointer text-muted-foreground">{t("เตรียมเครื่องเองในเทอร์มินัล ไม่ให้ agent ทำ", "Prepare the machine in a terminal instead of the agent")}</summary><div className="grid gap-4 pt-4"><AgentSetup agent={agent} /></div></details></Part>
     <Part title={t("2. เชื่อมกับเว็บ", "2. Connect to the web")}>
       <Steps>
-        <li>{t("ขอคำสั่งเชื่อมเครื่องจากผู้ดูแลโปรเจกต์ ตอนที่คุณพร้อมรัน เพราะรหัสในคำสั่งใช้ได้ครั้งเดียวภายใน 10 นาที", "Ask a project admin for the connect command when you are ready to run it. Its code works once, for 10 minutes")}</li>
-        <li>{t("รันคำสั่งนั้นในโฟลเดอร์โปรเจกต์ที่มี aidlc/ แล้วเปิดเทอร์มินัลทิ้งไว้", "Run it in the project folder that has aidlc/, and keep the terminal open")}</li>
-        <li>{t("ครั้งต่อไปใช้คำสั่งนี้ในโฟลเดอร์เดิม ไม่ต้องใช้รหัส", "Next time, use this in the same folder. No code needed")}<Cmd text={`node ${CONNECTOR} start`} /></li>
+        <li>{t("ขอข้อความเชื่อมเครื่องจากผู้ดูแลโปรเจกต์ ตอนที่คุณพร้อมใช้ เพราะรหัสในข้อความใช้ได้ครั้งเดียวภายใน 10 นาที", "Ask a project admin for the connect message when you are ready to use it. Its code works once, for 10 minutes")}</li>
+        <li>{t("วางในแชตของ agent แล้วกดอนุญาตเมื่อถูกถาม agent ติดตั้งที่ขาดและเชื่อมให้จนจบ", "Paste it in the agent's chat and allow what it asks. The agent installs what is missing and connects the machine")}</li>
+        <li>{t("ทำครั้งเดียวพอ จากนี้ตัวเชื่อมทำงานเองทุกครั้งที่เข้าเครื่อง ไม่ต้องเปิดเทอร์มินัล", "Once is enough. The connector then runs by itself at every login, with no terminal open")}</li>
       </Steps>
     </Part>
     <Part title={t("3. เริ่มงาน", "3. Start work")}>
       <Steps>
         <li>{t(`เปิดเทอร์มินัลอีกหน้าต่างในโฟลเดอร์โปรเจกต์ เปิด ${a.name} แล้วพิมพ์`, `Open another terminal in the project folder, start ${a.name} and type`)}<Cmd text={`${a.start} "${t("สิ่งที่อยากทำ", "what you want built")}"`} /></li>
-        <li>{t("ถ้าผู้ดูแลเลือกขั้นไว้บนเว็บ ให้ดึงแผนล่าสุดลงโฟลเดอร์ก่อน", "If the admin chose stages on the web, put the latest plan in the folder first")}<Cmd text={`node ${CONNECTOR} plan`} />
+        <li>{t("ถ้าผู้ดูแลเลือกขั้นไว้บนเว็บ ให้ agent ดึงแผนล่าสุดก่อน", "If the admin chose stages on the web, have the agent get the latest plan first")}<AskAgent text={askSync()} label={t("ข้อความดึงของล่าสุด", "the message to get the latest")} command={`node ${CONNECTOR} plan`} />
           <span className="mt-3 block">{t("แล้วเริ่มงานด้วยคำสั่งนี้แทน", "Then start with this instead")}</span><Cmd text={`${a.start} --scope awflow "${t("สิ่งที่อยากทำ", "what you want built")}"`} /></li>
-        <li>{t("ก่อนให้ใครอนุมัติจากเว็บ ให้ปิดหน้าต่างแชตของงานนั้น เพราะหน้าต่างเดิมไม่เห็นข้อความที่เว็บส่งเข้าไป", "Before anyone approves from the web, close that chat window. An open window does not see what the web sends")}
+        <li>{agent === "claude" ? t("เมื่อมีผลจากเว็บรอส่ง เครื่องจะเตือน ให้ปิดหน้าต่างแชตของงานนั้น แล้วจะส่งให้เอง", "When an answer from the web is waiting, this computer tells you. Close that chat window and it is sent") : t("ก่อนให้ใครอนุมัติจากเว็บ ให้ปิดหน้าต่างแชตของงานนั้น เพราะหน้าต่างเดิมไม่เห็นข้อความที่เว็บส่งเข้าไป", "Before anyone approves from the web, close that chat window. An open window does not see what the web sends")}
           {agent === "claude" && <><span className="mt-3 block">{t("อยากกลับไปดูแชตหลัง agent ทำเสร็จ", "To return to the chat after the agent finishes")}</span><Cmd text="claude --resume" /></>}</li>
       </Steps>
+    </Part>
+    <Part title={t("Repo อ้างอิงให้ agent อ่าน", "Reference repos for the agent")}>
+      <Steps>
+        <li>{t("ผู้ดูแลโปรเจกต์เปิดโปรเจกต์ แท็บ Repo แล้วกด เพิ่ม repo ใช้กับ repo ที่ agent ควรอ่านแต่ไม่ได้แก้ เช่น API ที่เรียกใช้", "A project admin opens the project's Repo tab and presses Add repo. Use it for repos the agent should read but not change, such as an API you call")}</li>
+        <li>{t("ให้ agent ดึง แล้วเปิดแชตใหม่", "Have the agent get them, then open a new chat")}<AskAgent text={askSync()} label={t("ข้อความดึงของล่าสุด", "the message to get the latest")} command={`node ${CONNECTOR} context`} /></li>
+        {agent === "codex" && <li>{t("เพิ่มบรรทัดที่คำสั่งบอกลงใน AGENTS.md เพราะ Codex ไม่อ่านไฟล์กฎของ Claude Code เอง", "Add the line it prints to AGENTS.md, because Codex does not read Claude Code's rule files by itself")}</li>}
+      </Steps>
+      <List>
+        <li>{t("ไฟล์อยู่ใน .awflow/context/ ซึ่ง Git ของโปรเจกต์ไม่เก็บ และดึงมาเฉพาะฉบับล่าสุด ไม่มีประวัติ", "The files go in .awflow/context/, which the project's Git ignores. Only the latest version is fetched, without history")}</li>
+        <li>{t("ใช้สิทธิ์ Git ของเครื่องนี้ ถ้า git clone repo นั้นเองได้ คำสั่งนี้ก็ดึงได้ เว็บไม่เก็บรหัส", "It uses this machine's Git access. If you can git clone the repo yourself, this works too. The web stores no passwords")}</li>
+        <li>{t("agent ถูกบอกให้รันคำสั่งนี้เองก่อนเริ่มงานใหม่ ถ้าใครแก้ไฟล์ในนั้น คำสั่งจะไม่ดึงทับ", "The agent is told to run it before new work. If someone changed files there, it does not overwrite them")}</li>
+      </List>
     </Part>
     <Part title={t("Git ใช้ทำอะไร", "What Git is used for")}>
       <List>
         <li>{t("ตัวเชื่อมอ่าน commit จาก Git บนเครื่อง เพื่อแสดงว่า commit ไหนแตะไฟล์ของ Unit ไหน", "The connector reads commits from Git on the machine to show which ones touched each Unit's files")}</li>
         <li>{t("ส่งขึ้นเว็บเฉพาะรหัส ข้อความ ชื่อคนเขียน เวลา และชื่อไฟล์ ไม่ส่งโค้ด", "It sends only the hash, message, author, time and file names. No code")}</li>
-        <li>{t("awflow ไม่ commit, push, pull หรือ merge ให้ และยังไม่เชื่อมกับ GitLab", "awflow does not commit, push, pull or merge for you, and is not connected to GitLab yet")}</li>
+        <li>{t("awflow ไม่ commit, push, pull หรือ merge โค้ดของโปรเจกต์ให้ และยังไม่เชื่อมกับ GitLab", "awflow does not commit, push, pull or merge your project's code, and is not connected to GitLab yet")}</li>
         <li>{t("เปิดงานในโปรเจกต์แล้วกดชื่อเอกสารในแท็บเอกสาร อ่านได้ในหน้างานเลย และสลับไปไฟล์อื่นของงานจากรายการด้านซ้ายหรือปุ่มถัดไปท้ายหน้า", "Open a work in a project and choose a document in its Documents tab to read it right there. Move to its other files from the list on the left or with Next at the end of the page")}</li>
         <li>{t("แท็บ Repo ของโปรเจกต์บอกว่า repo เอกสารและ repo โค้ดอยู่ไหน มีกี่ repo ส่วนแท็บงานที่ push ของงานมีหนึ่งบรรทัดต่อ branch พร้อมลิงก์ MR หรือ PR และ commit ที่ยังไม่พบว่า merge อยู่บนสุด ใช้ได้ทั้ง GitHub และ GitLab ที่บริษัทติดตั้งเอง", "The project's Repo tab says where the documents and code live and how many repos there are. The work's Pushed work tab has one line per branch with its merge or pull request and commits, those not seen as merged first, on GitHub and self-hosted GitLab")}</li>
         <li>{t("ลิงก์ทำจากที่อยู่ remote ใน Git โดยตัดชื่อผู้ใช้ รหัสผ่าน และ token ออกบนเครื่องก่อนส่ง เว็บไม่ได้ถาม GitHub หรือ GitLab จึงไม่รู้ว่า MR ถูกปิดหรือมีความเห็นใหม่", "Links are made from the Git remote address. User names, passwords and tokens are removed on the machine before sending. The web does not ask GitHub or GitLab, so it cannot tell that a request was closed or has new comments")}</li>
         <li>{t("ชื่อใน Git ที่ AI-DLC บันทึกไว้ ถ้าตรงกับชื่อหรือชื่อผู้ใช้ในเว็บ คนนั้นนับเป็นเจ้าของงาน", "If the Git name AI-DLC recorded matches a name or username here, that person counts as an owner of the work")}</li>
-        <li>{t("ถ้าไม่อยากส่งข้อมูล commit ให้เปิดตัวเชื่อมแบบนี้", "To leave commits out, start the connector like this")}<Cmd text={`node ${CONNECTOR} start --no-commits`} /></li>
+        <li>{t("ถ้าไม่อยากส่งข้อมูล commit ให้เปิดตัวเชื่อมแบบนี้ ครั้งต่อไปจะจำไว้ให้", "To leave commits out, turn the connector on like this. It is remembered from then on")}<Cmd text={`node ${CONNECTOR} on --no-commits`} /></li>
       </List>
     </Part>
     <Part title={t("เลือกว่าใครส่งข้อความเข้า agent ของคุณได้", "Choose what reaches your agent")}>
@@ -284,23 +299,83 @@ function System() {
   </>;
 }
 
+/** รวมทุกคำสั่งไว้ที่เดียว ต้องตรงกับ HELP ใน packages/connector/src/cli.ts และ scripts ใน package.json */
+function Commands() {
+  const [url, setUrl] = useUrl(), agent: Agent = url.get("agent") === "codex" ? "codex" : "claude", a = AGENTS[agent], go = usePlaces();
+  const want = t("สิ่งที่อยากทำ", "what you want built"), user = t("ชื่อผู้ใช้", "USERNAME");
+  return <>
+    <Part title={t("บอก agent ให้ทำแทน", "Tell the agent to do it")}>
+      <p>{t("วางในแชตของ agent ที่เปิดอยู่ในโฟลเดอร์โปรเจกต์ แล้วกดอนุญาตเมื่อถูกถาม หลังเชื่อมเครื่องแล้ว พูดสั้นๆ เช่น ดึงของล่าสุดจากเว็บ ก็ได้", "Paste these in the agent's chat, open in the project folder, and allow what it asks. Once the machine is connected, a short sentence such as get the latest from awflow works too")}</p>
+      <Terms items={[
+        [t("เชื่อมเครื่องครั้งแรก", "Connect a machine the first time"), <>{t("ขอข้อความที่", "Get the message from")} <Access to={go.addMachine} /> {t("แล้วกด เพิ่มเครื่อง ทำครั้งเดียวต่อโปรเจกต์", "with Add machine. Once per project")}</>],
+        [t("ดึงขั้นตอนงาน repo อ้างอิง และแม่แบบล่าสุด", "Get the latest stages, reference repos and templates"), <Cmd key="sync" chat text={askSync()} />],
+        [t("อัปเดตตัวเชื่อม", "Update the connector"), <Cmd key="update" chat text={askUpdate(window.location.origin)} />],
+        [t("เช็กว่าทำงานอยู่ไหม", "Check that it works"), <Cmd key="check" chat text={askCheck()} />],
+        [t("หยุดตัวเชื่อม", "Stop the connector"), <>{t("ผลอนุมัติจากเว็บจะรอจนกว่าจะเปิดใหม่", "Approvals from the web wait until it is on again")}<Cmd chat text={askStop()} /></>],
+      ]} />
+    </Part>
+    <Part title={t("ตัวเชื่อม สำหรับคนที่อยากพิมพ์เอง", "Connector, for those who prefer to type")}>
+      <p>{t("รันในโฟลเดอร์โปรเจกต์", "Run these in the project folder")}</p>
+      <Terms items={[
+        [t("เชื่อมเครื่องครั้งแรก", "Connect a machine the first time"), <>{t("คำสั่งมีรหัสใช้ครั้งเดียว ขอได้ที่", "The command has a one-time code. Get it from")} <Access to={go.addMachine} /> {t("แล้วกด เพิ่มเครื่อง", "with Add machine")}</>],
+        [t("ให้ทำงานเบื้องหลัง", "Run it in the background"), <>{t("เปิดเองทุกครั้งที่เข้าเครื่อง หยุดด้วย off และดูสถานะด้วย status", "Starts by itself at every login. Stop it with off and see how it is doing with status")}<Cmd text={`node ${CONNECTOR} on`} /></>],
+        [t("ดึงทุกอย่างจากเว็บในครั้งเดียว", "Get everything from the web in one go"), <Cmd key="all" text={`node ${CONNECTOR} sync`} />],
+        [t("เปิดในเทอร์มินัลแทนเบื้องหลัง", "Run it in a terminal instead of the background"), <>{t("เปิดเทอร์มินัลทิ้งไว้ระหว่างทำงาน กด Ctrl+C เพื่อหยุด", "Keep the terminal open while you work. Press Ctrl+C to stop")}<Cmd text={`node ${CONNECTOR} start`} /></>],
+        [t("นำขั้นที่เลือกบนเว็บลงโปรเจกต์", "Put the stages chosen on the web into the project"), <Cmd key="plan" text={`node ${CONNECTOR} plan`} />],
+        [t("ดึง repo อ้างอิงมาให้ agent อ่าน", "Get the reference repos for the agent"), <Cmd key="context" text={`node ${CONNECTOR} context`} />],
+        [t("ดึงแม่แบบเอกสารของทีม", "Get the team's document templates"), <>{t("ไฟล์อยู่ใน awflow-templates/ เติม --replace เพื่อทับไฟล์ที่ต่างกัน หรือ --out ตามด้วยชื่อโฟลเดอร์เพื่อเก็บที่อื่น", "Files go in awflow-templates/. Add --replace to overwrite files that differ, or --out and a folder name to put them elsewhere")}<Cmd text={`node ${CONNECTOR} templates`} /></>],
+        [t("อัปเดตตัวเชื่อม", "Update the connector"), <>{t("ไม่ต้องจับคู่ใหม่ ถ้าเปิดตัวเดิมไว้ในเทอร์มินัล ให้หยุดก่อน", "No new pairing needed. If the old one is open in a terminal, stop it first")}<Cmd text={updateCommand(window.location.origin)} /></>],
+        [t("ดูคำสั่งทั้งหมดในเทอร์มินัล", "List the commands in the terminal"), <Cmd key="help" text={`node ${CONNECTOR}`} />],
+      ]} />
+    </Part>
+    <Part title={t("ตัวเลือกที่เติมท้าย on หรือ start", "Options to add after on or start")}>
+      <Terms items={[
+        ["--no-commits", t("ไม่ส่งข้อมูล commit ของ Git ขึ้นเว็บ", "Do not send Git commit information")],
+        ["--interval 10", t("ตรวจทุก 10 วินาที ปกติทุก 3 วินาที", "Check every 10 seconds. The usual is 3")],
+        ['--claude-args="--permission-mode acceptEdits --model sonnet"', t("ตัวเลือกที่ส่งให้ Claude Code ค่าที่ใส่แทนค่าเดิมทั้งหมด จึงต้องใส่ --permission-mode acceptEdits ไว้ด้วยถ้ายังอยากใช้", "Options passed to Claude Code. They replace the default, so keep --permission-mode acceptEdits if you still want it")],
+        ['--codex-args="--sandbox workspace-write"', t("ตัวเลือกที่ส่งให้ Codex แทนค่าเดิมทั้งหมดเหมือนกัน", "Options passed to Codex. They replace the default too")],
+        ["--dir /path/to/project", t("ใช้เมื่อไม่ได้อยู่ในโฟลเดอร์โปรเจกต์ เติมได้ทุกคำสั่งของตัวเชื่อม", "For when you are not in the project folder. Works with every connector command")],
+      ]} />
+    </Part>
+    <Part title={t("เริ่มงานและคุยกับ agent", "Start work and talk to the agent")}>
+      <Choose className="max-w-xs" label={t("ใช้ agent ตัวไหน", "Which agent")} value={agent} options={[["claude", "Claude Code"], ["codex", "Codex"]]} onChange={(x) => setUrl({ agent: x === "claude" ? null : x })} />
+      <Terms items={[
+        [t("เริ่มงานใหม่ พิมพ์ในแชต", "Start new work, typed in the chat"), <Cmd key="new" text={`${a.start} "${want}"`} />],
+        [t("เริ่มงานด้วยขั้นที่เลือกบนเว็บ พิมพ์ในแชต", "Start with the stages chosen on the web, typed in the chat"), <>{t("ให้ agent ดึงของล่าสุดก่อน", "Have the agent get the latest first")}<Cmd text={`${a.start} --scope awflow "${want}"`} /></>],
+        ...(agent === "claude" ? [[t("กลับไปแชตเดิม รันในเทอร์มินัล", "Return to an earlier chat, run in the terminal"), <Cmd key="resume" text="claude --resume" />] as const] : []),
+        [t("ใส่ AI-DLC ลงโปรเจกต์และตรวจว่าพร้อม รันในเทอร์มินัล", "Set up AI-DLC in the project and check it, run in the terminal"), <Cmd key="config" text={`aidlc config --harness ${agent} && aidlc doctor`} />],
+      ]} />
+    </Part>
+    <Part title={t("เซิร์ฟเวอร์ รันในโฟลเดอร์ awflow", "Server, run in the awflow folder")}>
+      <Terms items={[
+        [t("เปิดเว็บบนเครื่องตัวเอง", "Run the web app on your own machine"), <><Cmd text="npm install" /><Cmd text="npm run dev" /></>],
+        [t("เปิดด้วย Docker หรืออัปเดตหลังดึงโค้ดใหม่", "Run with Docker, or update after getting new code"), <Cmd key="docker" text="docker compose up -d --build" />],
+        [t("สำรองข้อมูล เมื่อใช้ Docker", "Back up, with Docker"), <Cmd key="dump" text="docker compose exec -T db pg_dump -U awflow -Fc awflow > awflow.dump" />],
+        [t("สำรองข้อมูล เมื่อใช้ฐานข้อมูลในตัว", "Back up, with the built-in database"), <>{t("หยุดเว็บก่อน วิธีกู้คืนอยู่ใน README", "Stop the web app first. The README explains how to restore")}<Cmd text="tar -czf awflow-data.tgz -C .data db" /></>],
+        [t("กู้บัญชีผู้ดูแล เมื่อใช้ Docker", "Recover an admin account, with Docker"), <>{t("ออกรหัสผ่านชั่วคราวและปิดยืนยันตัวตนสองชั้นของบัญชีนั้น", "Gives a temporary password and turns off two-step sign-in for that account")}<Cmd text={`docker compose exec web node recover-admin.mjs ${user}`} /></>],
+        [t("กู้บัญชีผู้ดูแล เมื่อใช้ฐานข้อมูลในตัว", "Recover an admin account, with the built-in database"), <>{t("หยุดเว็บก่อน ถ้าเข้าไม่ได้เพราะจำกัดเครือข่าย เติม --clear-networks", "Stop the web app first. If network limits lock you out, add --clear-networks")}<Cmd text={`npm run recover-admin -- ${user} --web-is-stopped`} /></>],
+      ]} />
+    </Part>
+  </>;
+}
+
 function Fix() {
   const go = usePlaces();
   return <Part title={t("อาการและวิธีแก้", "Problems and what to do")}>
     <Terms items={[
       [t("ไม่เห็นโปรเจกต์เลย", "You see no projects"), t("ขอให้ผู้ดูแลโปรเจกต์เพิ่มชื่อคุณ", "Ask a project admin to add you")],
       [t("ไม่มีปุ่ม Approve", "There is no Approve button"), t("บทบาทของคุณไม่ได้ดูแลขั้นนั้น เป็นงานของคุณเอง หรือคุณกดไปแล้ว ข้อความในกล่องอนุมัติบอกว่าเป็นข้อไหน", "Your role does not cover the stage, it is your own work, or you already decided. The approval box says which")],
-      [t("กดแล้ว agent ไม่ทำต่อ", "You decided but the agent does not continue"), <>{t("ดูข้อความในกล่องอนุมัติ ถ้ารอเครื่อง ให้เจ้าของเครื่องเปิดตัวเชื่อม ถ้าส่งไม่สำเร็จ กด ส่งอีกครั้ง ผู้ดูแลดูรวมได้ที่", "Read the approval box. If it waits for the machine, the owner starts the connector. If sending failed, press Send again. Admins see them all in")} <Go to={go.status}>{t("สถานะระบบ", "System status")}</Go></>],
+      [t("กดแล้ว agent ไม่ทำต่อ", "You decided but the agent does not continue"), <>{t("ดูข้อความในกล่องอนุมัติ ถ้ารอเครื่อง ให้ดูหัวข้อ เครื่องขึ้นออฟไลน์ ด้านล่าง ถ้าส่งไม่สำเร็จ กด ส่งอีกครั้ง ผู้ดูแลดูรวมได้ที่", "Read the approval box. If it waits for the machine, see The machine is offline below. If sending failed, press Send again. Admins see them all in")} <Go to={go.status}>{t("สถานะระบบ", "System status")}</Go></>],
       [t("AI-DLC ยังไม่บันทึกผล", "AI-DLC has not recorded the result"), t("เปิดแชตดูว่า agent ถามอะไรต่อไหม ตรวจก่อนกดส่งอีกครั้ง จะได้ไม่ส่งซ้ำ", "Open the chat and see if the agent asked something else. Check before sending again so it is not sent twice")],
       [t("งานหยุดกลางทางหลังส่งเข้าแชต", "Work stops halfway after it is sent to the chat"), t("เปิด agent ในโฟลเดอร์นั้นด้วยตัวเองหนึ่งครั้งแล้วยอมรับ trust แท็บ บันทึก ของงานบอกคำสั่งที่เครื่องไม่อนุญาต", "Open the agent in that folder yourself once and accept the trust prompt. The work's Log tab lists commands the machine did not allow")],
-      [t("เครื่องขึ้นออฟไลน์", "The machine is offline"), <>{t("เครื่องไม่ได้ติดต่อเว็บเกิน 1 นาที รันในโฟลเดอร์โปรเจกต์", "It has not contacted the web for over a minute. Run this in the project folder")}<Cmd text={`node ${CONNECTOR} start`} /></>],
+      [t("เครื่องขึ้นออฟไลน์", "The machine is offline"), <>{t("เครื่องไม่ได้ติดต่อเว็บเกิน 1 นาที ดูก่อนว่าเครื่องเปิดอยู่ ไม่ได้หลับ และต่อเน็ตได้ ถ้ายังไม่หาย ให้เจ้าของเครื่องบอก agent", "It has not contacted the web for over a minute. See that the machine is on, awake and online. If that is not it, the machine owner tells the agent")}<AskAgent text={askCheck()} label={t("ข้อความเช็กตัวเชื่อม", "the check message")} command={`node ${CONNECTOR} on`} /></>],
       [t("ไม่พบโฟลเดอร์ aidlc/", "No aidlc/ folder"), t("คุณอยู่ผิดโฟลเดอร์ หรือยังไม่ได้ใส่ AI-DLC ลงโปรเจกต์ ดูคู่มือเจ้าของเครื่อง ข้อ 1", "You are in the wrong folder, or AI-DLC is not set up in the project. See step 1 of the machine owner guide")],
-      [t("รหัสจับคู่ไม่ถูกต้องหรือหมดอายุแล้ว", "The pairing code is wrong or has expired"), t("ขอคำสั่งใหม่จากผู้ดูแลโปรเจกต์", "Ask a project admin for a new command")],
-      [t("เครื่องนี้ถูกยกเลิกสิทธิ์", "This machine was disconnected"), t("ผู้ดูแลต้องเพิ่มเครื่องใหม่ แล้วคุณรันคำสั่งที่ได้", "An admin adds the machine again and you run the new command")],
-      [t("ตัวเชื่อมรุ่นเก่า", "Old connector"), <>{t("ยังใช้ได้แต่ไม่ได้ของใหม่ ปิดตัวเดิมแล้วรันในโฟลเดอร์โปรเจกต์ ไม่ต้องจับคู่ใหม่", "It still works but lacks new features. Stop it, then run this in the project folder. No new pairing needed")}<Cmd text={`curl -fsSL ${window.location.origin}/connector.mjs -o ${CONNECTOR} && node ${CONNECTOR} start`} /></>],
+      [t("รหัสจับคู่ไม่ถูกต้องหรือหมดอายุแล้ว", "The pairing code is wrong or has expired"), t("ขอข้อความใหม่จากผู้ดูแลโปรเจกต์", "Ask a project admin for a new message")],
+      [t("เครื่องนี้ถูกยกเลิกสิทธิ์", "This machine was disconnected"), t("ผู้ดูแลต้องเพิ่มเครื่องใหม่ แล้วคุณวางข้อความที่ได้ในแชตของ agent", "An admin adds the machine again and you paste the new message in the agent's chat")],
+      [t("ตัวเชื่อมรุ่นเก่า", "Old connector"), <>{t("ยังใช้ได้แต่ไม่ได้ของใหม่ ถ้าเปิดตัวเดิมไว้ในเทอร์มินัล กด Ctrl+C ที่หน้าต่างนั้นก่อน ไม่ต้องจับคู่ใหม่", "It still works but lacks new features. If the old one is open in a terminal, press Ctrl+C there first. No new pairing needed")}<AskAgent text={askUpdate(window.location.origin)} label={t("ข้อความอัปเดต", "the update message")} command={updateCommand(window.location.origin)} /></>],
       [t("ไม่เห็น MR หรือ PR ของงาน", "The work shows no merge or pull request"), t("เครื่องรู้เลข MR หรือ PR เมื่อ agent เปิดจากแชต เมื่อ GitLab ตอบลิงก์กลับมาตอน push หรือหลัง merge แล้ว fetch ลงเครื่อง ถ้าเปิดบนหน้าเว็บของ GitLab เอง ให้กดค้นหา MR ในแท็บงานที่ push ส่วน MR ที่ถูกปิดหรือมีความเห็นใหม่ เครื่องไม่รู้ ต้องเปิดลิงก์ดู", "The machine learns the number when the agent opens it from the chat, when GitLab returns its link on a push, or after it is merged and fetched. If someone opened it on the GitLab site, use Find MR in Pushed work. Closed requests and new comments are not known here, so open the link to check")],
       [t("ไม่เห็น commit ของงาน", "The work shows no commits"), t("โฟลเดอร์ไม่ได้ใช้ Git ยังไม่มี commit ที่แตะไฟล์ของ Unit หรือเปิดตัวเชื่อมด้วย --no-commits", "The folder does not use Git, no commit has touched the Unit's files yet, or the connector was started with --no-commits")],
-      [t("ปิดขั้นบนเว็บแล้ว แต่งานยังทำขั้นนั้น", "A stage is off on the web but work still does it"), t("งานนั้นเริ่มก่อนเปลี่ยน ยังไม่ได้รันคำสั่ง plan หรือไม่ได้เริ่มด้วย --scope awflow", "The work started before the change, the plan command was not run, or it was not started with --scope awflow")],
+      [t("ปิดขั้นบนเว็บแล้ว แต่งานยังทำขั้นนั้น", "A stage is off on the web but work still does it"), t("งานนั้นเริ่มก่อนเปลี่ยน ยังไม่ได้ดึงแผนล่าสุดลงเครื่อง หรือไม่ได้เริ่มด้วย --scope awflow", "The work started before the change, the latest plan was not put on the machine, or it was not started with --scope awflow")],
     ]} />
   </Part>;
 }

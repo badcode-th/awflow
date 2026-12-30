@@ -5,10 +5,10 @@ import { hashPassword, type User } from "@/server/auth";
 import { createDelegation } from "@/server/delegations";
 import { sql, json } from "@/server/db";
 import { changeMachineAccepts, releaseHeld } from "@/server/machines";
-import { decide, ingest, jobsFor } from "@/server/core";
+import { decide, ingest, jobsFor, reportDelivery } from "@/server/core";
 import { isPrivateAddress, sendWebhookJobs, validateWebhookUrl } from "@/server/webhooks";
 import { notices } from "@/server/notifications";
-import { gateItems, projectAdmin } from "@/server/views";
+import { gateDetail, gateItems, projectAdmin } from "@/server/views";
 import { createHash, createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -52,6 +52,22 @@ test("machine owner controls holds and a system admin cannot change it", async (
   expect(held.status).toBe("held");
   await releaseHeld(held.id, user("owner"), true);
   expect(await jobsFor("m")).toHaveLength(1);
+});
+
+test("an open chat holds the answer until someone says send now", async () => {
+  await ingest("p", "m", [snapshot()]);
+  const gate = (await gateItems(user("a")))[0];
+  await decide(gate.id, user("a"), { kind: "approve", digest: "d", note: null });
+  await decide(gate.id, user("b"), { kind: "approve", digest: "d", note: null });
+  const [job] = await jobsFor("m");
+  expect(job.force).toBe(false);
+  await reportDelivery("m", job.id, { status: "waiting" });
+  expect((await gateDetail(user("a"), gate.id)).delivery).toMatchObject({ status: "queued", chatOpen: true });
+  jar.set("awflow_session", "a");
+  const res = await retryDelivery(new Request("http://localhost", { method: "POST" }), { params: Promise.resolve({ id: job.id }) });
+  expect(res.status).toBeLessThan(300);
+  expect((await jobsFor("m"))[0].force).toBe(true);
+  expect((await gateDetail(user("a"), gate.id)).delivery).toMatchObject({ chatOpen: false });
 });
 
 test("delegation is direct, expires, and does not let an owner approve through a friend", async () => {

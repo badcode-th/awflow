@@ -169,6 +169,8 @@ export interface DeliveryJob {
   gateKey: string;
   digest: string;
   message: string;
+  /** คนบนเว็บให้ส่งเลย แม้แชตยังเปิดอยู่ */
+  force?: boolean;
 }
 export interface ConnectorEvent {
   space: string;
@@ -222,6 +224,8 @@ export interface SyncResponse {
 }
 export type DeliveryReport =
   | { status: "sent" }
+  /** แชตยังเปิดอยู่ ยังไม่ส่ง */
+  | { status: "waiting" }
   | { status: "finished" }
   | { status: "failed"; error: string }
   | { status: "stale"; error: string };

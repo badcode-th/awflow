@@ -3,7 +3,8 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BigButton, Head, Line, Panel, Pill } from "@/components/bits";
-import { Cmd, CONNECTOR } from "@/components/connector-help";
+import { AskAgent, Cmd, CONNECTOR } from "@/components/connector-help";
+import { askSync } from "@/lib/agent-ask";
 import { api } from "@/lib/api";
 import { fmtAt } from "@/lib/format";
 import { PHASES, SHORT_PLAN, starved, stageName, type StageInfo } from "@/lib/stages";
@@ -38,7 +39,7 @@ export function StagePlan({ p }: { p: ProjectAdmin }) {
     </Panel>
     {saved && <Panel><Head title={t("นำแผนไปใช้", "Put the plan to use")} sub={t(`บันทึกล่าสุด ${fmtAt(p.plan.at)} โดย ${p.plan.by}`, `Last saved ${fmtAt(p.plan.at)} by ${p.plan.by}`)} />
       {p.demo ? <p className="py-2 text-muted-foreground">{t("โปรเจกต์ตัวอย่างไม่ใช้เครื่องจริง", "The sample project does not use real machines")}</p> : <>
-        <ol className="grid min-w-0 list-decimal gap-3 py-3 pl-5"><li>{t("รันในโฟลเดอร์โปรเจกต์ทุกครั้งที่แก้ขั้น แล้ว commit ให้ทีม", "Run this in the project folder after every change, then commit it for the team")}<Cmd text={`node ${CONNECTOR} plan`} /></li>
+        <ol className="grid min-w-0 list-decimal gap-3 py-3 pl-5"><li>{t("ให้ agent ดึงแผนทุกครั้งที่แก้ขั้น แล้ว commit ให้ทีม", "Have the agent get the plan after every change, then commit it for the team")}<AskAgent text={askSync()} label={t("ข้อความดึงของล่าสุด", "the message to get the latest")} command={`node ${CONNECTOR} plan`} /></li>
           <li>{t("เริ่มงานใหม่ในแชตด้วยคำสั่งนี้ ถ้าไม่ใส่ --scope awflow งานจะไม่ใช้แผนนี้", "Start new work in the chat with this. Without --scope awflow the work will not use this plan")}<Cmd text={t('/aidlc --scope awflow "สิ่งที่อยากทำ"', '/aidlc --scope awflow "what you want"')} /></li></ol>
         {p.plan.machines.map((m) => <Line key={m.id} main={m.name}><Pill text={m.current ? t("ใช้แผนล่าสุด", "Up to date") : t("ยังไม่ใช้แผนล่าสุด", "Not up to date")} tone={m.current ? "ok" : "wait"} /></Line>)}</>}
     </Panel>}

@@ -12,6 +12,9 @@ export interface Deps {
   sync(req: SyncRequest): Promise<SyncResponse>;
   report(id: string, r: DeliveryReport): Promise<void>;
   busy(session: string): Promise<boolean>;
+  /** หน้าต่างแชตยังเปิดอยู่ไหม */
+  open?(session: string): Promise<boolean>;
+  notice?(text: string): void;
   send(session: string, message: string): Promise<AgentResult>;
   log(s: string): void;
   turns?: TurnStore;
@@ -24,6 +27,7 @@ export class Runner {
   /** งานละหนึ่งเทิร์นเท่านั้น และคำสั่งเดียวกันไม่ส่งสองครั้ง */
   private running = new Map<string, Promise<void>>();
   private sent = new Set<string>();
+  private waiting = new Set<string>();
   private wikiCache: WikiCache = new Map();
   private wikiManifest = "";
   private wikiNeed = new Set<string>();
@@ -44,6 +48,7 @@ export class Runner {
       this.running.set(key, p);
     }
   }
+  get busy() { return this.running.size > 0; }
   async idle() { await Promise.all(this.running.values()); }
 
   private async push(): Promise<{ scan: Scan; jobs: DeliveryJob[] }> {
@@ -93,9 +98,23 @@ export class Runner {
     return this.deliverToChat(job, gateSession, key, job.kind === "approve" ? "ส่งผลอนุมัติเข้าแชตแล้ว" : "ส่งคำขอแก้ไขเข้าแชตแล้ว");
   }
 
+  /** บอกเว็บและคนบนเครื่องครั้งเดียว คืน false เมื่อเว็บรุ่นเก่าไม่รู้จักสถานะนี้ ซึ่งจะไม่มีปุ่มให้ส่งเลย จึงต้องส่งตามเดิม */
+  private async wait(job: DeliveryJob, key: string): Promise<boolean> {
+    if (this.waiting.has(job.id)) return true;
+    try { await this.d.report(job.id, { status: "waiting" }); }
+    catch (e) { if ((e as { status?: number }).status === 400) return false; throw e; }
+    this.waiting.add(job.id);
+    this.d.log(say(`${key}: แชตยังเปิดอยู่ รอปิดก่อนจึงส่ง`, `${key}: the chat is still open, sending after it is closed`));
+    this.d.notice?.(say(`มีผลจากเว็บรอส่ง ${key} ปิดแชตของงานนี้แล้วจะส่งให้เอง จากนั้นเปิดกลับด้วย claude --resume`, `An answer from the web is waiting for ${key}. Close that chat and it is sent. Then reopen it with claude --resume`));
+    return true;
+  }
+
   private async deliverToChat(job: DeliveryJob, session: string, key: string, startedText: string) {
     if (this.sent.has(job.id)) return;
     if (await this.d.busy(session)) return this.d.log(say(`${key}: แชตกำลังทำงานอยู่ จะลองใหม่`, `${key}: the chat is busy, trying again`));
+    // หน้าต่างที่เปิดอยู่ไม่เห็นข้อความที่ส่งจากที่อื่น จึงรอให้ปิดก่อน เว้นแต่คนบนเว็บกดให้ส่งเลย
+    if (!job.force && await this.d.open?.(session) && await this.wait(job, key)) return;
+    this.waiting.delete(job.id);
 
     const event = (kind: ConnectorEvent["kind"], text: string) =>
       this.events.push({ space: job.space, dir: job.dir, stage: job.stage, kind, text: redact(text), at: new Date().toISOString() });

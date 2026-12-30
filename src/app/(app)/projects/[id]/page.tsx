@@ -3,6 +3,7 @@ import { use } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { DemoTag, Empty, LinkButton, Load, PageHead } from "@/components/bits";
 import { Paged, Tabs, UrlFind, useTab, useUrl } from "@/components/paged";
+import { ContextRepos } from "@/components/context-repos";
 import { RepoList } from "@/components/repos";
 import { WorkRows } from "@/components/work-rows";
 import { api } from "@/lib/api";
@@ -25,7 +26,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
       return <>
         <PageHead back={{ href: "/projects", label: t("โปรเจกต์", "Projects") }} title={<>{p.name} {p.demo && <DemoTag />}</>} action={<div className="flex flex-wrap gap-2"><LinkButton variant="outline" href={`/docs/${id}`}>{t("เอกสาร", "Documents")}</LinkButton>{p.isAdmin && <LinkButton variant="outline" href={`/settings/${id}`}>{t("สิทธิ์และเครื่อง", "Access and machines")}</LinkButton>}</div>} />
         <Tabs label={t("สถานะงาน", "Work status")} value={tab} onChange={setTab} tabs={[["open", t("ยังไม่เสร็จ", "Unfinished"), open.length], ["done", t("เสร็จแล้ว", "Finished"), ended.length], ["repos", "Repo", p.repos?.length ?? 0]]} />
-        {tab === "repos" ? <RepoList repos={p.repos} /> : <><UrlFind key={tab} label={t("ค้นหางานหรือเจ้าของงาน", "Search work or owner")} />
+        {tab === "repos" ? <><RepoList repos={p.repos} /><ContextRepos projectId={id} canEdit={p.isAdmin} /></> : <><UrlFind key={tab} label={t("ค้นหางานหรือเจ้าของงาน", "Search work or owner")} />
         {!xs.length ? <Empty title={find ? t("ไม่พบรายการที่ค้นหา", "Nothing found") : tab === "open" ? t("ไม่มีงานที่ค้างอยู่", "No unfinished work") : t("ยังไม่มีงานที่เสร็จ", "No finished work yet")} /> : <Paged items={xs} param="page">{(rows) => <WorkRows works={rows} />}</Paged>}</>}
       </>;
     }}</Load>

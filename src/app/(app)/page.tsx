@@ -2,39 +2,47 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Bar as Column, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { Bar, DemoTag, Empty, Load, PageHead, Panel, Pill, TableBox, Two } from "@/components/bits";
+import { Bar, DemoTag, Empty, Load, PageHead, Panel, Pill, ROW, TableBox, Two } from "@/components/bits";
 import { FirstRun } from "@/components/first-run";
 import { GateList } from "@/components/gate-list";
+import { QuestionList } from "@/components/question-list";
 import { useProject } from "@/components/shell";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { fmtDate, hours, waited } from "@/lib/format";
+import { toAnswer } from "@/lib/questions";
 import { stageName } from "@/lib/stages";
 import { workLabel } from "@/lib/status";
-import type { Overview, ProjectItem } from "@/lib/types";
+import type { Overview, ProjectItem, QuestionItem } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
 const config = { approve: { label: t("อนุมัติ", "Approved"), color: "var(--chart-1)" }, change: { label: t("ขอแก้ไข", "Changes requested"), color: "var(--chart-2)" } };
 
 export default function Page() {
-  const { project } = useProject();
+  const { project, keep } = useProject();
+  const asked = useQuery({ queryKey: ["questions"], queryFn: () => api<QuestionItem[]>("/questions") });
   const q = useQuery({ queryKey: ["overview", project], queryFn: () => api<Overview>(`/overview${project ? `?project=${project}` : ""}`) });
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
   if (projects.data && !projects.data.length) return <FirstRun />;
   return (
-    <Load q={q}>{(d) => {
+    <Load q={asked}>{(allAsked) => <Load q={q}>{(d) => {
       const mine = d.gates.filter((g) => g.mine), others = d.gates.filter((g) => !g.mine && !g.delivery).length;
+      const asks = keep(allAsked).filter(toAnswer), waiting = mine.length + asks.length;
       const total = (k: "approve" | "change") => d.chart.reduce((n, x) => n + x[k], 0);
       const reviewed = total("approve") + total("change");
       return (
         <>
-          <PageHead title={mine.length ? t(`มี ${mine.length} เรื่องรอคุณอนุมัติ`, `${mine.length} waiting for your approval`) : t("ไม่มีเรื่องรอคุณ", "Nothing is waiting for you")} sub={others > 0 && <Link href="/inbox" className="text-muted-foreground underline underline-offset-3">{t("รอคนอื่นอีก", "Waiting for others:")}{" "}{others}{" "}{t("เรื่อง", "items")}</Link>} />
-          {mine.length > 0 && <div><GateList items={mine.slice(0, 5)} />{mine.length > 5 && <More href="/inbox">{t(`ดูทั้งหมด ${mine.length} เรื่อง`, `See all ${mine.length}`)}</More>}</div>}
+          <PageHead title={waiting ? t(`มี ${waiting} เรื่องรอคุณ`, `${waiting} waiting for you`) : t("ไม่มีเรื่องรอคุณ", "Nothing is waiting for you")} sub={others > 0 && <Link href="/inbox" className="text-muted-foreground underline underline-offset-3">{t("รอคนอื่นอีก", "Waiting for others:")}{" "}{others}{" "}{t("เรื่อง", "items")}</Link>} />
+          {waiting > 0 && <div>
+            {mine.length > 0 && <GateList items={mine.slice(0, 5)} />}
+            {asks.length > 0 && <QuestionList items={asks.slice(0, 5)} />}
+            {(mine.length > 5 || asks.length > 5) && <More href="/inbox">{t(`ดูทั้งหมด ${waiting} เรื่อง`, `See all ${waiting}`)}</More>}
+          </div>}
           <Panel>
             <h2 className="mb-1 text-lg font-semibold">{t("งานที่ยังไม่เสร็จ", "Unfinished work")}</h2>
             {d.works.length ? <ul className="divide-y border-y">{d.works.slice(0, 8).map((w) => (
-              <li key={w.id} className="relative grid items-center gap-x-6 gap-y-1 py-3 hover:bg-muted md:grid-cols-[2fr_1fr_1.2fr]">
+              <li key={w.id} className={ROW}>
                 <Two top={<><Link href={`/works/${w.id}`} className="after:absolute after:inset-0">{w.label}</Link> {w.demo && <DemoTag />}</>} sub={w.stage ? t(`กำลังอยู่ขั้น ${stageName(w.stage)}`, `Now at ${stageName(w.stage)}`) : w.project} />
                 <Bar done={w.completed} total={w.planned} />
                 <div><Pill {...workLabel(w)} /></div>
@@ -62,7 +70,7 @@ export default function Page() {
           </Panel>}
         </>
       );
-    }}</Load>
+    }}</Load>}</Load>
   );
 }
 const More = (p: { href: string; children: React.ReactNode }) => <Link href={p.href} className="inline-flex min-h-11 items-center underline underline-offset-3">{p.children}</Link>;

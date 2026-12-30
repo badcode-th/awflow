@@ -17,7 +17,7 @@ type QuestionRow = {
   items: SnapshotQuestionItem[]; version: number; asked_at: Date; closed_at: Date | null; outcome: string | null;
   data: WorkSnapshot; work: string; my_roles: string[]; owner_ids: string[]; machine: string | null;
   online: boolean; last_seen_at: Date | null;
-  answer: { id: string; serial: number; name: string; at: Date; status: "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null } | null;
+  answer: { id: string; serial: number; name: string; at: Date; status: "queued" | "sent" | "confirmed" | "failed" | "stale"; error: string | null; chat_open: boolean; send_now: boolean } | null;
 };
 
 const iso = (v: Date | string | null | undefined) => v ? new Date(v).toISOString() : null;
@@ -26,7 +26,7 @@ const QUESTIONS = `select q.*, w.project_id, p.name as project, p.demo, w.data, 
     coalesce(me.roles,'[]') as my_roles, ${WORK_OWNER_IDS_SQL} as owner_ids, m.name as machine,
     ${ONLINE} as online, m.last_seen_at,
     (select row_to_json(x) from (
-      select id,serial,user_name as name,created_at as at,status,error
+      select id,serial,user_name as name,created_at as at,status,error,chat_open,send_now
       from answers where question_id=q.id and (digest=q.digest or status='sent')
       order by created_at desc limit 1
     ) x) as answer
@@ -39,7 +39,7 @@ const asQuestion = (r: QuestionRow, user: User): QuestionItem => ({
   type: r.type, stage: r.stage, unit: r.unit, title: r.items[0]?.title ?? r.type,
   count: Math.max(1, r.items.length), askedAt: iso(r.asked_at)!, closedAt: iso(r.closed_at), outcome: r.outcome,
   canAnswer: !user.is_auditor && (r.my_roles.length > 0 || r.owner_ids.includes(user.id)),
-  answer: r.answer && { id: r.answer.id, serial: r.answer.serial, name: r.answer.name, at: iso(r.answer.at)!, status: r.answer.status, error: r.answer.error },
+  answer: r.answer && { id: r.answer.id, serial: r.answer.serial, name: r.answer.name, at: iso(r.answer.at)!, status: r.answer.status, error: r.answer.error, chatOpen: r.answer.status === "queued" && r.answer.chat_open && !r.answer.send_now },
   machine: r.machine, online: r.online, lastSeenAt: iso(r.last_seen_at),
 });
 
@@ -239,13 +239,14 @@ export async function retryAnswer(id: string, user: User) {
     await q("select id from projects where id=$1 for update", [ref.project_id]);
     await q("select id from users where id=$1 for update", [user.id]);
     const [member] = await q<{ roles: string[] }>("select roles from members where project_id=$1 and user_id=$2 for update", [ref.project_id, user.id]);
-    const [answer] = await q<{ id: string; status: string; closed_at: Date | null; session_machine_id: string | null; owner_ids: string[]; machine_owner_id: string | null; machine_accepts: "all" | "choices" | "ask" | null; user_id: string; user_name: string; work: string; typed: boolean; allowed_by: string | null }>(`select a.id,a.status,a.user_id,a.user_name,a.allowed_by,w.data->>'label' as work,${TYPED} as typed,q.closed_at,w.session_machine_id,${WORK_OWNER_IDS_SQL} as owner_ids,m.owner_id as machine_owner_id,m.accepts as machine_accepts
+    const [answer] = await q<{ id: string; status: string; closed_at: Date | null; session_machine_id: string | null; owner_ids: string[]; machine_owner_id: string | null; machine_accepts: "all" | "choices" | "ask" | null; user_id: string; user_name: string; work: string; typed: boolean; allowed_by: string | null; chat_open: boolean }>(`select a.chat_open,a.id,a.status,a.user_id,a.user_name,a.allowed_by,w.data->>'label' as work,${TYPED} as typed,q.closed_at,w.session_machine_id,${WORK_OWNER_IDS_SQL} as owner_ids,m.owner_id as machine_owner_id,m.accepts as machine_accepts
       from answers a join questions q on q.id=a.question_id join works w on w.id=q.work_id left join machines m on m.id=w.session_machine_id where a.id=$1 for update of a`, [id]);
     if (!member) throw new HttpError(404, "ไม่พบรายการนี้");
     if (!(await rolesFor(q, ref.project_id, user.id)).effective.length && !answer?.owner_ids.includes(user.id)) throw new HttpError(409, "ส่งซ้ำไม่ได้ รายการนี้ไม่ได้ค้างอยู่แล้ว หรือคุณไม่มีสิทธิ์");
-    if (!answer || answer.closed_at || answer.status !== "failed") throw new HttpError(409, "ส่งซ้ำไม่ได้ รายการนี้ไม่ได้ค้างอยู่แล้ว หรือคุณไม่มีสิทธิ์");
+    if (!answer || answer.closed_at || answer.status !== "failed" && !(answer.status === "queued" && answer.chat_open)) throw new HttpError(409, "ส่งซ้ำไม่ได้ รายการนี้ไม่ได้ค้างอยู่แล้ว หรือคุณไม่มีสิทธิ์");
     const [revoked] = answer.session_machine_id ? await q("select 1 from machines where id=$1 and revoked_at is not null", [answer.session_machine_id]) : [];
     if (revoked) throw new HttpError(409, "เครื่องเดิมถูกยกเลิกแล้ว จับคู่เครื่องใหม่ก่อน");
+    if (answer.status === "queued") return void await q("update answers set send_now=true where id=$1", [id]);
     // เจ้าของเครื่องกดส่งใหม่เองก็คือยอมให้ส่ง
     const held = user.id !== answer.machine_owner_id && shouldHold(answer.machine_accepts ?? "all", answer.machine_owner_id, answer.user_id, answer.typed, answer.allowed_by);
     await q("update answers set status=$2,error=null,allowed_by=case when $3 then $4 else allowed_by end where id=$1", [id, held ? "held" : "queued", user.id === answer.machine_owner_id, user.id]);

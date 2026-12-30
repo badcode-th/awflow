@@ -270,13 +270,13 @@ export async function jobsFor(machineId: string) {
     where q.id=a.question_id and w.id=q.work_id and w.session_machine_id=$1 and a.status='sent' and a.sent_at < now() - interval '65 minutes'`, [machineId]);
   await holdQueued(machineId);
   return sql<DeliveryJob>(
-  `select id,kind,space,dir,stage,"gateKey",digest,message from (
+  `select id,kind,space,dir,stage,"gateKey",digest,message,send_now as force from (
     select jobs.*,row_number() over (partition by work_id order by created_at,id) as n from (
-      select d.id,d.kind,w.space,w.dir,g.stage,g.gate_key as "gateKey",d.digest,d.message,d.created_at,w.id as work_id
+      select d.id,d.kind,w.space,w.dir,g.stage,g.gate_key as "gateKey",d.digest,d.message,d.send_now,d.created_at,w.id as work_id
       from deliveries d join gates g on g.id=d.gate_id join works w on w.id=g.work_id
       where d.status='queued' and g.closed_at is null and w.session_machine_id=$1
       union all
-      select a.id,'answer' as kind,w.space,w.dir,coalesce(q.stage,'') as stage,q.question_key as "gateKey",a.digest,a.message,a.created_at,w.id as work_id
+      select a.id,'answer' as kind,w.space,w.dir,coalesce(q.stage,'') as stage,q.question_key as "gateKey",a.digest,a.message,a.send_now,a.created_at,w.id as work_id
       from answers a join questions q on q.id=a.question_id join works w on w.id=q.work_id
       where a.status='queued' and q.closed_at is null and w.session_machine_id=$1
     ) jobs
@@ -291,6 +291,9 @@ export async function reportDelivery(machineId: string, id: string, r: DeliveryR
     if (r.status === "sent") {
       await q("update deliveries set status='sent', attempts=attempts+1, sent_at=now(), error=null where id=$1 and status='queued'", [id]);
       await q("update answers set status='sent', attempts=attempts+1, sent_at=now(), error=null where id=$1 and status='queued'", [id]);
+    } else if (r.status === "waiting") {
+      await q("update deliveries set chat_open=true where id=$1 and status='queued'", [id]);
+      await q("update answers set chat_open=true where id=$1 and status='queued'", [id]);
     } else if (r.status === "finished") {
       if (row.kind === "answer" && row.question_type === "chat") {
         await q("update answers set status='confirmed',confirmed_at=now(),error=null where id=$1 and status='sent'", [id]);

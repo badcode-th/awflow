@@ -7,11 +7,14 @@ import type { InstalledStage } from "./protocol";
 import { say } from "./say";
 import { makeDirectory, rejectSymlinkPath, type StoredPairing } from "./templates";
 
+/** ยังไม่มีใครเลือกขั้นบนเว็บ ไม่ใช่ความผิดพลาด */
+export class NoPlan extends Error {}
+
 async function download(url: string, token: string): Promise<string[]> {
   const response = await fetch(`${url.replace(/\/$/, "")}/api/connector/plan`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
   const data = await response.json().catch(() => ({})) as { on?: unknown; error?: string };
   if (!response.ok) throw new Error(data.error ?? say(`เว็บตอบ ${response.status}`, `The server answered ${response.status}`));
-  if (data.on === null) throw new Error(say("ยังไม่ได้ตั้งขั้นบนเว็บ เปิดหน้า สิทธิ์และเครื่อง แล้วเลือก ขั้นตอนงาน", "No stages are set yet. Open Access and machines, then Stages"));
+  if (data.on === null) throw new NoPlan(say("ยังไม่ได้ตั้งขั้นบนเว็บ เปิดหน้า สิทธิ์และเครื่อง แล้วเลือก ขั้นตอนงาน", "No stages are set yet. Open Access and machines, then Stages"));
   if (!Array.isArray(data.on) || !data.on.every((s) => typeof s === "string")) throw new Error(say("ข้อมูลขั้นจากเว็บไม่ถูกต้อง", "The server returned invalid stages"));
   return data.on;
 }
@@ -26,11 +29,11 @@ function save(file: string, text: string) {
 export async function runPlan(root: string, pairing: StoredPairing) {
   const project = realpathSync(path.resolve(root)), fs = new RootFs(project);
   if (!existsSync(path.join(project, "aidlc"))) throw new Error(say(`ไม่พบโฟลเดอร์ aidlc/ ใน ${project}`, `No aidlc/ folder in ${project}`));
+  const wanted = await download(pairing.url, pairing.token);
   const tools = (await findInstallations(fs)).map((i) => i.harnessDir).filter((dir) => existsSync(path.join(project, dir, "tools/aidlc-graph.ts")));
   if (!tools.length) throw new Error(say("ไม่พบ AI-DLC ที่ติดตั้งในโปรเจกต์นี้", "AI-DLC is not installed in this project"));
   const stages = new Map<string, InstalledStage>();
   for (const dir of tools) for (const s of installedStages((await loadStageDefs(fs, dir)).defs)) stages.set(s.slug, s);
-  const wanted = await download(pairing.url, pairing.token);
   const missing = wanted.filter((s) => !stages.has(s)), on = wanted.filter((s) => stages.has(s));
   if (!on.length) throw new Error(say("ขั้นที่เปิดบนเว็บไม่มีในโปรเจกต์นี้เลย", "None of the stages turned on are installed in this project"));
 

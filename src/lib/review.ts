@@ -23,8 +23,9 @@ export function parseReview(text: string): Review | null {
   return { ready: verdict === "READY", findings };
 }
 
-/** ไฟล์ผลตรวจล่าสุดในชุดเอกสารของขั้นนี้ */
-export function latestReview<T extends { path: string; text: string }>(docs: T[]) {
-  const doc = docs.filter((d) => /\/reviews\/review-\d+\.md$/.test(d.path)).toSorted((a, b) => a.path.localeCompare(b.path, "en", { numeric: true })).at(-1);
-  return doc ? parseReview(doc.text) : null;
+/** ผลตรวจล่าสุดของแต่ละโฟลเดอร์ ขั้นที่ทำแยก Unit มีผลตรวจของแต่ละ Unit จึงต้องดูให้ครบ */
+export function latestReviews<T extends { path: string; text: string }>(docs: T[]): (Review & { path: string; unit: string | null })[] {
+  const last = new Map<string, T>();
+  for (const d of docs.filter((x) => /\/reviews\/review-\d+\.md$/.test(x.path)).toSorted((a, b) => a.path.localeCompare(b.path, "en", { numeric: true }))) last.set(d.path.slice(0, d.path.lastIndexOf("/")), d);
+  return [...last.values()].flatMap((d) => { const r = parseReview(d.text); return r ? [{ ...r, path: d.path, unit: /\/construction\/([^/]+)\/[^/]+\/reviews\//.exec(d.path)?.[1] ?? null }] : []; });
 }

@@ -9,8 +9,9 @@ import { DemoTag, Load, Meta, PageHead, Panel } from "@/components/bits";
 import { CommentedDoc } from "@/components/commented-doc";
 import { Images } from "@/components/images";
 import { Doc, DocDiff } from "@/components/markdown";
+import { ReadinessCard } from "@/components/readiness";
 import { api } from "@/lib/api";
-import { latestReview } from "@/lib/review";
+import { latestReviews } from "@/lib/review";
 import { CODE_STAGES, gateName } from "@/lib/stages";
 import type { GateDetail } from "@/lib/types";
 import { t } from "@/lib/i18n";
@@ -26,7 +27,7 @@ function Review({ latest }: { latest: GateDetail }) {
   const [read, setRead] = useState(latest);
   const [path, setPath] = useState((latest.docs.find((d) => d.previous) ?? latest.docs[0])?.path);
   const [plain, setPlain] = useState(false);
-  const review = latestReview(read.docs);
+  const reviews = latestReviews(read.docs);
   const outdated = read.digest !== latest.digest;
   const doc = read.docs.find((d) => d.path === path) ?? read.docs[0];
   const count = (d: GateDetail["docs"][number]) => latest.comments.filter((c) => c.path === d.path && c.sha === d.sha).length;
@@ -45,10 +46,11 @@ function Review({ latest }: { latest: GateDetail }) {
           ))}</ul>
         </nav>
         <Panel className="rounded-md border px-5 py-6 md:px-8 md:py-7">
+          <ReadinessCard gate={latest} reviews={reviews} />
           {latest.context && <details className="mb-6 border-y"><summary className="min-h-11 cursor-pointer py-2.5">{t("ข้อความจาก agent ตอนที่ถาม", "What the agent said when it asked")}</summary><div className="pb-5"><Doc text={latest.context} /></div></details>}
           {latest.kind !== "plan" && CODE_STAGES.has(latest.stage) && <p className="mb-6 text-wait">{t("ที่นี่มีแค่เอกสารสรุป ดูโค้ดใน merge request ก่อนอนุมัติ", "Only the summary is here. Read the code in the merge request before you approve")}</p>}
           <Images project={latest.projectId} images={latest.images} />
-          {review && <AiReview review={review} />}
+          {reviews.length > 0 && <div id="ai-review" className="scroll-mt-6">{reviews.map((r) => <AiReview key={r.path} review={r} unit={reviews.length > 1 ? r.unit : null} />)}</div>}
           {!doc && <p className="text-muted-foreground">{t("ขั้นนี้ไม่มีเอกสารให้อ่าน ถามเจ้าของงานก่อนอนุมัติ", "This stage has no documents. Ask the owner before you approve")}</p>}
           {changed && doc.previous && <button type="button" className="mb-4 min-h-11 text-[15px] text-muted-foreground underline underline-offset-3" onClick={() => setPlain(!plain)}>{plain ? t("แสดงส่วนที่เปลี่ยน", "Show changes") : t("ดูฉบับเต็มและใส่ความเห็น", "Show full text and comment")}</button>}
           {doc && (changed && doc.previous && !plain ? <DocDiff before={doc.previous} after={doc.text} /> : <CommentedDoc key={doc.path + doc.sha} gate={latest.id} doc={doc} comments={latest.comments} open={!latest.closedAt} />)}

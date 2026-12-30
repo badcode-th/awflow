@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
 import { resumeWithMessage, sessionBusy } from "../packages/connector/src/agent";
-import { findChat, said } from "../packages/connector/src/chats";
+import { chatOpen, findChat, said } from "../packages/connector/src/chats";
 import type { DeliveryJob, DeliveryReport } from "../packages/connector/src/protocol";
 import { Runner } from "../packages/connector/src/runner";
 import { parseQuestions, redact, snapshot, type TurnStore } from "../packages/connector/src/snapshot";
@@ -221,4 +221,28 @@ test("แชตของ Codex: หาเจอ อ่านบริบท แ�
   expect(readFileSync(path.join(dir, "args"), "utf8").trim()).toBe(`exec --sandbox workspace-write resume ${id} -`);
   writeFileSync(bin, "#!/bin/sh\ncat >/dev/null\necho broken >&2\nexit 3\n");
   expect(await resumeWithMessage(dir, id, "x", { agent: "codex", command: bin, args: [], timeoutMs: 20_000 })).toEqual({ ok: false, text: "broken\n" });
+});
+
+test("แชตยังเปิดอยู่: บอกเว็บครั้งเดียวและไม่ส่ง จนกว่าจะปิดหรือสั่งให้ส่งเลย", async () => {
+  const dir = tmp(); cpSync(demo, dir, { recursive: true });
+  const { works } = await snapshot(dir);
+  const work = works.find((w) => w.gates.length)!, gate = work.gates[0];
+  let job: DeliveryJob = { id: "held-open", kind: "approve", space: work.space, dir: work.dir, stage: gate.stage, gateKey: gate.key, digest: gate.digest, message: "Approve" };
+  const reports: DeliveryReport[] = [], send = vi.fn(async () => ({ ok: true, text: "done" })), notice = vi.fn();
+  const r = new Runner({ root: dir, turns: { load: async () => null, save: async () => {} }, sync: async () => ({ project: "p", jobs: [job] }), report: async (_i, x) => { reports.push(x); }, busy: async () => false, open: async () => true, notice, send, log: () => {} });
+  await r.tick(); await r.idle(); await r.tick(); await r.idle();
+  expect(reports).toEqual([{ status: "waiting" }]);
+  expect(notice).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+  job = { ...job, force: true };
+  await r.tick(); await r.idle();
+  expect(send).toHaveBeenCalledTimes(1);
+});
+test("รู้ว่าแชตเปิดอยู่จากรายการของ Claude Code เฉพาะโปรเซสที่ยังอยู่", async () => {
+  const dir = tmp(); mkdirSync(path.join(dir, "sessions"));
+  vi.stubEnv("CLAUDE_CONFIG_DIR", dir);
+  const put = (name: string, o: object) => writeFileSync(path.join(dir, "sessions", name), JSON.stringify(o));
+  put("1.json", { sessionId: "open", kind: "interactive", pid: process.pid });
+  put("2.json", { sessionId: "gone", kind: "interactive", pid: 2 ** 22 + 12345 });
+  expect([await chatOpen("open"), await chatOpen("gone"), await chatOpen("other")]).toEqual([true, false, false]);
 });

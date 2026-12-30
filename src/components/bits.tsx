@@ -43,10 +43,12 @@ export function Panel({ className, ...p }: React.ComponentProps<"section">) {
   return <section {...p} className={cn("min-w-0", className)} />;
 }
 export function TableBox({ children }: { children: React.ReactNode }) {
-  return <div className="[&_td]:py-3 [&_td]:pr-6 [&_td]:pl-0 [&_td]:align-top [&_td]:text-base [&_td]:whitespace-normal [&_th]:h-9 [&_th]:pr-6 [&_th]:pl-0 [&_th]:text-sm [&_th]:font-normal [&_th]:text-muted-foreground">{children}</div>;
+  return <div className="[&_td]:py-1.5 [&_td]:pr-6 [&_td]:pl-0 [&_td]:align-top [&_td]:text-base [&_td]:leading-snug md:[&_td]:text-[15px] [&_td]:whitespace-normal [&_th]:h-8 [&_th]:pr-6 [&_th]:pl-0 [&_th]:text-sm [&_th]:font-normal [&_th]:text-muted-foreground">{children}</div>;
 }
+/** หนึ่งแถวในรายการที่มีสามช่อง บนมือถือช่องแรกเต็มแถว อีกสองช่องอยู่บรรทัดเดียวกัน */
+export const ROW = "relative grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-0.5 py-2 leading-snug hover:bg-muted [&>:first-child]:col-span-2 md:grid-cols-[2fr_1fr_1.2fr] md:py-1.5 md:text-[15px] md:[&>:first-child]:col-span-1";
 export function Two({ top, sub }: { top: React.ReactNode; sub: React.ReactNode }) {
-  return <div className="min-w-0"><div className="font-medium">{top}</div>{sub && <div className="text-[15px] text-muted-foreground">{sub}</div>}</div>;
+  return <div className="min-w-0 leading-snug"><div className="font-medium">{top}</div>{sub && <div className="text-sm leading-snug text-muted-foreground">{sub}</div>}</div>;
 }
 export function Empty({ title, children }: { title: string; children?: React.ReactNode }) {
   return <div className="max-w-prose py-2"><p className="font-medium">{title}</p>{children && <div className="text-muted-foreground">{children}</div>}</div>;

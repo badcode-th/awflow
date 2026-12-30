@@ -152,6 +152,10 @@ const SCHEMA = [
   `alter table answers add column if not exists behalf_id text references users(id)`,
   `alter table deliveries add column if not exists allowed_by text`,
   `alter table answers add column if not exists allowed_by text`,
+  `alter table deliveries add column if not exists chat_open boolean not null default false`,
+  `alter table answers add column if not exists chat_open boolean not null default false`,
+  `alter table deliveries add column if not exists send_now boolean not null default false`,
+  `alter table answers add column if not exists send_now boolean not null default false`,
   `create unique index if not exists one_live_delivery_v2 on deliveries(gate_id) where status in ('held','queued','sent','failed','confirmed')`,
   `drop index if exists one_live_delivery`,
   `create unique index if not exists one_live_answer_v2 on answers(question_id) where status in ('held','queued','sent','failed','confirmed')`,
@@ -237,6 +241,7 @@ const SCHEMA = [
   `alter table machines add column if not exists plan jsonb`,
   `alter table pair_codes add column if not exists machine_id text`,
   `alter table machines add column if not exists repos jsonb`,
+  `alter table projects add column if not exists context_repos jsonb not null default '[]'`,
 ] as const;
 const SCHEMA_TEXT = SCHEMA.join("\n");
 

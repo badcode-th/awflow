@@ -14,6 +14,8 @@ The connector runs Claude Code on the developer's machine with text that came fr
 - Machine owners can require their OK for typed text, or for everything.
 - By default the connector runs Claude Code with `--permission-mode acceptEdits`: the agent may edit files, but other commands still follow the project's allow list. Do not pass a mode that skips permissions.
 - Text is passed to Claude Code through standard input, never through a shell.
+- `on` keeps the connector running whenever the machine's owner is logged in, so what the web sends can reach the agent without a terminal open. Only the owner turns it on, and `off` stops it. It runs as that user, with no extra rights. The machine's key stays in `~/.awflow` and is not written into the service file.
+- The connector never updates itself, and never applies stages, repos or templates by itself. That happens when the owner runs the command or allows the agent to. The awflow skill does not approve its own commands in advance.
 
 ## What leaves a machine
 
