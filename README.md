@@ -6,6 +6,10 @@ awflow sits on top of [AI-DLC](https://github.com/awslabs/aidlc-workflows) runni
 
 [ภาษาไทย](README.th.md)
 
+## Problems from monitoring
+
+A project admin creates a key on the **Problems** page. Monitoring posts JSON to `/api/intake` with `Authorization: Bearer <key>` and `title`, plus optional `detail`, `key` (same key means same problem) and `source`. A member with a role accepts or rejects each one. Accepting shows a message to paste into the agent's chat; nothing is sent to an agent automatically. Secrets that match known patterns are masked, but personal data is not, so strip it before sending.
+
 ## Try it
 
 With Docker:

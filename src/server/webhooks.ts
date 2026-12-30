@@ -12,7 +12,7 @@ import { newId } from "./auth";
 import { json, sql, tx, type Sql } from "./db";
 import { HttpError } from "./http";
 
-const EVENTS: WebhookEvent[] = ["gate.opened", "gate.closed", "question.opened", "delivery.failed", "waiting.reminder"];
+const EVENTS: WebhookEvent[] = ["gate.opened", "gate.closed", "question.opened", "delivery.failed", "waiting.reminder", "issue.opened"];
 const block = (...ranges: string[]) => {
   const list = new net.BlockList();
   for (const r of ranges) { const [ip, bits] = r.split("/"); list.addSubnet(ip, Number(bits), net.isIPv6(ip) ? "ipv6" : "ipv4"); }
@@ -64,7 +64,7 @@ export const maskedWebhookUrl = (value: string) => {
 };
 
 const link = (path: string) => (process.env.AWFLOW_URL ? new URL(path, process.env.AWFLOW_URL).toString() : path);
-const TITLE = (event: WebhookEvent, outcome?: string, hours?: number) => event === "waiting.reminder" ? t(`ค้างเกิน ${hours} ชั่วโมง`, `Waiting for over ${hours} hours`) : event === "gate.opened" ? t("รออนุมัติ", "Waiting for approval") : event === "question.opened" ? t("agent มีคำถาม", "The agent has a question") : event === "delivery.failed" ? t("ส่งผลให้ agent ไม่สำเร็จ", "A decision did not reach the agent")
+const TITLE = (event: WebhookEvent, outcome?: string, hours?: number) => event === "issue.opened" ? t("มีปัญหาใหม่จากระบบ", "New problem reported") : event === "waiting.reminder" ? t(`ค้างเกิน ${hours} ชั่วโมง`, `Waiting for over ${hours} hours`) : event === "gate.opened" ? t("รออนุมัติ", "Waiting for approval") : event === "question.opened" ? t("agent มีคำถาม", "The agent has a question") : event === "delivery.failed" ? t("ส่งผลให้ agent ไม่สำเร็จ", "A decision did not reach the agent")
   : outcome === "approved" ? t("อนุมัติแล้ว", "Approved") : outcome === "changed" ? t("ขอแก้ไขแล้ว", "Changes requested") : t("ปิดแล้ว", "Closed");
 const line = (parts: (string | null)[]) => parts.filter(Boolean).join(", ").replace(/\s+/g, " ").slice(0, 1000);
 

@@ -137,7 +137,7 @@ export interface DocTemplate { name: string; body: string; updatedAt: string; up
 /** unread และ all นับทุกเรื่องของคนนั้น ส่วน total นับเฉพาะที่ตรงกับตัวกรอง */
 export interface Notices { unread: number; all: number; total: number; items: Notice[] }
 export interface Webhook { id: string; url: string; events: WebhookEvent[]; enabled: boolean; lastAt: string | null; lastError: string | null }
-export type WebhookEvent = "gate.opened" | "gate.closed" | "question.opened" | "delivery.failed" | "waiting.reminder";
+export type WebhookEvent = "gate.opened" | "gate.closed" | "question.opened" | "delivery.failed" | "waiting.reminder" | "issue.opened";
 export interface MachineItem { id: string; name: string; owner: string | null; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean; outdated: boolean;
   /** งานล่าสุดที่พบแชตของ agent บนเครื่องนี้ */
   workId: string | null }
@@ -201,8 +201,9 @@ export interface AccountDetail extends AccountItem {
 }
 export interface DisableResult { sessions: number; machines: number; stopped: number; tookOver: string[] }
 
-export type AuditTopic = "login" | "account" | "member" | "rule" | "machine" | "role" | "webhook" | "work" | "token";
+export type AuditTopic = "login" | "account" | "member" | "rule" | "machine" | "role" | "webhook" | "work" | "token" | "issue";
 export type AuditAction =
+  | "intake_created" | "intake_revoked" | "issue_triaged"
   | "login" | "login_failed" | "logout"
   | "account_created" | "account_updated" | "account_disabled" | "account_enabled" | "password_changed" | "password_reset"
   | "account_expired" | "account_recovered"
@@ -225,3 +226,7 @@ export interface AuditItem {
 }
 export interface AuditCheck { ok: boolean; checked: number; from: number | null; brokenAt: number | null; head: string | null }
 export interface AuditPage extends Paged<AuditItem> { next: number | null; actors: { id: string; name: string; username: string | null }[] }
+
+export type IssueStatus = "new" | "accepted" | "closed" | "dismissed";
+export interface IssueItem { id: string; projectId: string; project: string; title: string; detail: string; source: string; status: IssueStatus; count: number; firstAt: string; lastAt: string; handledBy: string | null; canTriage: boolean }
+export interface IssueList { items: IssueItem[]; intake: { projectId: string; project: string; on: boolean }[] }

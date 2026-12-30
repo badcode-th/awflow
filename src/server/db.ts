@@ -162,6 +162,13 @@ const SCHEMA = [
   `alter table answers add column if not exists allowed_by text`,
   `alter table deliveries add column if not exists chat_open boolean not null default false`,
   `alter table deliveries add column if not exists behind int not null default 0`,
+  `alter table projects add column if not exists intake_hash text unique`,
+  `create table if not exists issues (
+    id text primary key, project_id text not null references projects(id) on delete cascade,
+    fingerprint text not null, title text not null, detail text not null default '', source text not null default '',
+    status text not null default 'new' check (status in ('new','accepted','closed','dismissed')),
+    count int not null default 1, first_at timestamptz not null default now(), last_at timestamptz not null default now(),
+    handled_by text, handled_at timestamptz, unique (project_id, fingerprint))`,
   `alter table answers add column if not exists behind int not null default 0`,
   `alter table answers add column if not exists chat_open boolean not null default false`,
   `alter table deliveries add column if not exists send_now boolean not null default false`,

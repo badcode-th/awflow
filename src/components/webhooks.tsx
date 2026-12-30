@@ -10,7 +10,7 @@ import { fmtAt } from "@/lib/format";
 import type { Webhook, WebhookEvent } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
-const EVENTS: [WebhookEvent, string][] = [["gate.opened", t("มีเรื่องรออนุมัติ", "Something is waiting for approval")], ["gate.closed", t("agent รับผลอนุมัติแล้ว", "The agent received a decision")], ["question.opened", t("agent มีคำถาม", "The agent has a question")], ["delivery.failed", t("ส่งผลให้ agent ไม่สำเร็จ", "A decision did not reach the agent")], ["waiting.reminder", t("มีเรื่องค้างนาน", "Something has waited too long")]];
+const EVENTS: [WebhookEvent, string][] = [["issue.opened", t("มีปัญหาใหม่จากระบบ", "A new problem is reported")], ["gate.opened", t("มีเรื่องรออนุมัติ", "Something is waiting for approval")], ["gate.closed", t("agent รับผลอนุมัติแล้ว", "The agent received a decision")], ["question.opened", t("agent มีคำถาม", "The agent has a question")], ["delivery.failed", t("ส่งผลให้ agent ไม่สำเร็จ", "A decision did not reach the agent")], ["waiting.reminder", t("มีเรื่องค้างนาน", "Something has waited too long")]];
 
 /** แจ้งเตือนออกไปที่ Slack, Mattermost หรือระบบของทีม */
 export function Webhooks({ projectId, items }: { projectId: string; items: Webhook[] }) {
