@@ -61,7 +61,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
             <Pick label={t("เครื่องนี้ของใคร", "Whose machine is this")} value={owner} options={people(members)} onChange={(x) => { setUrl({ owner: x, machine: null }); }} />
             <Choose label={t("ใช้ agent ตัวไหน", "Which agent")} value={agent} options={[["claude", "Claude Code"], ["codex", "Codex"]]} onChange={(x) => setUrl({ agent: x, machine: null })} />
           </div>}
-          {agent === "codex" && <p className="text-wait">{t("Codex ส่งข้อความเข้าแชตได้ แต่ยังไม่เคยลองอนุมัติจากเว็บกับ Codex จริง", "awflow can send to Codex chats, but approving from the web has not been tried with a real Codex agent yet")}</p>}
+          {agent === "codex" && <p className="text-wait">{t("awflow ดูไม่ออกว่าแชต Codex ยังเปิดอยู่ ปิดแชตก่อนรอผลจากเว็บ", "awflow cannot tell whether a Codex chat is open. Close it before you wait for a reply from the web")}</p>}
         </div>
         <div>
           <p>{agent === "claude" ? t("เปิด Claude Code ในโฟลเดอร์โปรเจกต์ กดยอมรับ trust แล้ววางข้อความนี้", "Open Claude Code in the project folder, accept the trust prompt, then paste this message") : t("เปิด Codex ในโฟลเดอร์โปรเจกต์ เลือก Trust all and continue แล้ววางข้อความนี้", "Open Codex in the project folder, choose Trust all and continue, then paste this message")}</p>
@@ -77,6 +77,17 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
           <Verify m={machine} agent={agent} planned={p.plan.on !== null} stages={`/settings/${id}?tab=stages`} />
           <div className="flex flex-wrap gap-3"><LinkButton href={back.href}>{t("เสร็จ", "Finish")}</LinkButton><BigButton variant="outline" onClick={() => { setMessage(null); setCopied(null); setUrl({ machine: null }); }}>{t("เพิ่มอีกเครื่อง", "Add another machine")}</BigButton></div>
         </> : machineId && <p role="status" className="border-t pt-3 text-muted-foreground">{t("กำลังรอเครื่อง สถานะจะขึ้นเองเมื่อเชื่อมสำเร็จ", "Waiting for the machine. The status appears by itself once it connects")}</p>}
+        <details><summary className="w-fit cursor-pointer text-muted-foreground">{t("ข้อมูลอะไรจากเครื่องนี้จะขึ้นเว็บ", "What this machine sends to awflow")}</summary><div className="grid gap-2 pt-3">
+          <ul className="list-disc pl-5">
+            <li>{t("สถานะงาน และเอกสาร Markdown กับรูปใต้โฟลเดอร์ aidlc/", "Work status, and the Markdown documents and images under aidlc/")}</li>
+            <li>{t("คำถามของ agent และข้อความล่าสุดในแชตตอนที่ถาม", "The agent's questions and its last chat message when it asked")}</li>
+            <li>{t("commit ที่เกี่ยวข้อง: รหัส ข้อความ ผู้เขียน และชื่อไฟล์", "Related commits: id, message, author and file names")}</li>
+            <li>{t("ชื่อ repo, branch และที่อยู่เว็บของ repo", "Repo names, branches and web addresses")}</li>
+          </ul>
+          <p>{t("ไม่ส่ง source code ค่าที่ดูเหมือนรหัสลับจะถูกตัดออก แต่อาจตัดได้ไม่ครบ อย่าเก็บรหัสผ่านหรือข้อมูลลูกค้าไว้ใน aidlc/", "Source code is not sent. Values that look like secrets are removed, but not all may be caught. Keep passwords and customer data out of aidlc/")}</p>
+          <p className="text-muted-foreground">{t("ไม่อยากส่งข้อมูล commit ให้รันคำสั่งนี้หลังเชื่อมเครื่อง", "To leave commits out, run this after the machine is connected")}</p>
+          <Cmd text={`node ${CONNECTOR} on --no-commits`} />
+        </div></details>
         <details><summary className="w-fit cursor-pointer text-muted-foreground">{t("ยังไม่ได้ติดตั้ง agent หรืออยากเตรียมเครื่องเอง", "No agent yet, or prepare the machine yourself")}</summary><div className="grid gap-4 pt-4"><AgentOpen agent={agent} /><AgentSetup agent={agent} /></div></details>
       </div>
     </>;

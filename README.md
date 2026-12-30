@@ -156,7 +156,7 @@ A backup holds password hashes and every synced document. Keep it as safe as the
 
 ## Limits
 
-- Tested with Claude Code and AI-DLC 2.12.0. The connector can also send to Codex chats, but no approval has been tried with a real Codex agent yet. AI-DLC does not start in Codex until you trust its hooks there: type `/hooks`, then `t`.
+- Tested with Claude Code and AI-DLC 2.12.0. Codex has been tried once from start to finish on a small bug fix (codex-cli 0.164.0): two questions answered and five approvals sent from the web, each reaching the chat. It has not been tried while the Codex chat was open, or with a team. ZCode and Hermes support is experimental and has not been tried with a real agent. AI-DLC does not start in Codex until you trust its hooks there: type `/hooks`, then `t`.
 - Sign-in uses passwords. Company sign-in (OIDC, SAML) is not available yet.
 - Code changes are reviewed in your Git host. awflow shows the plan and the summary.
 

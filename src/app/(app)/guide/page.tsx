@@ -120,7 +120,7 @@ function Machine() {
   const [url, setUrl] = useUrl(), agent: Agent = url.get("agent") === "codex" ? "codex" : "claude", a = AGENTS[agent];
   return <>
     <Choose className="max-w-xs" label={t("ใช้ agent ตัวไหน", "Which agent")} value={agent} options={[["claude", "Claude Code"], ["codex", "Codex"]]} onChange={(x) => setUrl({ agent: x === "claude" ? null : x })} />
-    {agent === "codex" && <p className="text-wait">{t("ยังไม่เคยลองอนุมัติจากเว็บกับ Codex จริง", "Approving from the web has not been tried with a real Codex agent yet")}</p>}
+    {agent === "codex" && <p className="text-wait">{t("awflow ดูไม่ออกว่าแชต Codex ยังเปิดอยู่ ปิดแชตก่อนรอผลจากเว็บ", "awflow cannot tell whether a Codex chat is open. Close it before you wait for a reply from the web")}</p>}
     <Part title={t("1. เปิด agent", "1. Open the agent")}><AgentOpen agent={agent} />
       <details><summary className="w-fit cursor-pointer text-muted-foreground">{t("เตรียมเครื่องเองในเทอร์มินัล ไม่ให้ agent ทำ", "Prepare the machine in a terminal instead of the agent")}</summary><div className="grid gap-4 pt-4"><AgentSetup agent={agent} /></div></details></Part>
     <Part title={t("2. เชื่อมกับเว็บ", "2. Connect to the web")}>

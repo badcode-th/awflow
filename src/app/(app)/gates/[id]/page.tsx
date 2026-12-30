@@ -54,6 +54,7 @@ function Review({ latest }: { latest: GateDetail }) {
         <Panel className="rounded-md border px-5 py-6 md:px-8 md:py-7">
           <p className="mb-4 font-medium">{t(`กำลังตัดสินขั้น ${gateName(latest)} ของ ${latest.work} มีเอกสาร ${read.docs.length} ฉบับ`, `You are deciding ${gateName(latest)} for ${latest.work}. Documents: ${read.docs.length}`)}
             {moved.length > 0 && <span className="block font-normal text-muted-foreground">{t("เปลี่ยนจากรอบก่อน: ", "Changed since last time: ")}{moved.map(title).join(", ")}</span>}</p>
+          {latest.canDecide && <p className="mb-6 text-[15px] text-muted-foreground">{t("เอกสารเขียนโดย AI ตรวจข้อเท็จจริงก่อนตัดสิน ถ้าอนุมัติครบทุกบทบาท agent จะทำขั้นถัดไป ถ้าขอแก้ไข agent จะแก้ตามที่คุณเขียน", "AI wrote these documents, so check the facts. Once every role approves, the agent moves to the next step. If you request changes, it revises using your note")}</p>}
           <ReadinessCard gate={latest} reviews={reviews} />
           {latest.context && <details className="mb-6 border-y"><summary className="min-h-11 cursor-pointer py-2.5">{t("ข้อความจาก agent ตอนที่ถาม", "What the agent said when it asked")}</summary><div className="pb-5"><Doc text={latest.context} /></div></details>}
           {latest.kind !== "plan" && CODE_STAGES.has(latest.stage) && <p className="mb-6 text-wait">{t("ที่นี่มีแค่เอกสารสรุป ดูโค้ดใน merge request ก่อนอนุมัติ", "Only the summary is here. Read the code in the merge request before you approve")}</p>}

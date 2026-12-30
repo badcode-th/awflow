@@ -125,7 +125,7 @@ const EN: Record<string, string> = {
   "ไม่พบการมอบบทบาทนี้": "Delegation not found",
   "ไม่มีสิทธิ์จบการมอบบทบาทนี้": "You cannot end this delegation",
   "คำขอมาจากเว็บอื่น": "The request came from another site",
-  "ระบบขัดข้อง ลองใหม่อีกครั้ง": "Something went wrong. Try again",
+  "ระบบขัดข้อง รีเฟรชหน้าเพื่อดูว่าบันทึกแล้วหรือยัง ถ้ายังให้ลองใหม่ ถ้ายังไม่ได้ให้แจ้งผู้ดูแลระบบ": "Something went wrong. Refresh to check whether it was saved, try again if not, and tell your administrator if it still fails",
   "ต้องส่งเป็น JSON": "The request must be JSON",
   "อ่านข้อมูลที่ส่งมาไม่ได้": "The request could not be read",
   "ข้อมูลที่ส่งมาใหญ่เกินไป": "That is too large to send",

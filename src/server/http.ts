@@ -54,7 +54,7 @@ export function handle<C>(fn: (req: Request, ctx: C) => Promise<unknown>) {
     } catch (e) {
       if (e instanceof HttpError) return Response.json({ error: e.message, code: e.code }, { status: e.status });
       console.error(e);
-      return Response.json({ error: "ระบบขัดข้อง ลองใหม่อีกครั้ง" }, { status: 500 });
+      return Response.json({ error: "ระบบขัดข้อง รีเฟรชหน้าเพื่อดูว่าบันทึกแล้วหรือยัง ถ้ายังให้ลองใหม่ ถ้ายังไม่ได้ให้แจ้งผู้ดูแลระบบ" }, { status: 500 });
     }
   }));
 }
