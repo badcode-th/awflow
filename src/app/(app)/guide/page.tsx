@@ -1,0 +1,263 @@
+"use client";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import { AGENTS, AgentSetup, Steps, type Agent } from "@/components/agent-setup";
+import { Choose, Head, PageHead, Panel } from "@/components/bits";
+import { Cmd, CONNECTOR } from "@/components/connector-help";
+import { useMe } from "@/components/first-run";
+import { Tabs, useTab, useUrl } from "@/components/paged";
+import { useProject } from "@/components/shell";
+import { api } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import type { ProjectItem } from "@/lib/types";
+
+const TABS = [["start", t("เริ่มที่นี่", "Start here")], ["approve", t("ผู้อนุมัติ", "Approvers")], ["machine", t("เจ้าของเครื่อง", "Machine owners")], ["project", t("ผู้ดูแลโปรเจกต์", "Project admins")], ["system", t("ผู้ดูแลระบบ", "System admins")], ["fix", t("แก้ปัญหา", "Fix a problem")]] as const;
+
+/** คู่มือแยกตามบทบาท เขียนจากสิ่งที่ระบบทำจริง แก้พฤติกรรมเมื่อไรให้แก้หน้านี้ด้วย */
+export default function Page() {
+  const [tab, setTab] = useTab(TABS.map(([k]) => k));
+  return <>
+    <PageHead title={t("คู่มือ", "Guide")} />
+    <Tabs label={t("บทบาท", "Role")} value={tab} onChange={setTab} tabs={TABS} />
+    <div className="grid max-w-2xl min-w-0 gap-10">
+      {tab === "start" ? <Start /> : tab === "approve" ? <Approve /> : tab === "machine" ? <Machine /> : tab === "project" ? <Project /> : tab === "system" ? <System /> : <Fix />}
+    </div>
+  </>;
+}
+
+const Part = ({ title, children }: { title: string; children: React.ReactNode }) => <Panel><Head title={title} /><div className="grid min-w-0 gap-4 pt-4">{children}</div></Panel>;
+const List = ({ children }: { children: React.ReactNode }) => <ul className="grid min-w-0 list-disc gap-2 pl-5">{children}</ul>;
+/** คำกับความหมาย ใช้กับสถานะ ปุ่ม และอาการ */
+const Terms = ({ items }: { items: readonly (readonly [string, React.ReactNode])[] }) => <dl>{items.map(([name, text]) => <div key={name} className="border-b py-3 first:pt-0"><dt className="font-medium">{name}</dt><dd className="min-w-0">{text}</dd></div>)}</dl>;
+/** ลิงก์เฉพาะหน้าที่คนนี้เปิดได้ นอกนั้นเป็นชื่อหน้าธรรมดา */
+const Go = ({ to, children }: { to: string | null; children: React.ReactNode }) => to ? <Link href={to} className="underline underline-offset-3">{children}</Link> : <span className="font-medium">{children}</span>;
+
+function usePlaces() {
+  const me = useMe().data, { project } = useProject();
+  const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
+  const mine = (projects.data ?? []).filter((p) => p.isAdmin), p = mine.find((x) => x.id === project) ?? mine.find((x) => !x.demo) ?? mine[0];
+  return { settings: (tab?: string) => p ? `/settings/${p.id}${tab ? `?tab=${tab}` : ""}` : null, addMachine: p && !p.demo ? `/settings/${p.id}/machine` : null, status: p ? "/status" : null, system: (path: string) => me?.isAdmin ? path : null, audit: me?.isAdmin || me?.isAuditor ? "/audit" : null };
+}
+const Access = ({ to }: { to: string | null }) => <Go to={to}>{t("สิทธิ์และเครื่อง", "Access and machines")}</Go>;
+
+function Start() {
+  return <>
+    <Part title={t("งานเดินอย่างไร", "How work moves")}>
+      <Steps>
+        <li>{t("dev เริ่มงานในแชตของ agent บนเครื่องตัวเอง ไม่ได้เริ่มจากเว็บ", "A developer starts work in the agent's chat on their own machine, not on the web")}</li>
+        <li>{t("ตัวเชื่อมบนเครื่องนั้นส่งสถานะและเอกสารขึ้นเว็บทุก 3 วินาที", "The connector on that machine sends progress and documents to the web every 3 seconds")}</li>
+        <li>{t("เมื่อถึงขั้นที่ต้องอนุมัติ เรื่องจะขึ้นใน", "When a stage needs approval it appears in")} <Go to="/inbox">{t("รออนุมัติ", "Approvals")}</Go></li>
+        <li>{t("ผู้อนุมัติอ่านแล้วกด Approve หรือขอแก้ไข", "Approvers read it, then approve or request changes")}</li>
+        <li>{t("ผลเข้าแชตเดิม แล้ว agent ทำต่อเอง", "The result goes into the same chat and the agent continues")}</li>
+      </Steps>
+    </Part>
+    <Part title={t("ใครทำอะไร", "Who does what")}>
+      <Terms items={[
+        [t("ผู้อนุมัติ", "Approver"), t("มีบทบาทในโปรเจกต์ เช่น PO, BA, UX, Tech Lead, QA กดได้เฉพาะขั้นที่บทบาทของตัวเองดูแล", "Has a role in the project, such as PO, BA, UX, Tech Lead or QA, and decides only the stages for that role")],
+        [t("เจ้าของเครื่อง", "Machine owner"), t("คนที่ agent ทำงานบนเครื่องของเขา นับเป็นเจ้าของงานด้วย", "The person whose machine the agent runs on. They also count as the owner of the work")],
+        [t("ผู้ดูแลโปรเจกต์", "Project admin"), t("เพิ่มคน เพิ่มเครื่อง เปิดปิดขั้น และตั้งผู้อนุมัติ ถ้าไม่มีบทบาทจะอนุมัติไม่ได้", "Adds people and machines, turns stages on or off and sets approvers. Cannot approve without a role")],
+        [t("ผู้ดูแลระบบ", "System admin"), t("สร้างบัญชี เพิ่มโปรเจกต์ และตั้งกฎกลาง", "Creates accounts, adds projects and sets organisation rules")],
+        [t("ผู้ตรวจสอบ", "Auditor"), t("ดูได้ทุกโปรเจกต์และบันทึกตรวจสอบ แต่กดอะไรไม่ได้", "Sees every project and the audit log, but cannot change anything")],
+        [t("คนที่ไม่มีบทบาท", "Someone with no role"), t("อ่านได้อย่างเดียว ยกเว้นเป็นเจ้าของงาน จะตอบคำถามของ agent ในงานนั้นได้", "Can only read, except that the owner of the work can answer the agent's questions about it")],
+      ]} />
+    </Part>
+    <Part title={t("หาของได้ที่ไหน", "Where to find things")}>
+      <Terms items={[
+        [t("ภาพรวม", "Overview"), t("เรื่องที่รอคุณ งานที่ยังไม่เสร็จ และเวลาที่แต่ละบทบาทใช้", "What is waiting for you, unfinished work and how long each role takes")],
+        [t("โปรเจกต์", "Projects"), t("เปิดงานแต่ละงานเพื่อดูเอกสาร วงรอบ Unit ข้อกำหนด และบันทึก แท็บ Unit กับข้อกำหนดขึ้นเมื่องานมีข้อมูลนั้น", "Open a piece of work for its documents, loop, Units, requirements and log. The Units and Requirements tabs appear once the work has them")],
+        [t("เอกสาร", "Documents"), t("อ่านและค้นไฟล์ Markdown ทั้งหมดใน aidlc/ อ่านได้อย่างเดียว ต้นฉบับอยู่บนเครื่องของ dev", "Read and search every Markdown file in aidlc/. Read-only: the originals stay on the developer's machine")],
+        [t("ประวัติการอนุมัติ", "Approval history"), t("ใครกดอะไร กับฉบับไหน และ agent รับแล้วหรือยัง ดาวน์โหลดเป็น CSV ได้", "Who decided what, on which version, and whether the agent received it. Can be downloaded as CSV")],
+        [t("รูปกระดิ่ง", "The bell"), t("เรื่องที่รอคุณและผลที่ส่งไม่ถึง agent", "Things waiting for you and results that did not reach the agent")],
+        [t("เมนูชื่อของคุณ", "The menu under your name"), t("เปลี่ยนภาษา ออกจากระบบ และเปิดบัญชีของฉันเพื่อเปลี่ยนรหัสผ่านหรือเปิดยืนยันตัวตนสองชั้น", "Change language, sign out, or open My account to change your password or turn on two-step sign-in")],
+      ]} />
+    </Part>
+  </>;
+}
+
+function Approve() {
+  return <>
+    <Part title={t("อนุมัติหรือขอแก้ไข", "Approve or request changes")}>
+      <Steps>
+        <li>{t("เปิด", "Open")} <Go to="/inbox">{t("รออนุมัติ", "Approvals")}</Go> {t("แท็บ รอคุณ แล้วเลือกเรื่อง", "and pick an item under You")}</li>
+        <li>{t("อ่านเอกสารให้ครบทุกไฟล์ ถ้าเคยขอแก้ หน้านี้แสดงส่วนที่เปลี่ยนให้ก่อน", "Read every document. If changes were requested before, what changed is shown first")}</li>
+        <li>{t("ถ้าอยากให้แก้เฉพาะจุด กดรูปความเห็นข้างย่อหน้า แล้วบันทึกความเห็น", "To comment on one spot, press the comment icon beside the paragraph and save")}</li>
+        <li>{t("กด Approve ถ้าผ่าน หรือกด ขอแก้ไข แล้วเขียนว่าอยากให้แก้อะไร", "Press Approve if it is right, or Request changes and say what should change")}</li>
+      </Steps>
+      <List>
+        <li>{t("ความเห็นในเอกสารส่งให้ agent เฉพาะตอนกดขอแก้ไข ถ้ากด Approve ความเห็นจะไม่ถูกส่ง", "Comments reach the agent only when you request changes. If you approve, they are not sent")}</li>
+        <li>{t("ขอแก้ไขส่งทันทีที่คนเดียวกด ส่วน Approve ส่งเมื่อครบทุกฝ่ายที่ขั้นนั้นต้องการ", "One person's change request is sent at once. Approval is sent when every required group has approved")}</li>
+        <li>{t("ถ้าเอกสารเปลี่ยนก่อนถึง agent ผลเดิมจะไม่นับ ต้องอ่านและกดใหม่", "If the documents change before the agent gets the result, it no longer counts. Read and decide again")}</li>
+        <li>{t("ขั้นเขียนโค้ดมีเฉพาะเอกสารสรุป ให้ดูโค้ดใน merge request ก่อนกด", "For code stages only the summary is here. Read the code in the merge request first")}</li>
+        <li>{t("ตามค่าเริ่มต้น เจ้าของงานอนุมัติงานตัวเองไม่ได้ และหนึ่งคนนับได้บทบาทเดียวต่อเรื่อง", "By default owners cannot approve their own work, and one person counts for one role per decision")}</li>
+      </List>
+    </Part>
+    <Part title={t("ดูว่า agent ได้รับหรือยัง", "Check that the agent received it")}>
+      <Terms items={[
+        [t("อนุมัติแล้ว รอเครื่องออนไลน์", "Approved. Waiting for the machine"), t("กดสำเร็จแล้ว จะส่งเองเมื่อเครื่องกลับมา", "Your decision is saved and is sent when the machine is back")],
+        [t("อนุมัติแล้ว รอเจ้าของเครื่อง", "Approved. Waiting for the machine owner"), t("เจ้าของเครื่องขอดูข้อความก่อน", "The machine owner wants to see the message first")],
+        [t("ส่งเข้าแชตแล้ว รอ agent", "Sent to the chat. Waiting for the agent"), t("รอ AI-DLC บันทึกผล", "Waiting for AI-DLC to record it")],
+        [t("agent รับไปทำต่อแล้ว", "The agent has it and is working"), t("AI-DLC บันทึกผลแล้ว ไม่ต้องทำอะไรต่อ", "AI-DLC recorded it. Nothing more to do")],
+        [t("agent ยังไม่ได้รับการอนุมัติ", "The agent has not received the approval"), t("ส่งไม่สำเร็จ อ่านสาเหตุแล้วกด ส่งอีกครั้ง", "Sending failed. Read the reason, then press Send again")],
+      ]} />
+    </Part>
+    <Part title={t("ตอบคำถามของ agent", "Answer the agent's questions")}>
+      <p>{t("คำถามอยู่ในหน้าเดียวกัน ใต้หัวข้อ agent ถาม คนที่มีบทบาทในโปรเจกต์และเจ้าของงานตอบได้ คำตอบแรกคือคำตอบที่ใช้", "Questions are on the same page under Questions from agents. Anyone with a role in the project, and the owner of the work, can answer. The first answer is the one used")}</p>
+      <List>
+        <li>{t("ถ้าคนอื่นรู้ดีกว่า กด ให้คนอื่นตอบ", "If someone else knows better, press Ask someone else to answer")}</li>
+        <li>{t("ถ้าเว็บบอกว่าตอบจากเว็บไม่ได้ ให้เจ้าของงานตอบในแชต", "If the page says it cannot be answered here, the owner answers in the chat")}</li>
+      </List>
+    </Part>
+    <Part title={t("ให้คนอื่นอนุมัติแทนตอนลา", "Let someone approve while you are away")}>
+      <p>{t("เปิด", "Open")} <Go to="/account">{t("บัญชีของฉัน", "My account")}</Go> {t("แล้วกด มอบให้คนอื่น เลือกคนและช่วงวัน เขากดในชื่อตัวเอง และประวัติบอกว่าแทนคุณ", "and press Delegate, then choose a person and dates. They act under their own name and the history says it was for you")}</p>
+    </Part>
+  </>;
+}
+
+function Machine() {
+  const [url, setUrl] = useUrl(), agent: Agent = url.get("agent") === "codex" ? "codex" : "claude", a = AGENTS[agent];
+  return <>
+    <Choose className="max-w-xs" label={t("ใช้ agent ตัวไหน", "Which agent")} value={agent} options={[["claude", "Claude Code"], ["codex", "Codex"]]} onChange={(x) => setUrl({ agent: x === "claude" ? null : x })} />
+    {agent === "codex" && <p className="text-wait">{t("ยังไม่เคยลองอนุมัติจากเว็บกับ Codex จริง", "Approving from the web has not been tried with a real Codex agent yet")}</p>}
+    <Part title={t("1. เตรียมเครื่อง", "1. Prepare the machine")}><AgentSetup agent={agent} /></Part>
+    <Part title={t("2. เชื่อมกับเว็บ", "2. Connect to the web")}>
+      <Steps>
+        <li>{t("ขอคำสั่งเชื่อมเครื่องจากผู้ดูแลโปรเจกต์ ตอนที่คุณพร้อมรัน เพราะรหัสในคำสั่งใช้ได้ครั้งเดียวภายใน 10 นาที", "Ask a project admin for the connect command when you are ready to run it. Its code works once, for 10 minutes")}</li>
+        <li>{t("รันคำสั่งนั้นในโฟลเดอร์โปรเจกต์ที่มี aidlc/ แล้วเปิดเทอร์มินัลทิ้งไว้", "Run it in the project folder that has aidlc/, and keep the terminal open")}</li>
+        <li>{t("ครั้งต่อไปใช้คำสั่งนี้ในโฟลเดอร์เดิม ไม่ต้องใช้รหัส", "Next time, use this in the same folder. No code needed")}<Cmd text={`node ${CONNECTOR} start`} /></li>
+      </Steps>
+    </Part>
+    <Part title={t("3. เริ่มงาน", "3. Start work")}>
+      <Steps>
+        <li>{t(`เปิดเทอร์มินัลอีกหน้าต่างในโฟลเดอร์โปรเจกต์ เปิด ${a.name} แล้วพิมพ์`, `Open another terminal in the project folder, start ${a.name} and type`)}<Cmd text={`${a.start} "${t("สิ่งที่อยากทำ", "what you want built")}"`} /></li>
+        <li>{t("ถ้าผู้ดูแลเลือกขั้นไว้บนเว็บ ให้ดึงแผนล่าสุดลงโฟลเดอร์ก่อน", "If the admin chose stages on the web, put the latest plan in the folder first")}<Cmd text={`node ${CONNECTOR} plan`} />
+          <span className="mt-3 block">{t("แล้วเริ่มงานด้วยคำสั่งนี้แทน", "Then start with this instead")}</span><Cmd text={`${a.start} --scope awflow "${t("สิ่งที่อยากทำ", "what you want built")}"`} /></li>
+        <li>{t("ก่อนให้ใครอนุมัติจากเว็บ ให้ปิดหน้าต่างแชตของงานนั้น เพราะหน้าต่างเดิมไม่เห็นข้อความที่เว็บส่งเข้าไป", "Before anyone approves from the web, close that chat window. An open window does not see what the web sends")}
+          {agent === "claude" && <><span className="mt-3 block">{t("อยากกลับไปดูแชตหลัง agent ทำเสร็จ", "To return to the chat after the agent finishes")}</span><Cmd text="claude --resume" /></>}</li>
+      </Steps>
+    </Part>
+    <Part title={t("Git ใช้ทำอะไร", "What Git is used for")}>
+      <List>
+        <li>{t("ตัวเชื่อมอ่าน commit จาก Git บนเครื่อง เพื่อแสดงว่า commit ไหนแตะไฟล์ของ Unit ไหน", "The connector reads commits from Git on the machine to show which ones touched each Unit's files")}</li>
+        <li>{t("ส่งขึ้นเว็บเฉพาะรหัส ข้อความ ชื่อคนเขียน เวลา และชื่อไฟล์ ไม่ส่งโค้ด", "It sends only the hash, message, author, time and file names. No code")}</li>
+        <li>{t("awflow ไม่ commit, push, pull หรือ merge ให้ และยังไม่เชื่อมกับ GitLab", "awflow does not commit, push, pull or merge for you, and is not connected to GitLab yet")}</li>
+        <li>{t("ชื่อใน Git ที่ AI-DLC บันทึกไว้ ถ้าตรงกับชื่อหรือชื่อผู้ใช้ในเว็บ คนนั้นนับเป็นเจ้าของงาน", "If the Git name AI-DLC recorded matches a name or username here, that person counts as an owner of the work")}</li>
+        <li>{t("ถ้าไม่อยากส่งข้อมูล commit ให้เปิดตัวเชื่อมแบบนี้", "To leave commits out, start the connector like this")}<Cmd text={`node ${CONNECTOR} start --no-commits`} /></li>
+      </List>
+    </Part>
+    <Part title={t("เลือกว่าใครส่งข้อความเข้า agent ของคุณได้", "Choose what reaches your agent")}>
+      <p>{t("เปิด", "Open")} <Go to="/account">{t("บัญชีของฉัน", "My account")}</Go> {t("แล้วเลือกที่เครื่องของคุณ", "and choose for each machine")}</p>
+      <Terms items={[
+        [t("ทุกอย่างที่ทีมส่งมา", "Everything the team sends"), t("ค่าเริ่มต้น เข้า agent ได้เลย", "The default. Goes straight to the agent")],
+        [t("ให้ฉันดูก่อนถ้ามีข้อความพิมพ์เอง", "Show me first when someone typed text"), t("คำขอแก้ไขและคำตอบที่พิมพ์เองจะรอคุณ ส่วน Approve เข้าได้เลย", "Change requests and typed answers wait for you. Approvals go straight in")],
+        [t("ให้ฉันดูก่อนทุกครั้ง", "Always show me first"), t("ทุกข้อความจากคนอื่นรอคุณกด ส่งให้ agent", "Every message from others waits until you press Send to agent")],
+      ]} />
+    </Part>
+  </>;
+}
+
+function Project() {
+  const go = usePlaces();
+  return <>
+    <Part title={t("ตั้งโปรเจกต์ใหม่", "Set up a new project")}>
+      <Steps>
+        <li>{t("ผู้ดูแลระบบเพิ่มโปรเจกต์ที่", "A system admin adds the project at")} <Go to={go.system("/projects/new")}>{t("เพิ่มโปรเจกต์", "Add project")}</Go> {t("คนเพิ่มจะได้เป็นผู้ดูแลและได้ทุกบทบาทก่อน", "and starts as its admin with every role")}</li>
+        <li>{t("เปิด", "Open")} <Access to={go.settings()} /> {t("แท็บ คน กด เพิ่มคน แล้วเลือกบทบาท คนนั้นต้องมีบัญชีแล้ว", "then People, press Add person and choose roles. They need an account first")}</li>
+        <li>{t("แก้บทบาทของตัวเองให้เหลือเท่าที่ทำจริง", "Reduce your own roles to the ones you really do")}</li>
+        <li>{t("เพิ่มเครื่อง ตรวจขั้น และตรวจผู้อนุมัติ ตามหัวข้อด้านล่าง", "Add a machine, then check the stages and approvers as described below")}</li>
+      </Steps>
+    </Part>
+    <Part title={t("เพิ่มเครื่อง", "Add a machine")}>
+      <Steps>
+        <li>{t("เปิด", "Open")} <Go to={go.addMachine}>{t("เพิ่มเครื่อง", "Add machine")}</Go> {t("เลือกว่าเครื่องของใครและใช้ agent ตัวไหน เลือกเจ้าของให้ถูก เพราะเขาจะนับเป็นเจ้าของงาน", "and choose whose machine it is and which agent. Choose carefully: that person counts as the owner of the work")}</li>
+        <li>{t("ให้เจ้าของเครื่องเตรียมเครื่องตาม", "Ask the owner to prepare the machine as in")} <Go to="/guide?tab=machine">{t("คู่มือเจ้าของเครื่อง", "the machine owner guide")}</Go></li>
+        <li>{t("เมื่อเขาพร้อม กดขอคำสั่ง แล้วส่งให้เขาโดยตรง ใครมีคำสั่งนี้ก็เชื่อมเครื่องได้จนกว่ารหัสจะถูกใช้หรือครบ 10 นาที", "When they are ready, get the command and send it to them directly. Anyone who has it can connect a machine until the code is used or 10 minutes pass")}</li>
+        <li>{t("รอหน้าเว็บขึ้น ผ่าน ครบ 4 ข้อ ข้อสุดท้ายผ่านเมื่อเริ่มงานแรกแล้ว", "Wait for all 4 checks to say OK. The last one passes after the first piece of work starts")}</li>
+      </Steps>
+      <p>{t("ถ้าเว็บเปิดที่ localhost หรือ 127.0.0.1 จะเพิ่มได้เฉพาะเครื่องที่รันเว็บ เครื่องอื่นต้องใช้ที่อยู่เว็บที่เข้าถึงได้", "If awflow is open at localhost or 127.0.0.1, only the machine that runs it can be added. Other machines need an address they can reach")}</p>
+    </Part>
+    <Part title={t("เปิดปิดขั้น", "Turn stages on or off")}>
+      <Steps>
+        <li>{t("เปิด", "Open")} <Access to={go.settings("stages")} /> {t("แท็บ ขั้นตอนงาน เลือกขั้นที่ใช้ แล้วกดบันทึก", "then Stages, choose the ones to use and save")}</li>
+        <li>{t("ถ้ามีคำเตือนว่าขั้นหนึ่งต้องใช้เอกสารจากขั้นที่ปิดอยู่ ให้เปิดขั้นนั้นหรือยอมรับว่าจะไม่มีเอกสาร", "If a stage is marked as needing documents from one that is off, turn that one on or accept that the documents will be missing")}</li>
+        <li>{t("ให้ dev รันในโฟลเดอร์โปรเจกต์ แล้ว commit ไฟล์ตามที่คำสั่งบอก", "Ask a developer to run this in the project folder and commit the files it names")}<Cmd text={`node ${CONNECTOR} plan`} /></li>
+        <li>{t("ดูในแท็บเดิมว่าเครื่องขึ้น ใช้แผนล่าสุด", "Check on the same tab that the machine says Up to date")}</li>
+      </Steps>
+      <List>
+        <li>{t("การบันทึกบนเว็บอย่างเดียวยังไม่เปลี่ยนงานบนเครื่อง", "Saving on the web alone does not change work on the machine")}</li>
+        <li>{t("มีผลกับงานใหม่ที่เริ่มด้วย --scope awflow เท่านั้น งานที่ทำอยู่ใช้แผนเดิม", "Only new work started with --scope awflow uses it. Work in progress keeps its plan")}</li>
+      </List>
+    </Part>
+    <Part title={t("ตั้งว่าใครอนุมัติขั้นไหน", "Choose who approves each stage")}>
+      <p>{t("เปิด", "Open")} <Access to={go.settings("rules")} /> {t("แท็บ กฎการอนุมัติ แล้วกด แก้ ที่ขั้นนั้น", "then Approval rules, and press Edit on the stage")}</p>
+      <List>
+        <li>{t("ในกลุ่มเดียวกัน ใครคนหนึ่งผ่านก็พอ ถ้ามีหลายกลุ่ม ต้องผ่านครบทุกกลุ่ม", "Within a group, any one person is enough. With several groups, every group must approve")}</li>
+        <li>{t("เรื่องที่รออยู่และยังไม่มีใครกดใช้กฎใหม่ทันที", "Items nobody has decided yet use the new rule at once")}</li>
+        <li>{t("ถ้าทำงานคนเดียว ให้ปิดสองข้อใน กันอนุมัติกันเอง ไม่อย่างนั้นงานของคุณจะผ่านไม่ได้ ข้อที่กดไม่ได้มาจากกฎกลาง", "If you work alone, turn off both options under Separation of duties, or your own work cannot pass. Locked options come from the organisation rules")}</li>
+      </List>
+    </Part>
+    <Part title={t("ดูแลต่อ", "Day to day")}>
+      <List>
+        <li><Go to={go.status}>{t("สถานะระบบ", "System status")}</Go> {t("บอกผลที่ยังไม่ถึง agent และเครื่องที่ออฟไลน์", "shows results that have not reached the agent and machines that are offline")}</li>
+        <li>{t("แท็บ แจ้งเตือน ส่งเรื่องเข้า Slack, Mattermost หรือระบบของทีม", "The Notifications tab sends events to Slack, Mattermost or your own system")}</li>
+        <li>{t("นำคนออกจากโปรเจกต์จะตัดเครื่องของเขา และหยุดผลที่เขากดแต่ยังไม่ถึง agent", "Removing a person disconnects their machines and stops their decisions that have not reached the agent")}</li>
+      </List>
+    </Part>
+  </>;
+}
+
+function System() {
+  const go = usePlaces(), org = (tab?: string) => go.system(tab ? `/org?tab=${tab}` : "/org");
+  return <>
+    <Part title={t("เพิ่มคนในทีม", "Add people")}>
+      <Steps>
+        <li>{t("เปิด", "Open")} <Go to={go.system("/people")}>{t("บัญชีผู้ใช้", "Accounts")}</Go> {t("กด สร้างบัญชี แล้วเลือกชนิดบัญชี ตั้งวันหมดอายุได้", "press Create account and choose the account type. You can set an end date")}</li>
+        <li>{t("ส่งรหัสผ่านให้เจ้าตัว และให้เขาเปลี่ยนเองใน บัญชีของฉัน", "Give them the password and ask them to change it in My account")}</li>
+        <li>{t("ผู้ดูแลโปรเจกต์เพิ่มเขาเข้าโปรเจกต์และให้บทบาท ยกเว้นผู้ตรวจสอบ ซึ่งเห็นทุกโปรเจกต์อยู่แล้ว", "A project admin adds them to a project with a role. Auditors are the exception: they already see every project")}</li>
+      </Steps>
+    </Part>
+    <Part title={t("เมื่อมีคนออก", "When someone leaves")}>
+      <Steps>
+        <li>{t("เปิดบัญชีของเขา แท็บ โปรเจกต์และงาน แล้วเลือกคนดูแลงานที่ยังไม่เสร็จ คนรับนับเป็นเจ้าของงานด้วย", "Open their account, then Projects and work, and choose who looks after unfinished work. That person then counts as an owner too")}</li>
+        <li>{t("แท็บ เครื่องและการเข้าใช้ กด ปิดบัญชี เขาจะออกจากระบบ เครื่องถูกตัด และผลที่ยังไม่ถึง agent จะหยุด ประวัติยังอยู่", "Under Machines and access, press Disable account. They are signed out, their machines are disconnected and unsent decisions stop. The history stays")}</li>
+      </Steps>
+    </Part>
+    <Part title={t("ตั้งกฎกลาง", "Set organisation rules")}>
+      <p><Go to={org()}>{t("กฎกลาง", "Organisation rules")}</Go> {t("ใช้กับทุกโปรเจกต์ โปรเจกต์เพิ่มให้เข้มขึ้นได้ แต่ลดไม่ได้", "apply to every project. A project can be stricter, never looser")}</p>
+      <Terms items={[
+        [t("ความปลอดภัย", "Security"), t("กันอนุมัติกันเอง ออกจากระบบเอง ถามรหัสผ่านก่อนอนุมัติ ยืนยันตัวตนสองชั้น จำกัด IP และอายุบันทึกตรวจสอบ", "Separation of duties, automatic sign-out, password before approval, two-step sign-in, allowed IP addresses and how long to keep the audit log")],
+        [t("ผู้อนุมัติและชุดกฎ", "Approvers and rule sets"), t("ผู้อนุมัติที่ทุกโปรเจกต์ต้องมี และชุดกฎที่แต่ละโปรเจกต์เลือกใช้ได้", "Approvers every project must have, and rule sets a project can choose")],
+        [t("บทบาท", "Roles"), t("เพิ่มหรือเปลี่ยนชื่อบทบาท ลบได้เมื่อไม่มีที่ไหนใช้", "Add or rename roles. A role can be deleted when nothing uses it")],
+        [t("แม่แบบเอกสาร", "Templates"), t("หัวข้อที่เอกสารต้องมี ใช้ได้เมื่อ dev ดึงลงโปรเจกต์และคัดลอกตามที่คำสั่งบอก", "Sections a document must have. They take effect once a developer downloads them and copies them as the command says")],
+        [t("รหัส API", "API tokens"), t("ให้โปรแกรมอื่นอ่านข้อมูล อนุมัติไม่ได้", "Lets other programs read data. They cannot approve")],
+      ]} />
+      <p>{t("ยืนยันตัวตนสองชั้นต้องตั้ง AWFLOW_SECRET บนเซิร์ฟเวอร์ก่อน ส่วนอีเมลต้องตั้งค่าส่งเมลก่อน วิธีอยู่ใน README", "Two-step sign-in needs AWFLOW_SECRET on the server, and email needs mail settings. The README explains both")}</p>
+    </Part>
+    <Part title={t("ตรวจย้อนหลัง", "Look back")}>
+      <p><Go to={go.audit}>{t("บันทึกตรวจสอบ", "Audit log")}</Go> {t("เก็บการเข้าใช้ และการแก้บัญชี สิทธิ์ กฎ และเครื่อง ปุ่ม ตรวจว่ามีใครแก้ไหม หารายการที่ถูกแก้หรือลบ", "keeps sign-ins and changes to accounts, access, rules and machines. Check for tampering looks for entries that were changed or deleted")}</p>
+    </Part>
+    <Part title={t("ถ้าผู้ดูแลเข้าไม่ได้สักคน", "If no admin can sign in")}>
+      <p>{t("รันบนเซิร์ฟเวอร์ ในโฟลเดอร์ของ awflow ถ้าใช้ฐานข้อมูลในตัว ต้องหยุดเว็บก่อนและเติม --web-is-stopped คำสั่งนี้ปิดยืนยันตัวตนสองชั้นของบัญชีนั้นด้วย", "Run this on the server, in the awflow folder. With the built-in database, stop the web app first and add --web-is-stopped. It also turns off two-step sign-in for that account")}</p>
+      <Cmd text={`npm run recover-admin -- ${t("ชื่อผู้ใช้", "USERNAME")}`} />
+    </Part>
+  </>;
+}
+
+function Fix() {
+  const go = usePlaces();
+  return <Part title={t("อาการและวิธีแก้", "Problems and what to do")}>
+    <Terms items={[
+      [t("ไม่เห็นโปรเจกต์เลย", "You see no projects"), t("ขอให้ผู้ดูแลโปรเจกต์เพิ่มชื่อคุณ", "Ask a project admin to add you")],
+      [t("ไม่มีปุ่ม Approve", "There is no Approve button"), t("บทบาทของคุณไม่ได้ดูแลขั้นนั้น เป็นงานของคุณเอง หรือคุณกดไปแล้ว ข้อความในกล่องอนุมัติบอกว่าเป็นข้อไหน", "Your role does not cover the stage, it is your own work, or you already decided. The approval box says which")],
+      [t("กดแล้ว agent ไม่ทำต่อ", "You decided but the agent does not continue"), <>{t("ดูข้อความในกล่องอนุมัติ ถ้ารอเครื่อง ให้เจ้าของเครื่องเปิดตัวเชื่อม ถ้าส่งไม่สำเร็จ กด ส่งอีกครั้ง ผู้ดูแลดูรวมได้ที่", "Read the approval box. If it waits for the machine, the owner starts the connector. If sending failed, press Send again. Admins see them all in")} <Go to={go.status}>{t("สถานะระบบ", "System status")}</Go></>],
+      [t("AI-DLC ยังไม่บันทึกผล", "AI-DLC has not recorded the result"), t("เปิดแชตดูว่า agent ถามอะไรต่อไหม ตรวจก่อนกดส่งอีกครั้ง จะได้ไม่ส่งซ้ำ", "Open the chat and see if the agent asked something else. Check before sending again so it is not sent twice")],
+      [t("งานหยุดกลางทางหลังส่งเข้าแชต", "Work stops halfway after it is sent to the chat"), t("เปิด agent ในโฟลเดอร์นั้นด้วยตัวเองหนึ่งครั้งแล้วยอมรับ trust แท็บ บันทึก ของงานบอกคำสั่งที่เครื่องไม่อนุญาต", "Open the agent in that folder yourself once and accept the trust prompt. The work's Log tab lists commands the machine did not allow")],
+      [t("เครื่องขึ้นออฟไลน์", "The machine is offline"), <>{t("เครื่องไม่ได้ติดต่อเว็บเกิน 1 นาที รันในโฟลเดอร์โปรเจกต์", "It has not contacted the web for over a minute. Run this in the project folder")}<Cmd text={`node ${CONNECTOR} start`} /></>],
+      [t("ไม่พบโฟลเดอร์ aidlc/", "No aidlc/ folder"), t("คุณอยู่ผิดโฟลเดอร์ หรือยังไม่ได้ใส่ AI-DLC ลงโปรเจกต์ ดูคู่มือเจ้าของเครื่อง ข้อ 1", "You are in the wrong folder, or AI-DLC is not set up in the project. See step 1 of the machine owner guide")],
+      [t("รหัสจับคู่ไม่ถูกต้องหรือหมดอายุแล้ว", "The pairing code is wrong or has expired"), t("ขอคำสั่งใหม่จากผู้ดูแลโปรเจกต์", "Ask a project admin for a new command")],
+      [t("เครื่องนี้ถูกยกเลิกสิทธิ์", "This machine was disconnected"), t("ผู้ดูแลต้องเพิ่มเครื่องใหม่ แล้วคุณรันคำสั่งที่ได้", "An admin adds the machine again and you run the new command")],
+      [t("ตัวเชื่อมรุ่นเก่า", "Old connector"), <>{t("ยังใช้ได้แต่ไม่ได้ของใหม่ ปิดตัวเดิมแล้วรันในโฟลเดอร์โปรเจกต์ ไม่ต้องจับคู่ใหม่", "It still works but lacks new features. Stop it, then run this in the project folder. No new pairing needed")}<Cmd text={`curl -fsSL ${window.location.origin}/connector.mjs -o ${CONNECTOR} && node ${CONNECTOR} start`} /></>],
+      [t("ไม่เห็น commit ของงาน", "The work shows no commits"), t("โฟลเดอร์ไม่ได้ใช้ Git ยังไม่มี commit ที่แตะไฟล์ของ Unit หรือเปิดตัวเชื่อมด้วย --no-commits", "The folder does not use Git, no commit has touched the Unit's files yet, or the connector was started with --no-commits")],
+      [t("ปิดขั้นบนเว็บแล้ว แต่งานยังทำขั้นนั้น", "A stage is off on the web but work still does it"), t("งานนั้นเริ่มก่อนเปลี่ยน ยังไม่ได้รันคำสั่ง plan หรือไม่ได้เริ่มด้วย --scope awflow", "The work started before the change, the plan command was not run, or it was not started with --scope awflow")],
+    ]} />
+  </Part>;
+}
