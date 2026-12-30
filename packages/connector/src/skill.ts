@@ -37,7 +37,8 @@ Run these from the project root yourself. The person may be a BA or PM: do not a
 export function writeSkill(root: string): string[] {
   const written: string[] = [];
   for (const [agent, name] of Object.entries(SKILL_FILES)) {
-    if (agent === "codex" && !existsSync(path.join(root, ".codex"))) continue;
+    // Codex และ ZCode อ่านจาก .agents/skills เหมือนกัน
+    if (agent === "codex" && !existsSync(path.join(root, ".codex")) && !existsSync(path.join(root, ".zcode"))) continue;
     const file = path.join(root, name);
     rejectSymlinkPath(file);
     const before = existsSync(file) ? readFileSync(file, "utf8") : null;

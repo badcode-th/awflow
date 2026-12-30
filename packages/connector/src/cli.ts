@@ -7,13 +7,14 @@ import type { DeliveryReport, SyncRequest, SyncResponse } from "./protocol";
 import { resumeWithMessage, sessionBusy } from "./agent";
 import { Runner } from "./runner";
 import { chatOpen, findChat } from "./chats";
+import { zcodeCommand } from "./zcode";
 import { desktopNotice } from "./desktop";
 import { say } from "./say";
 import { connectorBuild } from "./build";
 import { runPlan } from "./plan";
 import { runContext } from "./context";
 import { runTemplates, type StoredPairing } from "./templates";
-import { checkBackground, isOn, logFile, otherConnectors, readContact, RESTART, saveContact, trimLog, turnOff, turnOn } from "./background";
+import { checkBackground, isOn, logFile, otherConnectors, readContact, RESTART, saveContact, trimLog, turnOff, turnOn, which } from "./background";
 import { runSync, runUpdate } from "./sync-all";
 import { writeSkill } from "./skill";
 
@@ -125,9 +126,15 @@ async function main() {
     root, build: connectorBuild(), log, busy: (s) => sessionBusy(s), open: chatOpen, notice: desktopNotice, noCommits: Boolean(v["no-commits"]),
     sync: (b: SyncRequest) => call<SyncResponse>(`${conf.url}/api/connector/sync`, b, conf.token),
     report: async (id: string, r: DeliveryReport) => { await call(`${conf.url}/api/connector/deliveries/${id}`, r, conf.token); },
-    send: async (s, m) => ((await findChat(s))?.agent === "codex"
-      ? resumeWithMessage(root, s, m, { agent: "codex", command: process.env.AWFLOW_CODEX ?? "codex", args: codexArgs, timeoutMs: 60 * 60_000 })
-      : resumeWithMessage(root, s, m, { command: process.env.AWFLOW_CLAUDE ?? "claude", args, timeoutMs: 60 * 60_000 })),
+    send: async (s, m) => {
+      const agent = (await findChat(s))?.agent, timeoutMs = 60 * 60_000;
+      if (agent === "codex") return resumeWithMessage(root, s, m, { agent, command: process.env.AWFLOW_CODEX ?? "codex", args: codexArgs, timeoutMs });
+      if (agent === "zcode") {
+        const z = zcodeCommand(Boolean(which("zcode")));
+        return z ? resumeWithMessage(root, s, m, { agent, ...z, timeoutMs }) : { ok: false, text: say("ไม่พบ ZCode บนเครื่องนี้", "ZCode was not found on this machine") };
+      }
+      return resumeWithMessage(root, s, m, { command: process.env.AWFLOW_CLAUDE ?? "claude", args, timeoutMs });
+    },
   });
   let stop = false, updated = false;
   const build = connectorBuild();

@@ -3,8 +3,9 @@ import { execFile } from "node:child_process";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { zcodeDb, zcodeRunning, zcodeSaid, zcodeUpdated } from "./zcode";
 
-export type Agent = "claude" | "codex";
+export type Agent = "claude" | "codex" | "zcode";
 export interface Chat { agent: Agent; file: string }
 export interface Said { role: "user" | "assistant"; at: number; text: string }
 
@@ -22,6 +23,7 @@ export async function findChat(session: string): Promise<Chat | null> {
   return chat;
 }
 async function search(session: string): Promise<Chat | null> {
+  if (session.startsWith("sess_")) return zcodeUpdated(session) === null ? null : { agent: "zcode", file: zcodeDb() };
   for (const dir of await list(claudeDir())) {
     const file = path.join(claudeDir(), dir, `${session}.jsonl`);
     if (await stat(file).catch(() => null)) return { agent: "claude", file };
@@ -41,6 +43,7 @@ async function search(session: string): Promise<Chat | null> {
 export async function chatOpen(session: string): Promise<boolean> {
   const chat = await findChat(session);
   if (chat?.agent === "codex") return held(chat.file);
+  if (chat?.agent === "zcode") return zcodeRunning();
   const dir = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(homedir(), ".claude"), "sessions");
   for (const name of await list(dir)) if (name.endsWith(".json")) try {
     const s = JSON.parse(await readFile(path.join(dir, name), "utf8")) as { sessionId?: string; kind?: string; pid?: number };
@@ -64,6 +67,7 @@ export async function said(session: string): Promise<Said[]> {
   const chat = await findChat(session);
   if (!chat) return [];
   const out: Said[] = [];
+  if (chat.agent === "zcode") return zcodeSaid(session);
   for (const line of (await readTail(chat.file)).split("\n")) try {
     const s = (chat.agent === "claude" ? fromClaude : fromCodex)(JSON.parse(line));
     if (s) out.push(s);

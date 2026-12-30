@@ -5,6 +5,7 @@ import { accessSync, constants, existsSync, mkdirSync, readFileSync, readlinkSyn
 import { homedir } from "node:os";
 import path from "node:path";
 import { say } from "./say";
+import { zcodeCommand } from "./zcode";
 
 /** รหัสจบที่บอกให้ระบบเปิดใหม่ทันที ใช้ตอนไฟล์ตัวเชื่อมถูกอัปเดต จบด้วย 0 แปลว่าไม่ต้องเปิดใหม่ */
 export const RESTART = 75;
@@ -104,12 +105,12 @@ export function checkBackground(root: string, script: string) {
   if (process.platform === "linux") try { quiet("systemctl", ["--user", "show-environment"]); } catch { throw new Error(say("เครื่องนี้ไม่มี systemd ของผู้ใช้ ใช้คำสั่ง start แทน", "This machine has no systemd user session. Use start instead")); }
   if (!script.endsWith(".mjs")) throw new Error(say("เปิดเบื้องหลังได้จากไฟล์ awflow.mjs ที่ดาวน์โหลดจากเว็บเท่านั้น", "The background service needs the awflow.mjs file downloaded from the web"));
   if (/[\n\r]/.test(root)) throw new Error(say("ชื่อโฟลเดอร์ใช้ไม่ได้", "This folder name cannot be used"));
-  if (!which(process.env.AWFLOW_CLAUDE ?? "claude") && !which(process.env.AWFLOW_CODEX ?? "codex")) throw new Error(say("ไม่พบคำสั่ง claude หรือ codex บนเครื่องนี้ ติดตั้งก่อนแล้วลองใหม่", "Neither the claude nor the codex command was found. Install one, then try again"));
+  if (!which(process.env.AWFLOW_CLAUDE ?? "claude") && !which(process.env.AWFLOW_CODEX ?? "codex") && !zcodeCommand(Boolean(which("zcode")))) throw new Error(say("ไม่พบคำสั่ง claude หรือ codex บนเครื่องนี้ ติดตั้งก่อนแล้วลองใหม่", "Neither the claude nor the codex command was found. Install one, then try again"));
   const open = otherConnectors(root).find((p) => !p.background);
   if (open) throw new Error(say(`มีตัวเชื่อมเปิดอยู่ในเทอร์มินัล (โปรเซส ${open.pid}) ให้เจ้าของเครื่องกด Ctrl+C ที่หน้าต่างนั้นก่อน แล้วลองใหม่`, `A connector is open in a terminal (process ${open.pid}). The machine owner presses Ctrl+C there first, then try again`));
 }
 
-const KEEP = ["PATH", "AWFLOW_HOME", "AWFLOW_CLAUDE", "AWFLOW_CODEX", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "LANG", "NODE_EXTRA_CA_CERTS", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy"];
+const KEEP = ["PATH", "AWFLOW_HOME", "AWFLOW_CLAUDE", "AWFLOW_CODEX", "AWFLOW_ZCODE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "LANG", "NODE_EXTRA_CA_CERTS", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy"];
 /** เปิดบริการแล้วรอจนติดต่อเว็บได้จริง คืนปัญหาเป็นข้อความเมื่อยังติดต่อไม่ได้ */
 export async function turnOn(o: { root: string; home: string; script: string; args: string[]; restart?: boolean; waitMs?: number }): Promise<string | null> {
   const file = unitFile(o.root), log = logFile(o.home, o.root);
