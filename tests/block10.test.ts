@@ -10,6 +10,8 @@ import * as tokenIdRoute from "@/app/api/tokens/[id]/route";
 import * as ruleSetRoute from "@/app/api/rule-sets/route";
 import * as ruleSetExportRoute from "@/app/api/rule-sets/[id]/export/route";
 import * as applyRoute from "@/app/api/projects/[id]/rules/apply/route";
+import * as projectRoute from "@/app/api/projects/route";
+import * as presetRoute from "@/app/api/rule-presets/route";
 import * as projectsV1 from "@/app/api/v1/projects/route";
 import * as auditV1 from "@/app/api/v1/audit/route";
 
@@ -78,6 +80,34 @@ test("rule sets validate roles, apply through the shared project rule path, and 
   expect((await bad.json()).error).toContain("Unknown");
   const duplicate = await ruleSetRoute.POST(req("POST", "/api/rule-sets", { name: "strict", rules }), {});
   expect(duplicate.status).toBe(409);
+});
+
+test("built-in presets are listed, apply their policy, and respect organisation locks", async () => {
+  await sql("insert into rule_sets (id,name,rules,built_in) values ('solo','__awflow_builtin_solo__',$1,'solo'),('small','__awflow_builtin_small__',$1,'small'),('full','__awflow_builtin_full__',$1,'full')", [json(rules)]);
+  await startSession("admin");
+  const listed = await ruleSetRoute.GET(req("GET", "/api/rule-sets"), {}), rows = await listed.json();
+  expect(rows.filter((x: { builtIn?: boolean }) => x.builtIn).map((x: { id: string }) => x.id)).toEqual(["solo", "small", "full"]);
+  expect(rows.find((x: { id: string }) => x.id === "small")).toMatchObject({ name: "Small team", recommended: true, description: "One other person approves; the work owner cannot", forbidden: false, policy: { ownerCanApprove: false, oneManyRoles: false } });
+  const presets = await presetRoute.GET(req("GET", "/api/rule-presets"), {}), presetBody = await presets.json();
+  expect(presetBody).toMatchObject({ soloForbidden: false, presets: [{ id: "solo" }, { id: "small", recommended: true }, { id: "full" }] });
+
+  const created = await projectRoute.POST(req("POST", "/api/projects", { name: "Solo project", presetId: "solo" }), {}), createdBody = await created.json();
+  expect(created.status).toBe(200);
+  expect((await sql<{ owner_can_approve: boolean; one_many_roles: boolean }>("select owner_can_approve,one_many_roles from projects where id=$1", [createdBody.id]))[0]).toEqual({ owner_can_approve: true, one_many_roles: false });
+  expect((await applyRoute.POST(req("POST", "/api/projects/p/rules/apply", { ruleSetId: "small" }), ctx("p"))).status).toBe(200);
+  expect((await sql<{ owner_can_approve: boolean; one_many_roles: boolean }>("select owner_can_approve,one_many_roles from projects where id='p'"))[0]).toEqual({ owner_can_approve: false, one_many_roles: false });
+
+  await sql("update org_settings set lock_owner=true,lock_roles=true");
+  expect((await presetRoute.GET(req("GET", "/api/rule-presets"), {})).status).toBe(200);
+  const locked = await (await presetRoute.GET(req("GET", "/api/rule-presets"), {})).json();
+  expect(locked.soloForbidden).toBe(true);
+  expect(locked.presets.slice(0, 2)).toMatchObject([{ id: "solo", forbidden: true }, { id: "small", forbidden: false }]);
+  expect((await projectRoute.POST(req("POST", "/api/projects", { name: "Blocked solo", presetId: "solo" }), {})).status).toBe(403);
+  expect((await projectRoute.POST(req("POST", "/api/projects", { name: "Still small", presetId: "small" }), {})).status).toBe(200);
+  const { rulePreset } = await import("@/lib/rule-presets");
+  // ทีมเล็กผ่านด้วยคนเดียวต่อขั้น เต็มรูปแบบยังต้องสองฝ่าย
+  expect(rulePreset("small").rules.every((r) => r.requirements.length === 1)).toBe(true);
+  expect(rulePreset("full").rules.some((r) => r.requirements.length === 2)).toBe(true);
 });
 
 test("every v1 list pages, filters by state, stays inside the token's projects and returns exactly the documented fields", async () => {

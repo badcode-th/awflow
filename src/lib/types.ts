@@ -121,7 +121,11 @@ export interface Notice { id: string; kind: "gate" | "question" | "held" | "fail
   /** ขั้นหรือคำถามนั้นปิดไปแล้ว ไม่มีใครต้องทำอะไรต่อ */
   closed: boolean }
 export interface ApiToken { id: string; name: string; createdBy: string; createdAt: string; lastUsedAt: string | null; expiresOn: string | null; projectIds: string[] | null }
-export interface RuleSet { id: string; name: string; rules: Rule[]; updatedAt: string }
+export interface RuleSet {
+  id: string; name: string; rules: Rule[]; createdAt: string; updatedAt: string;
+  builtIn?: boolean; description?: string; recommended?: boolean; forbidden?: boolean;
+  policy?: ApprovalPolicy;
+}
 
 export interface DocTemplate { name: string; body: string; updatedAt: string; updatedBy: string }
 /** unread และ all นับทุกเรื่องของคนนั้น ส่วน total นับเฉพาะที่ตรงกับตัวกรอง */
@@ -150,7 +154,11 @@ export interface ApiToken {
   id: string; name: string; createdBy: string; createdAt: string; lastUsedAt: string | null;
   expiresOn: string | null; projectIds: string[] | null;
 }
-export interface RuleSet { id: string; name: string; rules: Rule[]; createdAt: string; updatedAt: string }
+export interface RuleSet {
+  id: string; name: string; rules: Rule[]; createdAt: string; updatedAt: string;
+  builtIn?: boolean; description?: string; recommended?: boolean; forbidden?: boolean;
+  policy?: ApprovalPolicy;
+}
 
 export interface WikiItem { path: string; title: string; updatedAt: string; workId: string | null; work: string | null }
 export interface WikiIndex { docs: WikiItem[]; skipped: number; images: string[] }

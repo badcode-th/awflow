@@ -32,10 +32,10 @@ export function RuleSets() {
     <Panel><Head title={t("ชุดกฎ", "Rule sets")} sub={t("เป็นแม่แบบ ยังไม่มีผลจนกว่าโปรเจกต์จะกด ใช้ชุดกฎ แก้ทีหลังไม่กระทบโปรเจกต์ที่ใช้ไปแล้ว", "A template. It does nothing until a project uses it, and later edits do not change those projects")} action={<div className="flex flex-wrap gap-2"><BigButton variant="outline" onClick={() => file.current?.click()}>{t("นำเข้าไฟล์", "Import file")}</BigButton><BigButton variant="outline" onClick={() => setOpen({ id: null, name: "", rules: [] })}>{t("เพิ่มชุดกฎ", "Add rule set")}</BigButton></div>} />
       <input ref={file} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-label={t("ไฟล์ชุดกฎ", "Rule set file")} onChange={(e) => { void read(e.target.files?.[0]); e.target.value = ""; }} />
       <Load q={q}>{(xs) => <>{!xs.length && <p className="py-2 text-muted-foreground">{t("ยังไม่มี", "None yet")}</p>}
-        <Paged items={xs} size={20}>{(rows) => rows.map((x) => <Line key={x.id} main={<Two top={x.name} sub={t(`กำหนด ${x.rules.length} ขั้น`, `Sets ${x.rules.length} ${x.rules.length === 1 ? "stage" : "stages"}`)} />}>
-          <TextButton aria-label={t(`แก้ ${x.name}`, `Edit ${x.name}`)} onClick={() => setOpen({ ...x })}>{t("แก้", "Edit")}</TextButton>
+        <Paged items={xs} size={20}>{(rows) => rows.map((x) => <Line key={x.id} main={<Two top={x.name} sub={x.description ?? t(`กำหนด ${x.rules.length} ขั้น`, `Sets ${x.rules.length} ${x.rules.length === 1 ? "stage" : "stages"}`)} />}>
+          {!x.builtIn && <TextButton aria-label={t(`แก้ ${x.name}`, `Edit ${x.name}`)} onClick={() => setOpen({ ...x })}>{t("แก้", "Edit")}</TextButton>}
           <a href={`/api/rule-sets/${x.id}/export`} download className="flex min-h-11 items-center px-3 underline underline-offset-3">{t("ดาวน์โหลด", "Download")}</a>
-          <TextButton aria-label={t(`ลบ ${x.name}`, `Delete ${x.name}`)} disabled={act.isPending} onClick={() => { if (confirm(t(`ลบชุดกฎ ${x.name}? โปรเจกต์ที่ใช้ไปแล้วไม่เปลี่ยน`, `Delete the rule set ${x.name}? Projects that already used it do not change`))) act.mutate(() => api(`/rule-sets/${x.id}`, { method: "DELETE" })); }}>{t("ลบ", "Delete")}</TextButton></Line>)}</Paged></>}</Load>
+          {!x.builtIn && <TextButton aria-label={t(`ลบ ${x.name}`, `Delete ${x.name}`)} disabled={act.isPending} onClick={() => { if (confirm(t(`ลบชุดกฎ ${x.name}? โปรเจกต์ที่ใช้ไปแล้วไม่เปลี่ยน`, `Delete the rule set ${x.name}? Projects that already used it do not change`))) act.mutate(() => api(`/rule-sets/${x.id}`, { method: "DELETE" })); }}>{t("ลบ", "Delete")}</TextButton>}</Line>)}</Paged></>}</Load>
       <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(null)}><DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         {open?.stage ? <RuleForm key={open.stage} stage={open.stage} name={stages.find((s) => s.slug === open.stage)?.name} groups={open.rules.find((r) => r.stage === open.stage)?.requirements ?? requirementsFor(open.stage, [])} busy={false}
           onSave={(requirements) => setOpen({ ...open, stage: undefined, rules: [...open.rules.filter((r) => r.stage !== open.stage), { stage: open.stage!, requirements }] })} />
@@ -54,9 +54,9 @@ export function ApplyRuleSet({ projectId }: { projectId: string }) {
   const q = useSets(), qc = useQueryClient(), [open, setOpen] = useState(false), [id, setId] = useState("");
   const act = useMutation({ mutationFn: () => post(`/projects/${projectId}/rules/apply`, { ruleSetId: id }), onError: (e) => { toast.error(e.message); }, onSuccess: () => { setOpen(false); toast.success(t("ใช้ชุดกฎแล้ว", "Rule set applied")); }, onSettled: () => qc.invalidateQueries() });
   if (!q.data?.length) return null;
-  return <><BigButton variant="outline" onClick={() => { setId(q.data[0].id); setOpen(true); }}>{t("ใช้ชุดกฎ", "Use a rule set")}</BigButton>
+  return <><BigButton variant="outline" onClick={() => { setId((q.data.find((x) => x.recommended && !x.forbidden) ?? q.data.find((x) => !x.forbidden) ?? q.data[0]).id); setOpen(true); }}>{t("ใช้ชุดกฎ", "Use a rule set")}</BigButton>
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle>{t("ใช้ชุดกฎกับโปรเจกต์นี้", "Use a rule set in this project")}</DialogTitle><DialogDescription className="text-base">{t("ขั้นด้านล่างจะใช้กฎชุดนี้ ขั้นอื่นคงเดิม เรื่องที่รออยู่และยังไม่มีใครกดจะใช้กฎใหม่ทันที", "The stages below get these rules. Other stages stay as they are. Applies at once to items nobody has decided yet")}</DialogDescription></DialogHeader>
-      <Pick label={t("ชุดกฎ", "Rule set")} value={id} options={q.data} onChange={setId} />
+      <Pick label={t("ชุดกฎ", "Rule set")} value={id} options={q.data.filter((x) => !x.forbidden)} onChange={setId} />
       <ul>{q.data.find((x) => x.id === id)?.rules.map((r) => <li key={r.stage} className="border-b py-2"><Two top={stageName(r.stage)} sub={say(r.requirements)} /></li>)}</ul>
       <BigButton disabled={act.isPending} onClick={() => act.mutate()}>{t("ใช้กฎชุดนี้", "Use these rules")}</BigButton></DialogContent></Dialog></>;
 }

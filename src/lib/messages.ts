@@ -65,6 +65,7 @@ const EN: Record<string, string> = {
   "บทบาทไม่ถูกต้อง": "Invalid role",
   "ไม่พบโปรเจกต์นี้": "Project not found",
   "กฎกลางไม่ให้ปิดข้อนี้": "The organisation rules do not allow turning this off",
+  "ชุดกฎสำเร็จรูปแก้ไม่ได้": "Built-in rule sets cannot be edited or deleted",
   "ไม่พบคนนี้": "Person not found",
   "ไม่พบสมาชิกนี้": "Member not found",
   "ต้องมีผู้ดูแลโปรเจกต์ที่เปิดใช้งานเหลืออย่างน้อยหนึ่งคน": "At least one active project admin must remain",

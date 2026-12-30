@@ -2,6 +2,7 @@ import "server-only";
 import { mkdirSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
+import { rulePreset } from "@/lib/rule-presets";
 
 /** คำสั่ง SQL แยกทีละคำสั่งเพื่อให้ PostgreSQL และ PGlite ใช้ชุดเดียวกันได้ */
 const SCHEMA = [
@@ -230,9 +231,15 @@ const SCHEMA = [
     token_id text primary key references api_tokens(id) on delete cascade,
     window_start timestamptz not null, request_count int not null default 0)`,
   `create table if not exists rule_sets (
-    id text primary key, name text not null, rules jsonb not null,
+    id text primary key, name text not null, rules jsonb not null, built_in text,
     created_at timestamptz not null default now(), updated_at timestamptz not null default now())`,
+  `alter table rule_sets add column if not exists built_in text`,
   `create unique index if not exists rule_sets_name_lower on rule_sets (lower(name))`,
+  `insert into rule_sets (id,name,rules,built_in) values
+    ('solo','__awflow_builtin_solo__','${JSON.stringify(rulePreset("solo").rules)}','solo'),
+    ('small','__awflow_builtin_small__','${JSON.stringify(rulePreset("small").rules)}','small'),
+    ('full','__awflow_builtin_full__','${JSON.stringify(rulePreset("full").rules)}','full')
+    on conflict do nothing`,
   `create table if not exists doc_templates (
     name text primary key, body text not null, updated_at timestamptz not null default now(), updated_by_name text not null)`,
   `alter table machines add column if not exists connector_build text`,
