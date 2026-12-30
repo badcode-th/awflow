@@ -43,10 +43,24 @@ function Ask({ latest }: { latest: QuestionDetail }) {
           ? <Panel className="rounded-md border px-5 py-6 md:px-8"><h2 className="sr-only">{t("ข้อความจาก agent", "Message from the agent")}</h2><Doc text={q.context} /></Panel>
           : <details className="border-y"><summary className="min-h-11 cursor-pointer py-2.5">{t("ข้อความจาก agent ตอนที่ถาม", "What the agent said when it asked")}</summary><div className="pb-5"><Doc text={q.context} /></div></details>)}
         {outdated ? <Note title={t("คำถามเปลี่ยนไปแล้ว", "The question has changed")}>{t("อ่านฉบับใหม่ก่อน แล้วจึงตอบ", "Read the new version before you answer")}<BigButton className="mt-3" onClick={() => setRead(latest)}>{t("ดูคำถามใหม่", "Show new question")}</BigButton></Note>
-          : toAnswer(q) ? <Form key={q.digest} q={q} /> : <Given q={q} />}
+          : !toAnswer(q) ? <Given q={q} /> : guideOption(q) ? <Start key={q.digest} q={q} /> : <Form key={q.digest} q={q} />}
         {!outdated && <Forward q={q} />}
       </div>
     </>
+  );
+}
+
+/** AI-DLC ถามก่อนว่าจะตอบแบบไหน บนเว็บตอบได้ทีละข้อเท่านั้น จึงเหลือปุ่มเดียว คนยังเป็นคนกดเอง */
+const guideOption = (q: QuestionDetail) => (q.type === "answer-mode" && q.items.length === 1 ? q.items[0].options.find((o) => o.label === "Guide me") : undefined);
+
+function Start({ q }: { q: QuestionDetail }) {
+  const qc = useQueryClient();
+  const send = useMutation({ mutationFn: () => post(`/questions/${q.id}/answer`, { digest: q.digest, answers: [{ key: q.items[0].key, values: [guideOption(q)!.value], text: "" }] }), onError: (e) => { toast.error(e.message); }, onSettled: () => qc.invalidateQueries() });
+  return (
+    <div className="grid gap-3">
+      <p>{t("agent เตรียมคำถามไว้แล้ว กดเริ่ม แล้วคำถามจะขึ้นมาที่นี่", "The agent has questions ready. Press start and they will appear here")}</p>
+      <BigButton className="w-fit" disabled={send.isPending} onClick={() => send.mutate()}>{t("เริ่มตอบคำถาม", "Start answering")}</BigButton>
+    </div>
   );
 }
 

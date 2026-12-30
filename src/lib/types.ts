@@ -81,7 +81,7 @@ export interface WorkDetail extends WorkItem {
 export interface ProjectItem { id: string; name: string; demo: boolean; isAdmin: boolean; works: WorkItem[];
   /** null เมื่อยังไม่มีเครื่องไหนส่งรายการ repo มา */
   repos: RepoItem[] | null }
-export interface Overview { gates: GateItem[]; works: WorkItem[]; chart: { day: string; approve: number; change: number }[]; waiting: RoleWait[] }
+export interface Overview { gates: GateItem[]; questions: QuestionItem[]; works: WorkItem[]; chart: { day: string; approve: number; change: number }[]; waiting: RoleWait[] }
 /** เวลาที่เรื่องรอแต่ละบทบาทใน 30 วันล่าสุด */
 export interface RoleWait { role: string; open: number; oldest: string | null; done: number; medianHours: number | null }
 export interface HistoryItem {

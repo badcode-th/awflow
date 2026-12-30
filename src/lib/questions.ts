@@ -3,7 +3,7 @@ import type { Label } from "./status";
 import { t } from "@/lib/i18n";
 
 const TYPES: Record<string, string> = {
-  "stage-question": t("คำถามก่อนเริ่มทำ", "Questions before starting"), "summary-confirmation": t("ยืนยันสรุปคำตอบ", "Confirm the summary"), "answer-mode": t("เลือกวิธีตอบคำถาม", "Choose how to answer"),
+  "stage-question": t("คำถามก่อนเริ่มทำ", "Questions before starting"), "summary-confirmation": t("ยืนยันสรุปคำตอบ", "Confirm the summary"), "answer-mode": t("agent พร้อมถามแล้ว", "The agent is ready to ask"),
   "learnings-note": t("สิ่งที่อยากให้จำไว้", "What to remember"), "assumption-confirmation": t("ยืนยันข้อสันนิษฐาน", "Confirm assumptions"), "artifact-reuse": t("ใช้เอกสารเดิมหรือทำใหม่", "Reuse or redo documents"),
   "verification-command": t("คำสั่งที่ใช้ทดสอบ", "Test command"), "construction-policy": t("วิธีทำงานช่วงเขียนโค้ด", "How to work while building"), "autonomy-choice": t("ให้ agent ทำต่อเองแค่ไหน", "How far the agent may go alone"),
   chat: t("agent หยุดรอคำตอบ", "The agent stopped for an answer"),

@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from "vitest";
 import type { SnapshotQuestion, WorkSnapshot } from "../packages/connector/src/protocol";
 import { ingest } from "@/server/core";
 import { json, sql } from "@/server/db";
-import { remindWaiting } from "@/server/reminders";
+import { inRemindWindow, remindWaiting } from "@/server/reminders";
 
 const hoursAgo = (n: number) => new Date(Date.now() - n * 36e5).toISOString();
 const work = (askedAt: string): WorkSnapshot => {
@@ -14,6 +14,8 @@ const work = (askedAt: string): WorkSnapshot => {
 const notices = () => sql<{ user_id: string; kind: string; read_at: Date | null }>("select user_id,kind,read_at from notifications where kind in ('reminder','overdue') order by kind,user_id");
 
 beforeEach(async () => {
+  // เทสต์ต้องไม่ขึ้นกับเวลาที่รัน
+  process.env.AWFLOW_REMIND_WINDOW = "always";
   await sql("truncate users, projects, machines cascade");
   for (const id of ["boss", "po"]) await sql("insert into users (id,username,name,password_hash) values ($1,$1,$1,'x')", [id]);
   await sql("insert into projects (id,name) values ('p','P')");
@@ -46,4 +48,11 @@ test("ครบ 24 ชั่วโมงบอกผู้ดูแลโปร�
   expect((await notices()).find((n) => n.kind === "reminder")?.read_at).not.toBeNull();
   await remindWaiting();
   expect(await notices()).toHaveLength(2);
+});
+
+test("เตือนเฉพาะเวลาทำงานไทย", () => {
+  const at = (iso: string) => inRemindWindow(new Date(iso), "");
+  expect([at("2026-12-31T08:00:00+07:00"), at("2026-12-31T19:59:00+07:00")]).toEqual([true, true]);
+  expect([at("2026-12-31T02:00:00+07:00"), at("2026-12-31T20:00:00+07:00"), at("2027-01-02T10:00:00+07:00")]).toEqual([false, false, false]);
+  expect(inRemindWindow(new Date("2027-01-02T02:00:00+07:00"), "always")).toBe(true);
 });

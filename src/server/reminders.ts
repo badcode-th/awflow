@@ -12,13 +12,22 @@ const hours = (value: string | undefined, fallback: number) => {
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
 
+/** เตือนเฉพาะ 8:00 ถึง 20:00 จันทร์ถึงศุกร์ เวลาไทย นอกช่วงนั้นรอส่งรอบถัดไป ตั้ง AWFLOW_REMIND_WINDOW=always เพื่อส่งตลอด */
+export function inRemindWindow(now: Date, setting = process.env.AWFLOW_REMIND_WINDOW) {
+  if (setting === "always") return true;
+  const [, from = 8, to = 20] = /^(\d{1,2})-(\d{1,2})$/.exec(setting ?? "")?.map(Number) ?? [];
+  const local = new Date(now.getTime() + 7 * 36e5), day = local.getUTCDay(), hour = local.getUTCHours();
+  return day >= 1 && day <= 5 && hour >= from && hour < to;
+}
+
 const SOURCES = [
   { table: "gates", since: "opened_at", path: "gates" },
   { table: "questions", since: "asked_at", path: "questions" },
 ] as const;
 
 /** ครบเวลาแรกเตือนคนที่กดได้ ครบเวลาที่สองบอกผู้ดูแลโปรเจกต์ อย่างละครั้งต่อรอบ */
-export async function remindWaiting() {
+export async function remindWaiting(now = new Date()) {
+  if (!inRemindWindow(now)) return;
   const late = hours(process.env.AWFLOW_ESCALATE_HOURS, 24);
   const levels = [
     { column: "reminded_at", after: hours(process.env.AWFLOW_REMIND_HOURS, 4), kind: "reminder" },

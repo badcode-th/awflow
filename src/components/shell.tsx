@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CircleQuestionMark, FolderOpen, KeyRound, ChevronDown, Languages, LogOut, SquareCheckBig, type LucideIcon, Settings } from "lucide-react";
+import { ChartColumn, CircleQuestionMark, FolderOpen, KeyRound, ChevronDown, Languages, LogOut, SquareCheckBig, type LucideIcon, Settings } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Bell } from "@/components/bell";
 import { Logo } from "@/components/logo";
@@ -81,7 +81,7 @@ function Menu({ settings, system, auditor }: { settings: boolean; system: boolea
       <SidebarHeader className="px-4 pt-4 pb-1"><Link href="/" className="flex min-h-11 items-center px-2"><Logo /></Link></SidebarHeader>
       <SidebarContent>
         <Group items={[["/", t("งานของฉัน", "My work"), SquareCheckBig, mine], ["/projects", t("โปรเจกต์", "Projects"), FolderOpen],
-          ...(settings || system || auditor ? [["/settings", t("ตั้งค่า", "Settings"), Settings] satisfies Item] : [])]} />
+          ...(settings || system || auditor ? [["/dashboard", t("ภาพรวม", "Overview"), ChartColumn] satisfies Item, ["/settings", t("ตั้งค่า", "Settings"), Settings] satisfies Item] : [])]} />
       </SidebarContent>
     </Sidebar>
   );

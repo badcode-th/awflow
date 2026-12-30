@@ -6,10 +6,8 @@ import { toast } from "sonner";
 import { BigButton, Choose, DemoTag, Empty, Load, PageHead, Pill, TableBox, Two } from "@/components/bits";
 import { Pager, UrlFind, useUrl } from "@/components/paged";
 import { Pick } from "@/components/pick";
-import { ReviewStats } from "@/components/review-stats";
 import { useProject } from "@/components/shell";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useMe } from "@/components/first-run";
 import { api } from "@/lib/api";
 import { toCsv } from "@/lib/csv";
 import { bangkokDay, fmtAt } from "@/lib/format";
@@ -18,7 +16,7 @@ import { people } from "@/lib/pick";
 import { allStages, stageName } from "@/lib/stages";
 import { useStages } from "@/lib/use-stages";
 import type { Label } from "@/lib/status";
-import type { HistoryItem, HistoryPage, ProjectItem } from "@/lib/types";
+import type { HistoryItem, HistoryPage } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
 const SIZE = 25;
@@ -28,8 +26,6 @@ const received = (h: HistoryItem): Label => h.delivery === "confirmed" ? { text:
   : h.delivery === "stale" ? { text: t("ไม่ได้ใช้ผลนี้", "Not used"), tone: "plain" } : h.delivery ? { text: t("ยังไม่ยืนยัน", "Not confirmed"), tone: "plain" } : { text: t("รอบทบาทอื่น", "Waiting for other roles"), tone: "plain" };
 
 export default function Page() {
-  const me = useMe();
-  const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<ProjectItem[]>("/projects") });
   const { project } = useProject(), extra = useStages(), [url, setUrl] = useUrl(), [saving, setSaving] = useState(false);
   const page = pageFrom(url.get("page")), range = RANGES.find(([v]) => v === url.get("range"))?.[0] ?? "all", kind = KINDS.find(([v]) => v === url.get("kind"))?.[0] ?? "all", person = url.get("person"), stage = url.get("stage"), find = url.get("q");
   const path = (more: Record<string, string>) => `/history?${new URLSearchParams({ ...(find && { q: find }), ...(kind !== "all" && { kind }), ...(person && { person }), ...(stage && { stage }), ...(project && { project }), ...(range !== "all" && { from: bangkokDay(-Number(range)) }), ...more })}`;
@@ -75,7 +71,6 @@ export default function Page() {
         )}
         <Pager page={page} size={SIZE} total={d.total} onPage={(n) => setUrl({ page: n })} />
       </div>}</Load>
-      {(me.data?.isAuditor || me.data?.isAdmin || projects.data?.some((x) => x.isAdmin)) && <ReviewStats />}
     </>
   );
 }

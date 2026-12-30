@@ -185,7 +185,8 @@ export async function overview(user: User, projectId: string | null): Promise<Ov
     return { day, approve: n("approve"), change: n("change") };
   });
   const waiting = await roleWaiting(user, projectId);
-  return { gates, works, chart, waiting };
+  const questions = pick(await questionItems(user, seesAll(user)));
+  return { gates, questions, works, chart, waiting };
 }
 
 type WaitingGate = Pick<GateRow, "id" | "requirements" | "digest" | "opened_at" | "closed_at"> & {
