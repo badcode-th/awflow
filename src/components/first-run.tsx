@@ -25,7 +25,7 @@ export function AddProject() {
   }
   return (
     <div className="grid max-w-sm gap-8">
-      <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); const name = new FormData(e.currentTarget).get("name"); void run(async () => `/settings/${(await post<{ id: string }>("/projects", { name })).id}`); }}>
+      <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); const name = new FormData(e.currentTarget).get("name"); void run(async () => `/settings/${(await post<{ id: string }>("/projects", { name })).id}/machine`); }}>
         <Field name="name" label={t("ชื่อโปรเจกต์", "Project name")} maxLength={80} />
         <BigButton type="submit" disabled={busy}>{t("เพิ่ม แล้วไปเพิ่มเครื่อง", "Add, then connect a machine")}</BigButton>
       </form>

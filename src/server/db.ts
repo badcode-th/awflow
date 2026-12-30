@@ -235,6 +235,7 @@ const SCHEMA = [
   `alter table projects add column if not exists installed_stages jsonb`,
   `alter table projects add column if not exists plan jsonb`,
   `alter table machines add column if not exists plan jsonb`,
+  `alter table pair_codes add column if not exists machine_id text`,
 ] as const;
 const SCHEMA_TEXT = SCHEMA.join("\n");
 

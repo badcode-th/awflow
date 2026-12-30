@@ -10,10 +10,10 @@ import { StagePlan } from "@/components/stage-plan";
 import { Webhooks } from "@/components/webhooks";
 import { Checks, RuleForm } from "@/components/rule-form";
 import { ApplyRuleSet } from "@/components/rule-sets";
-import { Cmd, CONNECTOR, OldConnector, UpdateConnector } from "@/components/connector-help";
+import { OldConnector, UpdateConnector } from "@/components/connector-help";
 import { useMe } from "@/components/first-run";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { api, post } from "@/lib/api";
+import { api } from "@/lib/api";
 import { matches, people } from "@/lib/pick";
 import { fmtAt } from "@/lib/format";
 import { requirementsFor, type Requirement } from "@/lib/stages";
@@ -21,7 +21,7 @@ import type { ApprovalPolicy, ProjectAdmin } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
 type Member = ProjectAdmin["members"][number];
-type Open = { kind: "rule"; stage: string; groups: Requirement[] } | { kind: "member"; m: Member } | { kind: "add" } | { kind: "pair"; code: string } | { kind: "whose" } | { kind: "remove"; m: Member } | { kind: "revoke"; id: string; name: string };
+type Open = { kind: "rule"; stage: string; groups: Requirement[] } | { kind: "member"; m: Member } | { kind: "add" } | { kind: "remove"; m: Member } | { kind: "revoke"; id: string; name: string };
 
 export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -34,12 +34,11 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
   const setPolicy = (policy: ApprovalPolicy) => save(() => patch({ policy }));
   const patch = (body: unknown) => api(`/projects/${id}`, { method: "PATCH", body });
   const hit = (m: Member) => matches(`${m.name} ${m.username} ${m.roles.join(" ")}`, find);
-  const pair = (userId: string) => act.mutate(async () => setOpen({ kind: "pair", code: (await post<{ code: string }>(`/projects/${id}/pair`, { userId })).code }));
   return (
     <Load q={q}>{(p) => { const tab = p.demo && chosen === "notify" ? "people" : chosen; return <>
       <PageHead title={t("สิทธิ์และเครื่อง", "Access and machines")} sub={<Meta><span>{p.name}</span>{p.demo && <DemoTag />}</Meta>} />
       <Tabs label={t("ส่วนของหน้านี้", "Sections")} value={tab} onChange={setTab} tabs={[["people", t("คน", "People"), p.members.length], ["machines", t("เครื่อง", "Machines"), p.machines.length], ["stages", t("ขั้นตอนงาน", "Stages")], ["rules", t("กฎการอนุมัติ", "Approval rules")], ...(p.demo ? [] : [["notify", t("แจ้งเตือน", "Notifications"), p.webhooks.length] as const])]} />
-      {tab === "machines" && <><Panel><Head title={t("เครื่อง", "Machines")} action={!p.demo && <BigButton onClick={() => setOpen({ kind: "whose" })}>{t("เพิ่มเครื่อง", "Add machine")}</BigButton>} />
+      {tab === "machines" && <><Panel><Head title={t("เครื่อง", "Machines")} action={!p.demo && <LinkButton href={`/settings/${id}/machine`}>{t("เพิ่มเครื่อง", "Add machine")}</LinkButton>} />
         {!p.machines.length && <p className="py-2 text-muted-foreground">{p.demo ? t("โปรเจกต์ตัวอย่างไม่ใช้เครื่องจริง", "The sample project does not use real machines") : t("ยังไม่มีเครื่อง", "No machines yet")}</p>}
         <Paged items={p.machines} size={20}>{(rows) => rows.map((m) => <Line key={m.id} main={<Two top={m.name} sub={t(`${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, ติดต่อล่าสุด ${fmtAt(m.lastSeenAt)}`, `${m.owner ? t(`ของ ${m.owner}, `, `${m.owner}'s, `) : ""}AI-DLC ${m.aidlcVersion ?? t("ไม่ทราบรุ่น", "unknown version")}, last seen ${fmtAt(m.lastSeenAt)}`)} />}><OldConnector show={m.outdated} /><Pill text={m.online ? t("ออนไลน์", "Online") : t("ออฟไลน์", "Offline")} tone={m.online ? "ok" : "plain"} /><TextButton onClick={() => setOpen({ kind: "revoke", id: m.id, name: m.name })}>{t("ยกเลิก", "Disconnect")}</TextButton></Line>)}</Paged>
         <UpdateConnector show={p.machines.some((m) => m.outdated)} />
@@ -65,12 +64,10 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
           {open?.kind === "rule" && <RuleForm key={open.stage} {...open} name={p.stages.find((s) => s.slug === open.stage)?.name} busy={act.isPending} onSave={(requirements) => save(() => patch({ rule: { stage: open.stage, requirements } }))} />}
           {open?.kind === "member" && <MemberForm key={open.m.id} m={open.m} busy={act.isPending} onRemove={() => setOpen({ kind: "remove", m: open.m })} onSave={(x) => save(() => patch({ member: { userId: open.m.id, ...x } }))} />}
           {open?.kind === "add" && <AddMember others={p.others} busy={act.isPending} onSave={(member) => save(() => patch({ member }))} />}
-          {open?.kind === "whose" && <Whose members={p.members.filter((m) => !m.disabled)} me={me.data?.id} busy={act.isPending} onNext={pair} />}
           {open?.kind === "remove" && <><DialogHeader><DialogTitle>{t("นำ", "Remove")}{" "}{open.m.name}{" "}{t("ออกจากโปรเจกต์?", "from the project?")}</DialogTitle><DialogDescription className="text-base">{t("จะมีผลทันที เพิ่มกลับได้ แต่เครื่องต้องจับคู่ใหม่", "Takes effect now. You can add them back, but machines must be paired again")}</DialogDescription></DialogHeader>
             <ul className="list-disc pl-5"><li>{t("ดูโปรเจกต์นี้ไม่ได้อีก", "They can no longer see this project")}</li><li>{open.m.machines ? t(`ตัดเครื่องของเขา ${open.m.machines} เครื่อง`, `Disconnects ${open.m.machines} of their machines`) : t("ไม่มีเครื่องที่ต้องตัด", "No machines to disconnect")}</li><li>{t("ผลที่เขากดแต่ agent ยังไม่ได้รับ จะไม่ถูกส่ง", "Their decisions the agent has not received will not be sent")}</li></ul>
             <BigButton disabled={act.isPending} onClick={() => save(() => patch({ member: { userId: open.m.id, roles: [], isAdmin: false, remove: true } }))}>{t("นำออก", "Remove")}</BigButton></>}
           {open?.kind === "revoke" && <><DialogHeader><DialogTitle>{t("ยกเลิกเครื่อง", "Disconnect")}{" "}{open.name}?</DialogTitle><DialogDescription className="text-base">{t("เครื่องนี้จะส่งข้อมูลและรับผลอนุมัติไม่ได้อีก ถ้าจะใช้ใหม่ต้องจับคู่อีกครั้ง", "This machine can no longer send data or receive approvals. Pair it again to use it")}</DialogDescription></DialogHeader><BigButton disabled={act.isPending} onClick={() => save(() => api(`/machines/${open.id}`, { method: "DELETE" }))}>{t("ยกเลิกเครื่องนี้", "Disconnect this machine")}</BigButton></>}
-          {open?.kind === "pair" && <Pairing code={open.code} />}
         </DialogContent>
       </Dialog>
     </>; }}</Load>
@@ -88,14 +85,4 @@ function AddMember({ others, busy, onSave }: { others: ProjectAdmin["others"]; b
     <Pick label={t("คน", "Person")} placeholder={t("เลือกคน", "Choose a person")} value={userId} options={people(others)} onChange={setUser} />
     <Checks legend={t("บทบาท", "Role")} value={roles} onChange={setRoles} /><Check label={t("เป็นผู้ดูแลโปรเจกต์", "Project admin")} checked={isAdmin} onChange={setAdmin} />
     <BigButton disabled={busy || !userId} onClick={() => onSave({ userId, roles, isAdmin })}>{t("เพิ่มเข้าโปรเจกต์", "Add to project")}</BigButton></>;
-}
-function Whose({ members, me, busy, onNext }: { members: Member[]; me?: string; busy: boolean; onNext: (id: string) => void }) {
-  const [id, setId] = useState(members.find((m) => m.id === me)?.id ?? members[0]?.id ?? "");
-  return <><DialogHeader><DialogTitle>{t("เครื่องนี้ของใคร", "Whose machine is this")}</DialogTitle><DialogDescription className="text-base">{t("ใช้บอกว่าใครเป็นเจ้าของงาน และตัดเครื่องให้เองเมื่อเขาออกจากทีม", "Shows who owns the work, and disconnects the machine when they leave the team")}</DialogDescription></DialogHeader>
-    <Pick label={t("เจ้าของเครื่อง", "Machine owner")} value={id} options={people(members)} onChange={setId} /><BigButton disabled={busy || !id} onClick={() => onNext(id)}>{t("ขอรหัสจับคู่", "Get pairing code")}</BigButton></>;
-}
-function Pairing({ code }: { code: string }) {
-  const url = window.location.origin;
-  return <><DialogHeader><DialogTitle>{t("เพิ่มเครื่อง", "Add machine")}</DialogTitle><DialogDescription className="text-base">{t("รหัสใช้ได้ครั้งเดียว ภายใน 10 นาที", "The code works once, for 10 minutes")}</DialogDescription></DialogHeader>
-    <ol className="grid min-w-0 list-decimal gap-3 pl-5"><li>{t("เปิดเทอร์มินัลในโฟลเดอร์โปรเจกต์ที่มี aidlc/ แล้วรันคำสั่งนี้ เปิดทิ้งไว้ระหว่างทำงาน", "Open a terminal in the project folder that has aidlc/ and run this. Keep it open while you work")}<Cmd text={`curl -fsSL ${url}/connector.mjs --create-dirs -o ${CONNECTOR} && node ${CONNECTOR} start --url ${url} --code ${code}`} /></li><li>{t("ครั้งต่อไปรันแค่นี้", "Next time, run only this")}<Cmd text={`node ${CONNECTOR} start`} /></li></ol></>;
 }

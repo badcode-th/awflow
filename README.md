@@ -30,10 +30,14 @@ Without Docker, data is stored in `.data/db`. To use PostgreSQL instead, set `DA
 
 ## Connect a developer's machine
 
-You need Node.js 22, Claude Code, and a project where AI-DLC is set up (it has an `aidlc/` folder). Open `claude` in that project once and accept the trust prompt. Otherwise Claude Code ignores the commands AI-DLC is allowed to run, and work stops halfway.
+You need Node.js 22 and Claude Code. The connector only pairs in a folder where AI-DLC is set up (it has an `aidlc/` folder). Open `claude` in that project once and accept the trust prompt. Otherwise Claude Code ignores the commands AI-DLC is allowed to run, and work stops halfway.
 
-1. In awflow, open the project's settings and choose **Add machine**. Say whose machine it is.
-2. Copy the command it shows and run it inside the project folder.
+In awflow, open the project's settings and choose **Add machine**. The page takes you through it:
+
+1. Say whose machine it is, and whether it uses Claude Code or Codex.
+2. Install AI-DLC and set it up in the project folder.
+3. Copy the connect command and run it inside the project folder.
+4. See that the connector is in contact, AI-DLC was found, and the agent's chat was found once the first work starts.
 
 The connector pairs the machine and keeps running. Leave it open while you work. Next time, run `node ~/.awflow/awflow.mjs start` in the same folder. The machine's key is kept in `~/.awflow`, readable only by its owner.
 

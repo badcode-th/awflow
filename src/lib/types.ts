@@ -105,7 +105,11 @@ export interface DocTemplate { name: string; body: string; updatedAt: string; up
 export interface Notices { unread: number; items: Notice[] }
 export interface Webhook { id: string; url: string; events: WebhookEvent[]; enabled: boolean; lastAt: string | null; lastError: string | null }
 export type WebhookEvent = "gate.opened" | "gate.closed" | "question.opened" | "delivery.failed";
-export interface MachineItem { id: string; name: string; owner: string | null; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean; outdated: boolean }
+export interface MachineItem { id: string; name: string; owner: string | null; agent: string; aidlcVersion: string | null; lastSeenAt: string | null; project: string; online: boolean; outdated: boolean;
+  /** งานล่าสุดที่พบแชตของ agent บนเครื่องนี้ */
+  workId: string | null }
+/** machineId คือรหัสที่เครื่องจะได้เมื่อใช้ code นี้จับคู่ */
+export interface PairCode { code: string; machineId: string }
 export interface StatusView { mail?: { available: boolean; waiting: number; lastError: string | null }; stuck: GateItem[]; machines: MachineItem[] }
 /** ขั้นที่โปรเจกต์เปิดใช้ on เป็น null เมื่อยังไม่เคยตั้ง */
 export interface ProjectPlan { on: string[] | null; at: string | null; by: string | null; stages: StageInfo[]; machines: { id: string; name: string; current: boolean }[] }

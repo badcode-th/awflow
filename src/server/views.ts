@@ -276,9 +276,10 @@ export async function history(user: User, f: HistoryFilter = {}, page: PageQuery
   })) };
 }
 
-const machinesSql = `select m.id,m.name,ou.name as owner,m.agent,m.aidlc_version,m.connector_build,m.plan,m.last_seen_at,m.project_id,p.name as project, ${ONLINE} as online from machines m join projects p on p.id=m.project_id left join users ou on ou.id=m.owner_id`;
-const toMachine = (m: { id: string; name: string; owner: string | null; agent: string; aidlc_version: string | null; connector_build: string | null; last_seen_at: Date | null; project: string; online: boolean }, expected: string | null): MachineItem =>
-  ({ id: m.id, name: m.name, owner: m.owner, agent: m.agent, aidlcVersion: m.aidlc_version, lastSeenAt: iso(m.last_seen_at), project: m.project, online: m.online, outdated: outdated(m, expected) });
+const machinesSql = `select m.id,m.name,ou.name as owner,m.agent,m.aidlc_version,m.connector_build,m.plan,m.last_seen_at,m.project_id,p.name as project, ${ONLINE} as online,
+  (select w.id from works w where w.session_machine_id=m.id order by w.last_activity desc nulls last limit 1) as work_id from machines m join projects p on p.id=m.project_id left join users ou on ou.id=m.owner_id`;
+const toMachine = (m: { id: string; name: string; owner: string | null; agent: string; aidlc_version: string | null; connector_build: string | null; last_seen_at: Date | null; project: string; online: boolean; work_id: string | null }, expected: string | null): MachineItem =>
+  ({ id: m.id, name: m.name, owner: m.owner, agent: m.agent, aidlcVersion: m.aidlc_version, lastSeenAt: iso(m.last_seen_at), project: m.project, online: m.online, outdated: outdated(m, expected), workId: m.work_id });
 
 export async function status(user: User): Promise<StatusView> {
   const gates = await gateItems(user);
