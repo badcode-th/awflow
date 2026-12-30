@@ -54,6 +54,8 @@ export function resumeWithMessage(cwd: string, session: string, message: string,
         resolve({ ok: false, text: signal ? say(`หยุดเพราะเกินเวลา (${signal})`, `Stopped after the time limit (${signal})`) : err || out.slice(-2000) || say(`จบด้วยรหัส ${code}`, `Exited with code ${code}`) });
       }
     });
-    child.stdin.end(zcode || hermes ? "" : message);
+    // agent อาจจบก่อนอ่าน stdin (EPIPE บน Linux) ผลการส่งตัดสินจาก exit code ไม่ใช่จากการเขียน
+    child.stdin.on("error", () => {});
+    child.stdin.end(zcode || hermes ? undefined : message);
   });
 }
