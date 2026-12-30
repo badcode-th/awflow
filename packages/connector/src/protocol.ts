@@ -204,6 +204,8 @@ export interface ImageFile {
 export interface ImageBytes { path: string; sha: string; bytes: string }
 export interface ImageSync { files: ImageFile[]; skipped: number; bytes: ImageBytes[] }
 export interface SyncRequest {
+  /** เจ้าของเครื่องยอมให้เปิดงานแก้ bug เอง และตอนนี้ว่าง */
+  autofix?: boolean;
   aidlcVersion: string | null;
   build?: string;
   /** ตัวเชื่อมรุ่นเก่าไม่ส่ง */
@@ -219,6 +221,8 @@ export interface SyncRequest {
 export interface SyncResponse {
   project: string;
   jobs: DeliveryJob[];
+  /** ปัญหาที่ให้เครื่องนี้เปิดงานแก้เอง มีเมื่อขอด้วย autofix เท่านั้น */
+  fix?: FixJob;
   wikiNeed?: string[];
   imageNeed?: string[];
 }
@@ -229,3 +233,5 @@ export type DeliveryReport =
   | { status: "finished" }
   | { status: "failed"; error: string }
   | { status: "stale"; error: string };
+
+export interface FixJob { id: string; title: string; detail: string }

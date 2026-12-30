@@ -203,7 +203,7 @@ export interface DisableResult { sessions: number; machines: number; stopped: nu
 
 export type AuditTopic = "login" | "account" | "member" | "rule" | "machine" | "role" | "webhook" | "work" | "token" | "issue";
 export type AuditAction =
-  | "intake_created" | "intake_revoked" | "issue_triaged"
+  | "intake_created" | "intake_revoked" | "issue_triaged" | "autofix_on" | "autofix_off"
   | "login" | "login_failed" | "logout"
   | "account_created" | "account_updated" | "account_disabled" | "account_enabled" | "password_changed" | "password_reset"
   | "account_expired" | "account_recovered"
@@ -228,5 +228,5 @@ export interface AuditCheck { ok: boolean; checked: number; from: number | null;
 export interface AuditPage extends Paged<AuditItem> { next: number | null; actors: { id: string; name: string; username: string | null }[] }
 
 export type IssueStatus = "new" | "accepted" | "closed" | "dismissed";
-export interface IssueItem { id: string; projectId: string; project: string; title: string; detail: string; source: string; status: IssueStatus; count: number; firstAt: string; lastAt: string; handledBy: string | null; canTriage: boolean }
-export interface IssueList { items: IssueItem[]; intake: { projectId: string; project: string; on: boolean }[] }
+export interface IssueItem { id: string; projectId: string; project: string; title: string; detail: string; source: string; status: IssueStatus; count: number; firstAt: string; lastAt: string; handledBy: string | null; autoNote: string | null; canTriage: boolean }
+export interface IssueList { items: IssueItem[]; intake: { projectId: string; project: string; on: boolean; autofix: boolean }[] }

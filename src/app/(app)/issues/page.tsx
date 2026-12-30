@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { BigButton, Empty, Load, Meta, PageHead, Panel, Pill } from "@/components/bits";
+import { BigButton, Check, Empty, Load, Meta, PageHead, Panel, Pill } from "@/components/bits";
 import { Cmd } from "@/components/connector-help";
 import { useProject } from "@/components/shell";
 import { api } from "@/lib/api";
@@ -45,6 +45,7 @@ function Issue({ i }: { i: IssueItem }) {
       <div className="flex items-start gap-3"><span className="min-w-0 flex-1 font-medium wrap-anywhere">{i.title}</span><Pill text={STATUS[i.status][0]} tone={STATUS[i.status][1]} /></div>
       <Meta>{i.project}{i.source && `, ${i.source}`}, {t(`เกิด ${i.count} ครั้ง ล่าสุด ${fmtAt(i.lastAt)}`, `${i.count} times, latest ${fmtAt(i.lastAt)}`)}{i.handledBy && `, ${i.handledBy}`}</Meta>
       {i.detail && <details><summary className="min-h-11 cursor-pointer content-center underline underline-offset-3">{t("รายละเอียด", "Details")}</summary><pre className="max-h-64 overflow-auto rounded-sm bg-muted p-3 text-sm wrap-anywhere whitespace-pre-wrap">{i.detail}</pre></details>}
+      {i.autoNote && <p className="text-muted-foreground wrap-anywhere">{i.autoNote}</p>}
       {i.status === "accepted" && <div><p>{t("pull ก่อน แล้ววางข้อความนี้ในแชต agent", "Pull first, then paste this into the agent chat")}</p><Cmd chat text={startMessage(i)} label={t("ข้อความเปิดงานแก้", "the start message")} /></div>}
       {i.canTriage && <div className="flex flex-wrap gap-2">
         {i.status === "new" && <>{button("accept", t("รับแก้", "Accept"))}{button("dismiss", t("ไม่ใช่ bug", "Not a bug"), true)}</>}
@@ -62,6 +63,7 @@ function Setup({ intake }: { intake: IssueList["intake"] }) {
     mutationFn: ({ id, on }: { id: string; on: boolean }) => api<{ token: string | null }>(`/projects/${id}/intake`, { method: on ? "POST" : "DELETE" }),
     onSuccess: (r, v) => setMade(r.token ? { projectId: v.id, token: r.token } : null), onError: (e) => { toast.error(e.message); }, onSettled: () => qc.invalidateQueries({ queryKey: ["issues"] }),
   });
+  const auto = useMutation({ mutationFn: ({ id, on }: { id: string; on: boolean }) => api(`/projects/${id}/intake`, { method: "PATCH", body: { autofix: on } }), onError: (e) => { toast.error(e.message); }, onSettled: () => qc.invalidateQueries({ queryKey: ["issues"] }) });
   return (
     <Panel>
       <h2 className="mb-2 text-lg font-semibold">{t("ให้ระบบเฝ้าแจ้งเข้ามา", "Let monitoring report here")}</h2>
@@ -69,6 +71,7 @@ function Setup({ intake }: { intake: IssueList["intake"] }) {
         <div className="flex flex-wrap items-center gap-2"><span className="min-w-0 flex-1 font-medium">{p.project}</span>
           <BigButton variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: p.projectId, on: true })}>{p.on ? t("สร้างรหัสใหม่", "New key") : t("สร้างรหัส", "Create key")}</BigButton>
           {p.on && <BigButton variant="outline" disabled={act.isPending} onClick={() => act.mutate({ id: p.projectId, on: false })}>{t("ปิดการรับ", "Turn off")}</BigButton>}</div>
+        <Check label={t("มี bug เข้า ให้เปิดงานแก้เอง", "Start a fix by itself when a bug arrives")} sub={t("ทีละงาน ไม่เกิน 3 งานต่อวัน คนยังต้องอนุมัติและ merge เอง เจ้าของเครื่องต้องสั่ง node ~/.awflow/awflow.mjs autofix on ด้วย", "One at a time, 3 a day at most. People still approve and merge. A machine owner must also run node ~/.awflow/awflow.mjs autofix on")} checked={p.autofix} disabled={auto.isPending} onChange={(on) => auto.mutate({ id: p.projectId, on })} />
         {made?.projectId === p.projectId && <div><p>{t("รหัสแสดงครั้งเดียว คัดลอกไปเก็บในระบบเฝ้า รหัสเก่าใช้ไม่ได้แล้ว", "Shown once. Keep it in your monitoring. The old key no longer works")}</p>
           <Cmd text={`curl -X POST ${window.location.origin}/api/intake -H "authorization: Bearer ${made.token}" -H "content-type: application/json" -d '{"title":"checkout returns 500","detail":"...","key":"checkout-500","source":"monitor"}'`} label={t("คำสั่งตัวอย่าง", "the sample command")} /></div>}
       </li>)}</ul>

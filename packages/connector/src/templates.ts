@@ -2,7 +2,7 @@ import { constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, re
 import path from "node:path";
 import { say } from "./say";
 
-export interface StoredPairing { url: string; token: string; name: string; /** ตัวเลือกของ start ที่ใช้ตอนทำงานเบื้องหลัง */ args?: string[] }
+export interface StoredPairing { url: string; token: string; name: string; /** ตัวเลือกของ start ที่ใช้ตอนทำงานเบื้องหลัง */ args?: string[]; /** เจ้าของเครื่องยอมให้เปิดงานแก้ bug เองในโฟลเดอร์นี้ */ autofix?: boolean }
 export interface DownloadedTemplate { name: string; body: string }
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;

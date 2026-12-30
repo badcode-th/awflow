@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "vitest";
 import type { User } from "@/server/auth";
 import { json, sql } from "@/server/db";
-import { intake, listIssues, setIntake, triage } from "@/server/issues";
+import { fixResult, intake, listIssues, setAutofix, setIntake, takeFix, triage } from "@/server/issues";
 
 const user = (id: string, is_admin = false): User => ({ id, username: id, name: id, is_admin });
 const po = user("po"), boss = user("boss"), viewer = user("viewer"), outsider = user("outsider"), root = user("root", true);
@@ -41,4 +41,19 @@ test("เห็นและคัดกรองตามสิทธิ์", as
   await expect(triage(id, root, "accept")).rejects.toMatchObject({ status: 403 });
   await expect(triage(id, outsider, "accept")).rejects.toMatchObject({ status: 404 });
   await expect(triage(id, po, "toString")).rejects.toMatchObject({ status: 400 });
+});
+
+test("แก้อัตโนมัติ: ต้องเปิดสวิตช์ ทำทีละงาน เริ่มไม่ได้ก็กลับไปรอคนและไม่ลองซ้ำ", async () => {
+  await sql("insert into machines (id,project_id,name,token_hash,owner_id) values ('m','p','Mac','m','po')");
+  const m = { id: "m", project_id: "p" };
+  const first = await intake(token, { title: "a" });
+  await intake(token, { title: "b" });
+  expect(await takeFix(m)).toBeNull();
+  await expect(setAutofix("p", po, true)).rejects.toMatchObject({ status: 403 });
+  await setAutofix("p", boss, true);
+  expect((await takeFix(m))?.id).toBe(first.id);
+  expect(await takeFix(m)).toBeNull();
+  await fixResult(m, first.id, false, "มีไฟล์ค้าง");
+  expect((await listIssues(po, null)).items.find((i) => i.id === first.id)).toMatchObject({ status: "new", autoNote: "มีไฟล์ค้าง" });
+  expect((await takeFix(m))?.title).toBe("b");
 });

@@ -8,7 +8,9 @@ awflow sits on top of [AI-DLC](https://github.com/awslabs/aidlc-workflows) runni
 
 ## Problems from monitoring
 
-A project admin creates a key on the **Problems** page. Monitoring posts JSON to `/api/intake` with `Authorization: Bearer <key>` and `title`, plus optional `detail`, `key` (same key means same problem) and `source`. A member with a role accepts or rejects each one. Accepting shows a message to paste into the agent's chat; nothing is sent to an agent automatically. Secrets that match known patterns are masked, but personal data is not, so strip it before sending.
+A project admin creates a key on the **Problems** page. Monitoring posts JSON to `/api/intake` with `Authorization: Bearer <key>` and `title`, plus optional `detail`, `key` (same key means same problem) and `source`. A member with a role accepts or rejects each one. Accepting shows a message to paste into the agent's chat.
+
+Automatic fixing is off by default and needs two switches: a project admin turns it on on the Problems page, and the machine owner runs `node ~/.awflow/awflow.mjs autofix on` in a separate clone (Claude Code only). The connector then cuts a new branch and starts an AI-DLC bugfix run, one at a time and at most 3 a day. It blocks the direct `git push` command, but this is not a sandbox: use a clone and a machine that cannot reach production. Open `claude` in that clone once and accept the folder trust prompt, so the AI-DLC permissions in the project apply to unattended runs. Questions and approvals still wait for a person. Secrets that match known patterns are masked, but personal data is not, so strip it before sending.
 
 ## Try it
 

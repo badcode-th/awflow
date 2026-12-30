@@ -1,3 +1,4 @@
+import { fixMessage, intents, NO_PUSH, prepareBranch } from "./autofix";
 import { behindUpstream } from "./git";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -30,6 +31,7 @@ const HELP = say(`ตัวเชื่อม awflow
   node ~/.awflow/awflow.mjs start                                              ทำงานในเทอร์มินัลนี้แทน กด Ctrl+C เพื่อหยุด
   node ~/.awflow/awflow.mjs templates [--out folder] [--replace]                 ดึงแม่แบบเอกสารของทีม
   node ~/.awflow/awflow.mjs plan                                               นำขั้นที่เปิดปิดบนเว็บลงโปรเจกต์
+  node ~/.awflow/awflow.mjs autofix on|off                                     ให้เครื่องนี้เปิดงานแก้ bug เองหรือไม่
   node ~/.awflow/awflow.mjs context                                            ดึง repo อ้างอิงของโปรเจกต์มาให้ agent อ่าน
 
 รันในโฟลเดอร์โปรเจกต์ที่มี aidlc/ หรือระบุด้วย --dir /path/to/workspace
@@ -50,6 +52,7 @@ const HELP = say(`ตัวเชื่อม awflow
   node ~/.awflow/awflow.mjs start                                                   run in this terminal instead. Ctrl+C stops it
   node ~/.awflow/awflow.mjs templates [--out folder] [--replace]                      get the team's document templates
   node ~/.awflow/awflow.mjs plan                                                    put the stages chosen on the web into this project
+  node ~/.awflow/awflow.mjs autofix on|off                                          let this machine start bug fixes by itself
   node ~/.awflow/awflow.mjs context                                                 get the project's reference repos for the agent to read
 
 Run it in the project folder that has aidlc/, or pass --dir /path/to/workspace
@@ -81,7 +84,7 @@ async function call<T>(url: string, body: unknown, token?: string): Promise<T> {
 }
 
 async function main() {
-  const { positionals: [cmd], values: v } = parseArgs({
+  const { positionals: [cmd, sub], values: v } = parseArgs({
     allowPositionals: true,
     options: { url: { type: "string" }, code: { type: "string" }, dir: { type: "string" }, out: { type: "string" }, name: { type: "string" }, replace: { type: "boolean" }, "claude-args": { type: "string" }, "codex-args": { type: "string" }, interval: { type: "string" }, "no-commits": { type: "boolean" }, background: { type: "boolean" } },
   });
@@ -96,7 +99,7 @@ async function main() {
     console.log(say(`จับคู่กับโปรเจกต์ "${r.project}" แล้ว`, `Paired with project "${r.project}"`));
     if (cmd === "pair") return;
   }
-  if (!cmd || !["run", "start", "on", "off", "status", "sync", "update", "templates", "plan", "context"].includes(cmd)) return console.log(HELP);
+  if (!cmd || !["autofix", "run", "start", "on", "off", "status", "sync", "update", "templates", "plan", "context"].includes(cmd)) return console.log(HELP);
   // หยุดได้เสมอ แม้การจับคู่จะหายไปแล้ว
   if (cmd === "off") {
     const working = readContact(confDir, root)?.busy, had = turnOff(root, confDir);
@@ -106,6 +109,13 @@ async function main() {
   if (!conf) throw new Error(say(`ยังไม่ได้จับคู่ ${root} กับเว็บ ขอคำสั่งจับคู่จากหน้า "สิทธิ์และเครื่อง"`, `${root} is not paired yet. Get the command from Access and machines`));
   // กุญแจใหม่ใช้ได้เมื่อเปิดใหม่เท่านั้น
   if (cmd === "on") return background(root, conf, script, startArgs(v), Boolean(v.url && v.code));
+  if (cmd === "autofix") {
+    if (sub !== "on" && sub !== "off") return console.log(say(`แก้ bug อัตโนมัติ: ${conf.autofix ? "เปิด" : "ปิด"}\nใช้ autofix on หรือ autofix off`, `Automatic bug fixing is ${conf.autofix ? "on" : "off"}\nUse autofix on or autofix off`));
+    store(root, { ...conf, autofix: sub === "on" });
+    return console.log(sub === "on"
+      ? say(`เปิดแล้ว ${root} จะถูกใช้แก้ bug เอง ควรเป็นโฟลเดอร์ clone แยก ที่ไม่มีสิทธิ์เข้า prd เปิด claude ในโฟลเดอร์นี้หนึ่งครั้งแล้วกดเชื่อถือ และต้องเปิดสวิตช์บนหน้า "ปัญหาจากระบบ" ด้วย`, `On. ${root} will be used to fix bugs by itself. Use a separate clone with no access to production, open claude in it once and trust the folder, and also turn it on on the Problems page`)
+      : say("ปิดแล้ว งานที่เริ่มไปแล้วยังทำต่อจนจบเทิร์น", "Off. A fix already running finishes its turn"));
+  }
   if (cmd === "status") return showStatus(root, conf);
   if (cmd === "sync") { if (!await runSync(root, conf)) process.exitCode = 1; return; }
   if (cmd === "update") {
@@ -133,6 +143,15 @@ async function main() {
     return n;
   };
   const runner = new Runner({
+    // อ่านใหม่ทุกครั้ง สั่ง off แล้วมีผลทันทีโดยไม่ต้องเปิดตัวเชื่อมใหม่
+    autofix: () => Boolean(load()[root]?.autofix),
+    fix: async (job) => {
+      const branch = await prepareBranch(root, job.id), before = new Set(await intents(root));
+      const r = await resumeWithMessage(root, "", fixMessage(job), { command: process.env.AWFLOW_CLAUDE ?? "claude", args: [...args, ...NO_PUSH], timeoutMs: 60 * 60_000 });
+      if ((await intents(root)).every((x) => before.has(x))) return { ok: false, text: say(`${branch}: agent ไม่ได้เปิดงานใน AI-DLC จึงไม่มีขั้นอนุมัติ ตรวจไฟล์ที่ค้างบน branch นี้ก่อนใช้ ${r.text}`, `${branch}: the agent did not open an AI-DLC work, so there are no approvals. Check the changed files on this branch before using them. ${r.text}`) };
+      return { ok: r.ok, text: `${branch}: ${r.text}` };
+    },
+    fixed: async (id, r) => { await call(`${conf.url}/api/connector/issues/${id}`, r, conf.token); },
     behind: async (paths) => (await Promise.all([...new Set(paths.map((p) => path.resolve(root, p)))].map(behindOne))).reduce((a, b) => a + b, 0),
     root, build: connectorBuild(), log, busy: (s) => sessionBusy(s), open: chatOpen, notice: desktopNotice, noCommits: Boolean(v["no-commits"]),
     sync: (b: SyncRequest) => call<SyncResponse>(`${conf.url}/api/connector/sync`, b, conf.token),
@@ -145,7 +164,7 @@ async function main() {
         const z = zcodeCommand(Boolean(which("zcode")));
         return z ? resumeWithMessage(root, s, m, { agent, ...z, timeoutMs }) : { ok: false, text: say("ไม่พบ ZCode บนเครื่องนี้", "ZCode was not found on this machine") };
       }
-      return resumeWithMessage(root, s, m, { command: process.env.AWFLOW_CLAUDE ?? "claude", args, timeoutMs });
+      return resumeWithMessage(root, s, m, { command: process.env.AWFLOW_CLAUDE ?? "claude", args: load()[root]?.autofix ? [...args, ...NO_PUSH] : args, timeoutMs });
     },
   });
   let stop = false, updated = false;

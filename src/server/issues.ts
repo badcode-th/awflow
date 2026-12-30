@@ -9,6 +9,8 @@ import { enqueueWebhook } from "./webhooks";
 
 /** กันระบบเฝ้าที่ส่งหัวข้อไม่ซ้ำกันรัวๆ จนคิวใช้ไม่ได้ */
 const MAX_NEW = 200;
+/** อัตโนมัติได้กี่งานต่อ 24 ชั่วโมง */
+const AUTO_PER_DAY = 3;
 const optional = (v: unknown, max: number) => (typeof v === "string" ? redact(v.trim()).slice(0, max) : "");
 
 /** รับปัญหาจากระบบเฝ้าข้างนอก เปิดรายการให้คนคัดกรองเท่านั้น ไม่ส่งอะไรให้ agent */
@@ -42,12 +44,12 @@ export async function intake(token: string | undefined, b: Record<string, unknow
 export async function listIssues(user: User, projectId: string | null): Promise<IssueList> {
   const seen = seesAll(user) ? "true" : "me.user_id is not null";
   const rows = await sql<Omit<IssueItem, "firstAt" | "lastAt"> & { firstAt: Date; lastAt: Date }>(`select i.id,i.project_id as "projectId",p.name as project,i.title,i.detail,i.source,i.status,i.count,
-      i.first_at as "firstAt",i.last_at as "lastAt",i.handled_by as "handledBy",
+      i.first_at as "firstAt",i.last_at as "lastAt",i.handled_by as "handledBy",i.auto_note as "autoNote",
       coalesce(me.is_admin or jsonb_array_length(me.roles) > 0, false) as "canTriage"
     from issues i join projects p on p.id=i.project_id left join members me on me.project_id=p.id and me.user_id=$1
     where ${seen} and ($2::text is null or p.id=$2)
     order by array_position(array['new','accepted','closed','dismissed'], i.status), i.last_at desc limit 100`, [user.id, projectId]);
-  const intake = await sql<{ projectId: string; project: string; on: boolean }>(`select p.id as "projectId",p.name as project,p.intake_hash is not null as "on"
+  const intake = await sql<IssueList["intake"][number]>(`select p.id as "projectId",p.name as project,p.intake_hash is not null as "on",p.autofix
     from projects p join members me on me.project_id=p.id and me.user_id=$1 and me.is_admin where not p.demo and ($2::text is null or p.id=$2) order by p.name`, [user.id, projectId]);
   return { items: rows.map((r) => ({ ...r, firstAt: r.firstAt.toISOString(), lastAt: r.lastAt.toISOString() })), intake };
 }
@@ -81,4 +83,36 @@ export async function setIntake(projectId: string, user: User, on: boolean) {
     await audit(q, { action: on ? "intake_created" : "intake_revoked", topic: "issue", actorId: user.id, actorName: user.name, target: p.name, projectId, projectName: p.name });
   });
   return { token };
+}
+
+/** ให้เครื่องที่ขอมารับปัญหาไปแก้ ทีละงาน จำกัดต่อวัน เรื่องที่เคยลองแล้วให้คนตัดสินเอง */
+export async function takeFix(machine: { id: string; project_id: string }) {
+  return tx(async (q) => {
+    const [p] = await q<{ autofix: boolean; name: string }>("select autofix,name from projects where id=$1 and not demo for update", [machine.project_id]);
+    const [m] = await q<{ name: string }>("select name from machines where id=$1 and owner_id is not null", [machine.id]);
+    if (!p?.autofix || !m) return null;
+    const [busy] = await q<{ open: number; today: number }>(`select count(*) filter (where status='accepted')::int as open,
+      count(*) filter (where auto_at > now() - interval '24 hours')::int as today from issues where project_id=$1 and auto_at is not null`, [machine.project_id]);
+    if (busy.open || busy.today >= AUTO_PER_DAY) return null;
+    const [issue] = await q<{ id: string; title: string; detail: string }>("select id,title,detail from issues where project_id=$1 and status='new' and auto_at is null order by first_at limit 1", [machine.project_id]);
+    if (!issue) return null;
+    await q("update issues set status='accepted', handled_by=$2, handled_at=now(), auto_at=now() where id=$1", [issue.id, `อัตโนมัติ: ${m.name}`]);
+    await audit(q, { action: "issue_triaged", topic: "issue", actorName: `เครื่อง ${m.name}`, target: issue.title, projectId: machine.project_id, projectName: p.name, detail: { before: "new", after: "accepted" } });
+    return issue;
+  });
+}
+
+/** เริ่มไม่ได้ให้กลับไปรอคน ไม่ลองซ้ำเอง */
+export async function fixResult(machine: { id: string; project_id: string }, id: string, ok: boolean, note: string) {
+  const [row] = await sql("update issues set auto_note=$3, status=case when $4 then status else 'new' end where id=$1 and project_id=$2 and status='accepted' and auto_at is not null returning id", [id, machine.project_id, redact(note).slice(0, 1000), ok]);
+  if (!row) throw new HttpError(404, "ไม่พบรายการนี้");
+}
+
+export async function setAutofix(projectId: string, user: User, on: boolean) {
+  await requireProjectAdmin(projectId, user);
+  await tx(async (q) => {
+    const [p] = await q<{ name: string }>("update projects set autofix=$2 where id=$1 and not demo returning name", [projectId, on]);
+    if (!p) throw new HttpError(409, "โปรเจกต์ตัวอย่างรับปัญหาไม่ได้");
+    await audit(q, { action: on ? "autofix_on" : "autofix_off", topic: "issue", actorId: user.id, actorName: user.name, target: p.name, projectId, projectName: p.name });
+  });
 }

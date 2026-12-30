@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 export const TOPICS: [AuditTopic, string][] = [["issue", t("ปัญหาจากระบบ", "Problems")], ["login", t("เข้าสู่ระบบ", "Sign in")], ["account", t("บัญชี", "Accounts")], ["member", t("คนในโปรเจกต์", "People")], ["rule", t("กฎการอนุมัติ", "Approval rules")], ["machine", t("เครื่อง", "Machines")], ["role", t("บทบาท", "Roles")], ["webhook", t("ที่แจ้งเตือน", "Webhooks")], ["work", t("งาน", "Work")], ["token", t("รหัส API", "API tokens")]];
 
 const TITLE: Record<AuditAction, (t: string) => string> = {
+  autofix_on: (who) => t(`เปิดแก้ bug อัตโนมัติของ ${who}`, `Turned on automatic bug fixing for ${who}`), autofix_off: (who) => t(`ปิดแก้ bug อัตโนมัติของ ${who}`, `Turned off automatic bug fixing for ${who}`),
   intake_created: (who) => t(`สร้างรหัสรับปัญหาของ ${who}`, `Created a problem intake key for ${who}`), intake_revoked: (who) => t(`ปิดการรับปัญหาของ ${who}`, `Turned off problem intake for ${who}`), issue_triaged: (who) => t(`คัดกรองปัญหา ${who}`, `Triaged problem ${who}`),
   login: () => t("เข้าสู่ระบบ", "Sign in"), login_failed: () => t("ใส่รหัสผ่านผิด", "Wrong password"), logout: () => t("ออกจากระบบ", "Sign out"),
   account_created: (who) => t(`สร้างบัญชี ${who}`, `Created account ${who}`), account_updated: (who) => t(`แก้บัญชี ${who}`, `Edited account ${who}`), account_disabled: (who) => t(`ปิดบัญชี ${who}`, `Disabled account ${who}`), account_enabled: (who) => t(`เปิดบัญชี ${who} อีกครั้ง`, `Enabled account ${who}`),

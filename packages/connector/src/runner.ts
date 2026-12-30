@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ConnectorEvent, DeliveryJob, DeliveryReport, SyncRequest, SyncResponse } from "./protocol";
+import type { ConnectorEvent, DeliveryJob, FixJob, DeliveryReport, SyncRequest, SyncResponse } from "./protocol";
 import { fileTurnStore, redact, snapshot, type Scan, type TurnStore } from "./snapshot";
 import { scanWiki, wikiBatch, type WikiCache } from "./wiki";
 import type { AgentResult } from "./agent";
@@ -16,6 +16,10 @@ export interface Deps {
   open?(session: string): Promise<boolean>;
   /** จำนวน commit ที่โฟลเดอร์เหล่านี้ตามหลัง remote รวมกัน */
   behind?(paths: string[]): Promise<number>;
+  /** เจ้าของเครื่องเปิดให้แก้ bug เองอยู่ไหม */
+  autofix?(): boolean;
+  fix?(job: FixJob): Promise<AgentResult>;
+  fixed?(id: string, r: AgentResult): Promise<void>;
   notice?(text: string): void;
   send(session: string, message: string): Promise<AgentResult>;
   log(s: string): void;
@@ -41,7 +45,8 @@ export class Runner {
   constructor(private d: Deps) { this.turns = d.turns ?? fileTurnStore(); }
 
   async tick() {
-    const { scan, jobs } = await this.push();
+    const { scan, jobs, fix } = await this.push();
+    if (fix) this.startFix(fix);
     for (const job of jobs) {
       const key = `${job.space}/${job.dir}`;
       if (this.running.has(key)) continue;
@@ -54,7 +59,18 @@ export class Runner {
   get busy() { return this.running.size > 0; }
   async idle() { await Promise.all(this.running.values()); }
 
-  private async push(): Promise<{ scan: Scan; jobs: DeliveryJob[] }> {
+  private startFix(job: FixJob) {
+    const p = (async () => {
+      this.d.log(say(`เปิดงานแก้ bug อัตโนมัติ: ${job.title}`, `Starting an automatic bug fix: ${job.title}`));
+      const r = await this.d.fix!(job).catch((e) => ({ ok: false, text: (e as Error).message }));
+      await this.push(false);
+      await this.d.fixed?.(job.id, { ok: r.ok, text: redact(r.text).slice(0, 1000) });
+    })().catch((e) => this.d.log(say(`รายงานผลงานแก้ไม่ได้: ${(e as Error).message}`, `Could not report the fix: ${(e as Error).message}`)))
+      .finally(() => this.running.delete("autofix"));
+    this.running.set("autofix", p);
+  }
+
+  private async push(ask = true): Promise<{ scan: Scan; jobs: DeliveryJob[]; fix?: FixJob }> {
     const scan = await snapshot(this.d.root, { turns: this.turns, commits: !this.d.noCommits });
     const wiki = await scanWiki(this.d.root, this.wikiCache).catch(() => null); // อ่านเอกสารไม่ได้ ต้องไม่หยุดการส่งผลอนุมัติ
     const images = await scanImages(this.d.root, this.imageCache).catch(() => null); // ไฟล์ภาพอ่านไม่ได้ ต้องไม่หยุดการส่งผลอนุมัติ
@@ -68,13 +84,14 @@ export class Runner {
     try {
       const wikiPayload = sendWiki && wiki ? wikiBatch(wiki, this.wikiNeed) : undefined;
       const imagePayload = sendImages && images ? await imageBatch(this.d.root, images, this.imageNeed) : undefined;
-      const res = await this.d.sync({ aidlcVersion: scan.aidlcVersion, ...(this.d.build ? { build: this.d.build } : {}), stages: scan.stages, plan: scan.plan, repos: scan.repos, works: hash === this.lastHash ? null : scan.works, events, ...(wikiPayload ? { wiki: wikiPayload } : {}), ...(imagePayload ? { images: imagePayload } : {}) });
+      const autofix = ask && !this.running.size && this.d.autofix?.() && this.d.fix;
+      const res = await this.d.sync({ ...(autofix ? { autofix: true } : {}), aidlcVersion: scan.aidlcVersion, ...(this.d.build ? { build: this.d.build } : {}), stages: scan.stages, plan: scan.plan, repos: scan.repos, works: hash === this.lastHash ? null : scan.works, events, ...(wikiPayload ? { wiki: wikiPayload } : {}), ...(imagePayload ? { images: imagePayload } : {}) });
       this.lastHash = hash;
       if (sendWiki) this.wikiManifest = manifest;
       if (sendWiki) this.wikiNeed = new Set(res.wikiNeed ?? []);
       if (sendImages) this.imageManifest = imageManifest;
       if (sendImages) this.imageNeed = new Set(res.imageNeed ?? []);
-      return { scan, jobs: res.jobs };
+      return { scan, jobs: res.jobs, ...(res.fix && autofix ? { fix: res.fix } : {}) };
     } catch (e) {
       this.events = [...events, ...this.events];
       throw e;

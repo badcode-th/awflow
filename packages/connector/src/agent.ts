@@ -27,7 +27,7 @@ export function resumeWithMessage(cwd: string, session: string, message: string,
   // ต้องระบุโหมดเสมอ เพราะ ZCode แบบไม่เปิดหน้าจอใช้ yolo เป็นค่าเริ่มต้น --mode จึงอยู่ท้ายสุด
   const argv = hermes ? [...o.args, "chat", "-Q", "--resume", session, `--query=${message}`]
     : zcode ? [...o.args, "--resume", session, "--cwd", cwd, "--json", "--prompt", message.startsWith("-") ? ` ${message}` : message, "--mode", "edit"]
-    : codex ? ["exec", ...o.args, "resume", session, "-"] : ["-p", "--resume", session, "--output-format", "json", ...o.args];
+    : codex ? ["exec", ...o.args, "resume", session, "-"] : ["-p", ...(session ? ["--resume", session] : []), "--output-format", "json", ...o.args];
   delete env.AIDLC_UNATTENDED;
   delete env.AIDLC_SKIP_HUMAN_PRESENCE_GUARD;
   // Hermes: ไม่ส่งต่อโหมดข้ามการขออนุญาตจากเทอร์มินัลที่เปิดตัวเชื่อม

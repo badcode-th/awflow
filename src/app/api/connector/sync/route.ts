@@ -10,6 +10,7 @@ import { saveRepos } from "@/server/repos";
 import { syncWiki } from "@/server/wiki";
 import { expireAccounts } from "@/server/expiry";
 import { syncImages } from "@/server/images";
+import { takeFix } from "@/server/issues";
 
 export const POST = handle(async (req): Promise<SyncResponse> => {
   await expireAccounts();
@@ -27,5 +28,6 @@ export const POST = handle(async (req): Promise<SyncResponse> => {
   // Images are optional and must never prevent approval/question deliveries.
   const images = b.images ? await syncImages(m.project_id, b.images).catch((e) => { if (e instanceof HttpError) return null; throw e; }) : null;
   scheduleWebhookSend();
-  return { project: m.project, jobs: await jobsFor(m.id), ...(wiki ? { wikiNeed: wiki.need } : {}), ...(images ? { imageNeed: images.need } : {}) };
+  const fix = b.autofix === true ? await takeFix(m) : null;
+  return { project: m.project, ...(fix ? { fix } : {}), jobs: await jobsFor(m.id), ...(wiki ? { wikiNeed: wiki.need } : {}), ...(images ? { imageNeed: images.need } : {}) };
 });

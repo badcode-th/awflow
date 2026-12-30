@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { intents, prepareBranch } from "../packages/connector/src/autofix";
 import { behindUpstream } from "../packages/connector/src/git";
 import { chmodSync, closeSync, cpSync, openSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -294,4 +295,35 @@ test("เครื่องตามหลัง remote: ไม่ส่งจ�
   behind = 0;
   await r.tick(); await r.idle();
   expect(send).toHaveBeenCalledOnce();
+});
+
+test("แก้อัตโนมัติ: แตก branch ใหม่ ไม่ทับงานค้าง และขอปัญหาเฉพาะตอนว่าง", async () => {
+  const dir = tmp(); cpSync(demo, dir, { recursive: true });
+  const run = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, encoding: "utf8" });
+  run("init", "-q"); run("add", "-A"); run("commit", "-qm", "1");
+  expect(await prepareBranch(dir, "abcd1234-zz")).toBe("awflow/bug-abcd1234");
+  writeFileSync(path.join(dir, "dirty.txt"), "x");
+  await expect(prepareBranch(dir, "efgh5678")).rejects.toThrow();
+
+  const asked: (boolean | undefined)[] = [], done = vi.fn(async () => {});
+  let release = () => {};
+  const fix = vi.fn(() => new Promise<{ ok: boolean; text: string }>((r) => { release = () => r({ ok: true, text: "ok" }); }));
+  let given = false;
+  const r = new Runner({ root: dir, turns: { load: async () => null, save: async () => {} }, report: async () => {}, busy: async () => false, send: vi.fn(), log: () => {}, autofix: () => true, fix, fixed: done,
+    sync: async (req) => { asked.push(req.autofix); const out = given ? { project: "p", jobs: [] } : { project: "p", jobs: [], fix: { id: "i", title: "t", detail: "" } }; given = true; return out; } });
+  await r.tick();
+  await r.tick();
+  release(); await r.idle();
+  expect(asked.slice(0, 2)).toEqual([true, undefined]);
+  expect(fix).toHaveBeenCalledOnce();
+  expect(done).toHaveBeenCalledWith("i", { ok: true, text: "ok" });
+});
+
+test("นับเฉพาะงานที่ AI-DLC เปิดจริง ไม่นับโฟลเดอร์ของตัวระบบ", async () => {
+  const dir = tmp();
+  mkdirSync(path.join(dir, "aidlc/spaces/default/intents/.aidlc-engine"), { recursive: true });
+  expect(await intents(dir)).toEqual([]);
+  mkdirSync(path.join(dir, "aidlc/spaces/default/intents/fix-1"));
+  writeFileSync(path.join(dir, "aidlc/spaces/default/intents/fix-1/aidlc-state.md"), "x");
+  expect(await intents(dir)).toEqual(["default/fix-1"]);
 });
