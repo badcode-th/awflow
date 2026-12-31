@@ -21,6 +21,7 @@ const TITLE: Record<AuditAction, (t: string) => string> = {
   delegation_created: (who) => t(`มอบบทบาทให้ ${who} แทนชั่วคราว`, `Delegated roles to ${who}`), delegation_ended: (who) => t(`เลิกมอบบทบาทให้ ${who}`, `Ended delegation to ${who}`),
   webhook_created: (who) => t(`เพิ่มที่แจ้งเตือน ${who}`, `Added webhook ${who}`), webhook_updated: (who) => t(`แก้ที่แจ้งเตือน ${who}`, `Changed webhook ${who}`), webhook_deleted: (who) => t(`ลบที่แจ้งเตือน ${who}`, `Deleted webhook ${who}`),
   work_handed_over: (who) => t(`เปลี่ยนผู้รับผิดชอบงาน ${who}`, `Handed over work ${who}`),
+  work_machine_moved: (who) => t(`ย้ายเครื่องรับคำตอบของงาน ${who}`, `Moved which machine gets answers for ${who}`),
   token_created: (who) => t(`สร้างรหัส API ${who}`, `Created token ${who}`), token_revoked: (who) => t(`ยกเลิกรหัส API ${who}`, `Revoked token ${who}`),
   rule_set_created: (who) => t(`สร้างชุดกฎ ${who}`, `Created rule set ${who}`), rule_set_updated: (who) => t(`แก้ชุดกฎ ${who}`, `Updated rule set ${who}`),
   rule_set_deleted: (who) => t(`ลบชุดกฎ ${who}`, `Deleted rule set ${who}`), rule_set_applied: (who) => t(`ใช้ชุดกฎ ${who}`, `Applied rule set ${who}`), rule_set_imported: (who) => t(`นำเข้าชุดกฎ ${who}`, `Imported rule set ${who}`),

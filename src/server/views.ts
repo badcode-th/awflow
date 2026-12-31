@@ -273,7 +273,10 @@ export async function workDetail(user: User, id: string): Promise<WorkDetail> {
   const questions = (await questionItems(user)).filter((x) => x.workId === id && !x.closedAt);
   const repos = await machineRepos(r.machine_id);
   const base = toWorkItem(r, gates.filter((g) => !g.closedAt));
+  const [other] = await sql<{ from_name: string; to_name: string; owner_id: string | null }>(`select f.name as from_name,o.name as to_name,o.owner_id from works w
+    join machines f on f.id=w.session_machine_id join machines o on o.id=w.other_session_machine_id where w.id=$1 and o.revoked_at is null`, [id]);
   return {
+    otherChat: other ? { from: other.from_name, to: other.to_name, canMove: other.owner_id === user.id } : null,
     ...base, questions: questions.length ? questions.reduce((n, x) => n + Math.max(1, x.count), 0) : base.questions, question: questions[0] ?? null,
     description: d.description, scope: d.scope, phases: d.phases, docs: d.docs, openQuestions: d.openQuestions, issues: d.issues, units: workUnits(d.units, repos), ...workGit(d, repos), trace: d.trace ?? [],
     decisions: ds.map((x) => ({ serial: x.serial, stage: x.stage, name: x.user_name, behalf: x.behalf_of, roles: x.roles, kind: x.kind, note: x.note, version: x.version, at: iso(x.created_at)! })),

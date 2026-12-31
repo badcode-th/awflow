@@ -1,7 +1,9 @@
 "use client";
 import { use } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Tabs, useTab, useUrl } from "@/components/paged";
 import { DemoTag, LinkButton, Load, Meta, PageHead } from "@/components/bits";
 import { WorkDoc } from "@/components/work-docs";
@@ -39,6 +41,7 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
             <ul>{w.openQuestions.slice(0, 5).map((x, i) => <li key={i} className="line-clamp-3 whitespace-pre-line">{x}</li>)}</ul>
             <p className="mt-1 text-[15px]">{t("ข้อนี้ตอบจากเว็บไม่ได้ ให้เจ้าของงานตอบในแชต", "This one cannot be answered here. Ask the owner to answer in the chat")}</p></section>
         )}
+        {w.otherChat && <OtherChat w={w} />}
         <Tabs label={t("มุมมองของงาน", "Work views")} value={tab} onChange={setTab} tabs={TABS} />
         {tab === "stages" ? doc ? <WorkDoc w={w} path={doc} /> : <WorkStages w={w} /> : tab === "log" ? <WorkLog w={w} /> : <div className="grid gap-10">
           <Section title={t("วงรอบ", "Loop")}><WorkLoop w={w} /></Section>
@@ -52,6 +55,19 @@ export default function Page({ params }: { params: Promise<{ id: string }> }) {
 }
 
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => <section className="min-w-0"><h2 className="mb-3 border-b pb-2 text-lg font-semibold">{title}</h2>{children}</section>;
+
+function OtherChat({ w }: { w: WorkDetail }) {
+  const client = useQueryClient();
+  const move = useMutation({ mutationFn: () => api(`/works/${w.id}/machine`, { method: "POST" }), onError: (e) => { toast.error(e.message); }, onSettled: () => client.invalidateQueries({ queryKey: ["work", w.id] }) });
+  const { from, to, canMove } = w.otherChat!;
+  return (
+    <section className="rounded-sm bg-wait-bg px-4 py-3 text-wait">
+      <p>{t(`คำตอบและคำอนุมัติของงานนี้ส่งเข้าเครื่อง ${from} แต่ ${to} ก็เปิดแชตงานนี้อยู่`, `Answers and approvals for this work go to ${from}, but ${to} also has a chat on it`)}</p>
+      {canMove ? <Button className="mt-2" variant="outline" disabled={move.isPending} onClick={() => move.mutate()}>{t(`ย้ายมาส่งที่ ${to}`, `Send them to ${to} instead`)}</Button>
+        : <p className="text-[15px]">{t(`ถ้าจะย้าย ให้เจ้าของเครื่อง ${to} กดย้ายในหน้านี้`, `To move them, the owner of ${to} does it on this page`)}</p>}
+    </section>
+  );
+}
 
 /** อันเดียวเปิดได้เลย หลายอันไปดูรวมในแท็บ */
 function OpenRequests({ w }: { w: WorkDetail }) {

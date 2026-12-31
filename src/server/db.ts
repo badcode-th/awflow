@@ -273,6 +273,7 @@ const SCHEMA = [
   `alter table gates add column if not exists escalated_at timestamptz`,
   `alter table questions add column if not exists reminded_at timestamptz`,
   `alter table questions add column if not exists escalated_at timestamptz`,
+  `alter table works add column if not exists other_session_machine_id text references machines(id) on delete set null`,
 ] as const;
 const SCHEMA_TEXT = SCHEMA.join("\n");
 

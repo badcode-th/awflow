@@ -137,6 +137,8 @@ const EN: Record<string, string> = {
   "เครื่องนี้ไม่มีสิทธิ์": "This machine has no access",
   "ค่าการรับข้อความไม่ถูกต้อง": "Invalid message setting",
   "เฉพาะเจ้าของเครื่องเท่านั้น": "Only the machine owner can do this",
+  "เฉพาะเจ้าของเครื่องปลายทางเท่านั้น": "Only the owner of the target machine can do this",
+  "มีข้อความกำลังส่งเข้าเครื่องเดิม รอให้เสร็จก่อนแล้วย้าย": "A message is being sent to the current machine. Wait for it to finish, then move",
   "ไม่พบข้อความที่รออนุญาต": "No such message is waiting",
   "เจ้าของเครื่องไม่ให้ส่งข้อความนี้": "The machine owner did not allow this message",
   "ไม่พบคำถามนี้ หรือคุณไม่มีสิทธิ์ดู": "Not found, or you do not have access",

@@ -24,7 +24,7 @@ export default function Page() {
   const q = useQuery({ queryKey: ["issues", project], queryFn: () => api<IssueList>(`/issues${project ? `?project=${project}` : ""}`), refetchInterval: 15_000 });
   return (
     <>
-      <PageHead title={t("ปัญหาจากระบบ", "Reported problems")} sub={t("คนคัดกรองก่อน แล้วจึงเปิดงานแก้ agent ไม่ได้รับอะไรเอง", "A person triages first, then starts the fix. Nothing reaches an agent by itself")} />
+      <PageHead title={t("ปัญหาจากระบบ", "Reported problems")} sub={t("คนคัดกรองก่อน แล้วจึงเปิดงานแก้ เว้นแต่เปิด “แก้เอง” ของโปรเจกต์ เครื่องจะเริ่มให้โดยไม่รอคัดกรอง", "A person triages first, then starts the fix. With automatic fixing on for a project, a machine starts without waiting")} />
       <Load q={q}>{(d) => <>
         <Panel>
           {!d.items.length ? <Empty title={t("ยังไม่มีปัญหาที่แจ้งเข้ามา", "Nothing has been reported")} />

@@ -31,8 +31,12 @@ export async function ingest(projectId: string, machineId: string | null, works:
       const { docs, ...data } = w;
       const id = old?.id ?? newId();
       const light = { ...data, docs: docs.map(({ path, name, stage, sha }) => ({ path, name, stage, sha })) };
+      // เครื่องที่รับคำตอบอยู่แล้วคงเดิม เครื่องอื่นที่เปิดแชตงานเดียวกันจำไว้ให้คนกดย้ายเอง เปลี่ยนเองเมื่อเครื่องเดิมถูกตัดสิทธิ์
+      const keep = "exists (select 1 from machines k where k.id=works.session_machine_id and k.revoked_at is null)";
       await q(`insert into works (id,project_id,machine_id,session_machine_id,space,dir,data,last_activity) values ($1,$2,$3,$4,$5,$6,$7,$8)
-        on conflict (id) do update set machine_id=$3, session_machine_id=coalesce($4, works.session_machine_id), data=$7, last_activity=$8, updated_at=now()`,
+        on conflict (id) do update set machine_id=$3, session_machine_id=case when ${keep} then works.session_machine_id else coalesce($4, works.session_machine_id) end,
+        other_session_machine_id=case when $4::text is not null and ${keep} and works.session_machine_id<>$4 then $4 when $4::text is not null then null else works.other_session_machine_id end,
+        data=$7, last_activity=$8, updated_at=now()`,
         [id, projectId, machineId, w.hasSession ? machineId : null, w.space, w.dir, json(light), w.lastActivity]);
       for (const d of docs) {
         await q("insert into doc_versions (work_id,path,sha,body) values ($1,$2,$3,$4) on conflict do nothing", [id, d.path, d.sha, d.text]);

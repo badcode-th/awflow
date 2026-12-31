@@ -77,6 +77,8 @@ export interface WorkDetail extends WorkItem {
   description: string | null; scope: string | null; phases: WorkSnapshot["phases"]; docs: DocRef[]; openQuestions: string[]; issues: string[];
   decisions: { serial: number; stage: string; name: string; behalf: string | null; roles: string[]; kind: "approve" | "change"; note: string | null; version: number; at: string }[];
   events: WorkEvent[];
+  /** มีอีกเครื่องเปิดแชตของงานนี้ด้วย คำตอบยังเข้าเครื่อง from จนกว่าเจ้าของเครื่อง to จะกดย้าย */
+  otherChat: { from: string; to: string; canMove: boolean } | null;
 }
 export interface ProjectItem { id: string; name: string; demo: boolean; isAdmin: boolean; works: WorkItem[];
   /** null เมื่อยังไม่มีเครื่องไหนส่งรายการ repo มา */
@@ -212,6 +214,7 @@ export type AuditAction =
   | "project_created" | "member_added" | "member_updated" | "member_removed"
   | "rule_updated" | "policy_updated" | "org_rules_updated" | "role_added" | "role_renamed" | "role_removed"
   | "machine_paired" | "machine_revoked" | "machine_accepts" | "message_released" | "message_declined"
+  | "work_machine_moved"
   | "delegation_created" | "delegation_ended" | "webhook_created" | "webhook_updated" | "webhook_deleted" | "work_handed_over"
   | "token_created" | "token_revoked" | "rule_set_created" | "rule_set_updated" | "rule_set_deleted" | "rule_set_applied" | "rule_set_imported"
   | "template_saved" | "template_deleted" | "plan_saved" | "context_repo_saved" | "context_repo_removed";

@@ -66,6 +66,8 @@ Each Unit also shows the commits that touched its files, read from git on the ma
 
 Before it sends an approval or an answer, the connector runs `git fetch` in the project folder and its recorded repos. If the current branch is behind its remote, the message waits until you pull, or until someone presses **Send now**. The connector never pulls, merges or pushes.
 
+Answers and approvals for a work stay with the machine that first had its chat. If a second machine opens a chat on the same work, the work's page says so, and the owner of that machine can move delivery to it. When the first machine is disconnected, the other takes over.
+
 Each project shows where its documents and code repos are and how many there are, read from AI-DLC's `aidlc/repos.json` or from the folders. **Pushed work** links to the branches, commits and merge or pull requests on GitHub or GitLab, self-hosted included. The connector builds these from the Git remote address, with user names, passwords and tokens removed on the machine, and from the output of the agent's own `git push`, `gh pr create` and `glab mr create`. It never contacts GitHub or GitLab, so it cannot tell that a request was closed, and it does not know a request someone opened on the site until it is merged and fetched.
 
 ## Who can do what
